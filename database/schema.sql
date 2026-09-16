@@ -1,0 +1,402 @@
+-- =====================================================================
+-- Prevalidador SNIES/HECAA — SNIES_MVC
+-- Esquema de base de datos (Fase 2B)
+--
+-- Este script asume que la base de datos ya existe y está seleccionada
+-- (p. ej. `CREATE DATABASE snies_mvc CHARACTER SET utf8mb4 COLLATE
+-- utf8mb4_unicode_ci;` y `USE snies_mvc;`), según el nombre configurado
+-- en .env (DB_DATABASE). No crea ni elimina la base de datos.
+--
+-- No inserta datos de negocio (usuarios, instituciones, dependencias,
+-- plantillas): el esquema queda limpio.
+-- =====================================================================
+
+SET NAMES utf8mb4;
+SET FOREIGN_KEY_CHECKS = 0;
+
+-- =====================================================================
+-- instituciones
+-- =====================================================================
+CREATE TABLE instituciones (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    codigo_snies VARCHAR(20) NOT NULL,
+    nombre VARCHAR(200) NOT NULL,
+    sigla VARCHAR(50) NULL,
+    nit VARCHAR(20) NULL,
+    tipo VARCHAR(50) NULL,
+    activo TINYINT(1) NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_instituciones_codigo_snies (codigo_snies)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
+-- dependencias
+-- =====================================================================
+CREATE TABLE dependencias (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    institucion_id BIGINT UNSIGNED NOT NULL,
+    nombre VARCHAR(150) NOT NULL,
+    sigla VARCHAR(20) NULL,
+    descripcion TEXT NULL,
+    activo TINYINT(1) NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_dependencias_institucion_nombre (institucion_id, nombre),
+    CONSTRAINT fk_dependencias_institucion
+        FOREIGN KEY (institucion_id) REFERENCES instituciones (id)
+        ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
+-- roles
+-- =====================================================================
+CREATE TABLE roles (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    nombre VARCHAR(50) NOT NULL,
+    slug VARCHAR(50) NOT NULL,
+    descripcion TEXT NULL,
+    UNIQUE KEY uq_roles_nombre (nombre),
+    UNIQUE KEY uq_roles_slug (slug)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
+-- permisos
+-- =====================================================================
+CREATE TABLE permisos (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    nombre VARCHAR(50) NOT NULL,
+    slug VARCHAR(50) NOT NULL,
+    grupo VARCHAR(50) NULL,
+    UNIQUE KEY uq_permisos_nombre (nombre),
+    UNIQUE KEY uq_permisos_slug (slug)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
+-- modulos (catálogo global de plataforma, sin vínculo institucional)
+-- =====================================================================
+CREATE TABLE modulos (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    nombre VARCHAR(100) NOT NULL,
+    slug VARCHAR(100) NOT NULL,
+    descripcion TEXT NULL,
+    icono VARCHAR(50) NULL,
+    orden INT NOT NULL DEFAULT 0,
+    activo TINYINT(1) NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_modulos_nombre (nombre),
+    UNIQUE KEY uq_modulos_slug (slug),
+    KEY idx_modulos_activo_orden (activo, orden)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
+-- periodos
+-- =====================================================================
+CREATE TABLE periodos (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    nombre VARCHAR(20) NOT NULL,
+    anio SMALLINT UNSIGNED NOT NULL,
+    semestre TINYINT UNSIGNED NOT NULL,
+    activo TINYINT(1) NOT NULL DEFAULT 0,
+    fecha_inicio DATE NULL,
+    fecha_fin DATE NULL,
+    UNIQUE KEY uq_periodos_nombre (nombre)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
+-- estados
+-- =====================================================================
+CREATE TABLE estados (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    nombre VARCHAR(30) NOT NULL,
+    color CHAR(7) NULL,
+    UNIQUE KEY uq_estados_nombre (nombre)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
+-- users
+-- =====================================================================
+CREATE TABLE users (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    institucion_id BIGINT UNSIGNED NULL,
+    dependencia_id BIGINT UNSIGNED NULL,
+    nombre VARCHAR(150) NOT NULL,
+    email VARCHAR(150) NOT NULL,
+    password VARCHAR(255) NOT NULL,
+    activo TINYINT(1) NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_users_email (email),
+    KEY idx_users_institucion (institucion_id),
+    KEY idx_users_dependencia (dependencia_id),
+    CONSTRAINT fk_users_institucion
+        FOREIGN KEY (institucion_id) REFERENCES instituciones (id)
+        ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT fk_users_dependencia
+        FOREIGN KEY (dependencia_id) REFERENCES dependencias (id)
+        ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
+-- rol_permiso (pivote)
+-- =====================================================================
+CREATE TABLE rol_permiso (
+    rol_id BIGINT UNSIGNED NOT NULL,
+    permiso_id BIGINT UNSIGNED NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (rol_id, permiso_id),
+    KEY idx_rol_permiso_permiso (permiso_id),
+    CONSTRAINT fk_rol_permiso_rol
+        FOREIGN KEY (rol_id) REFERENCES roles (id)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_rol_permiso_permiso
+        FOREIGN KEY (permiso_id) REFERENCES permisos (id)
+        ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
+-- usuario_rol (pivote)
+-- =====================================================================
+CREATE TABLE usuario_rol (
+    user_id BIGINT UNSIGNED NOT NULL,
+    rol_id BIGINT UNSIGNED NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, rol_id),
+    KEY idx_usuario_rol_rol (rol_id),
+    CONSTRAINT fk_usuario_rol_user
+        FOREIGN KEY (user_id) REFERENCES users (id)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_usuario_rol_rol
+        FOREIGN KEY (rol_id) REFERENCES roles (id)
+        ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
+-- plantillas
+-- =====================================================================
+CREATE TABLE plantillas (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    modulo_id BIGINT UNSIGNED NOT NULL,
+    nombre VARCHAR(150) NOT NULL,
+    slug VARCHAR(150) NULL,
+    descripcion TEXT NULL,
+    activa TINYINT(1) NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_plantillas_modulo_nombre (modulo_id, nombre),
+    CONSTRAINT fk_plantillas_modulo
+        FOREIGN KEY (modulo_id) REFERENCES modulos (id)
+        ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
+-- plantilla_versiones
+-- =====================================================================
+CREATE TABLE plantilla_versiones (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    plantilla_id BIGINT UNSIGNED NOT NULL,
+    version VARCHAR(20) NOT NULL,
+    nombre_archivo_original VARCHAR(255) NULL,
+    archivo_path VARCHAR(500) NULL,
+    mime_type VARCHAR(100) NULL,
+    tamano_bytes BIGINT UNSIGNED NULL,
+    hash CHAR(64) NULL,
+    fecha_publicacion DATE NULL,
+    activa TINYINT(1) NOT NULL DEFAULT 1,
+    notas TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_plantilla_versiones_plantilla_version (plantilla_id, version),
+    KEY idx_plantilla_versiones_plantilla_activa (plantilla_id, activa),
+    CONSTRAINT fk_plantilla_versiones_plantilla
+        FOREIGN KEY (plantilla_id) REFERENCES plantillas (id)
+        ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
+-- conceptos
+-- =====================================================================
+CREATE TABLE conceptos (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    codigo VARCHAR(20) NOT NULL,
+    nombre VARCHAR(150) NOT NULL,
+    definicion TEXT NOT NULL,
+    descripcion TEXT NULL,
+    fuente VARCHAR(200) NULL,
+    activo TINYINT(1) NOT NULL DEFAULT 1,
+    UNIQUE KEY uq_conceptos_codigo (codigo)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
+-- documentos_ayuda
+-- =====================================================================
+CREATE TABLE documentos_ayuda (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    titulo VARCHAR(200) NOT NULL,
+    tipo VARCHAR(50) NULL,
+    descripcion TEXT NULL,
+    nombre_archivo_original VARCHAR(255) NULL,
+    archivo_path VARCHAR(500) NULL,
+    url_oficial VARCHAR(500) NULL,
+    mime_type VARCHAR(100) NULL,
+    tamano_bytes BIGINT UNSIGNED NULL,
+    hash CHAR(64) NULL,
+    version VARCHAR(20) NULL,
+    fecha_publicacion DATE NULL,
+    activo TINYINT(1) NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_documentos_ayuda_tipo (tipo),
+    KEY idx_documentos_ayuda_activo (activo)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
+-- configuraciones
+-- =====================================================================
+CREATE TABLE configuraciones (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    clave VARCHAR(100) NOT NULL,
+    valor TEXT NULL,
+    tipo VARCHAR(20) NOT NULL DEFAULT 'string',
+    descripcion TEXT NULL,
+    editable TINYINT(1) NOT NULL DEFAULT 1,
+    updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_configuraciones_clave (clave)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
+-- cargas
+-- =====================================================================
+CREATE TABLE cargas (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    plantilla_version_id BIGINT UNSIGNED NOT NULL,
+    periodo_id BIGINT UNSIGNED NOT NULL,
+    user_id BIGINT UNSIGNED NOT NULL,
+    institucion_id BIGINT UNSIGNED NOT NULL,
+    dependencia_id BIGINT UNSIGNED NULL,
+    estado_id BIGINT UNSIGNED NOT NULL,
+    nombre_archivo_original VARCHAR(255) NOT NULL,
+    archivo_path VARCHAR(500) NOT NULL,
+    mime_type VARCHAR(100) NULL,
+    tamano_bytes BIGINT UNSIGNED NULL,
+    hash CHAR(64) NULL,
+    observaciones TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_cargas_estado (estado_id),
+    KEY idx_cargas_institucion_periodo (institucion_id, periodo_id),
+    KEY idx_cargas_user_created (user_id, created_at),
+    KEY idx_cargas_plantilla_version_periodo (plantilla_version_id, periodo_id),
+    KEY idx_cargas_dependencia (dependencia_id),
+    CONSTRAINT fk_cargas_plantilla_version
+        FOREIGN KEY (plantilla_version_id) REFERENCES plantilla_versiones (id)
+        ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_cargas_periodo
+        FOREIGN KEY (periodo_id) REFERENCES periodos (id)
+        ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_cargas_user
+        FOREIGN KEY (user_id) REFERENCES users (id)
+        ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_cargas_institucion
+        FOREIGN KEY (institucion_id) REFERENCES instituciones (id)
+        ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_cargas_dependencia
+        FOREIGN KEY (dependencia_id) REFERENCES dependencias (id)
+        ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT fk_cargas_estado
+        FOREIGN KEY (estado_id) REFERENCES estados (id)
+        ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
+-- actividad_log
+-- =====================================================================
+CREATE TABLE actividad_log (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT UNSIGNED NULL,
+    accion VARCHAR(50) NOT NULL,
+    subject_type VARCHAR(100) NULL,
+    subject_id BIGINT UNSIGNED NULL,
+    ip VARCHAR(45) NULL,
+    descripcion TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_actividad_log_accion (accion),
+    KEY idx_actividad_log_subject (subject_type, subject_id),
+    KEY idx_actividad_log_user_created (user_id, created_at),
+    CONSTRAINT fk_actividad_log_user
+        FOREIGN KEY (user_id) REFERENCES users (id)
+        ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- subject_type / subject_id son referencia polimórfica de aplicación:
+-- deliberadamente SIN FK, para que el registro de actividad sobreviva
+-- aunque la entidad referenciada sea eliminada después.
+
+-- =====================================================================
+-- prevalidaciones (Fase 6 — historial de ejecuciones del motor)
+-- =====================================================================
+CREATE TABLE prevalidaciones (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    carga_id BIGINT UNSIGNED NOT NULL,
+    user_id BIGINT UNSIGNED NOT NULL,
+    estado VARCHAR(30) NOT NULL,
+    total_errores INT UNSIGNED NOT NULL DEFAULT 0,
+    total_advertencias INT UNSIGNED NOT NULL DEFAULT 0,
+    fecha_inicio DATETIME NOT NULL,
+    fecha_fin DATETIME NULL,
+    duracion_ms INT UNSIGNED NULL,
+    version_motor VARCHAR(30) NULL,
+    mensaje_error TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_prevalidaciones_carga (carga_id),
+    KEY idx_prevalidaciones_user (user_id),
+    KEY idx_prevalidaciones_carga_created (carga_id, created_at),
+    KEY idx_prevalidaciones_estado (estado),
+    CONSTRAINT fk_prevalidaciones_carga
+        FOREIGN KEY (carga_id) REFERENCES cargas (id)
+        ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_prevalidaciones_user
+        FOREIGN KEY (user_id) REFERENCES users (id)
+        ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- Sin UNIQUE sobre carga_id: una misma carga puede prevalidarse varias
+-- veces (historial de ejecuciones, nunca se sobrescribe la anterior).
+-- estado usa valores de aplicación: EN_PROCESO, COMPLETADA, ERROR_TECNICO
+-- (COMPLETADA se usa también cuando total_errores > 0: los errores de
+-- datos encontrados en el Excel NO son un fallo de la ejecución).
+
+-- =====================================================================
+-- prevalidacion_detalles (Fase 6 — errores/advertencias de cada ejecución)
+-- =====================================================================
+CREATE TABLE prevalidacion_detalles (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    prevalidacion_id BIGINT UNSIGNED NOT NULL,
+    tipo VARCHAR(20) NOT NULL,
+    codigo VARCHAR(100) NOT NULL,
+    categoria VARCHAR(30) NOT NULL,
+    hoja VARCHAR(150) NULL,
+    fila INT UNSIGNED NULL,
+    columna VARCHAR(100) NULL,
+    campo VARCHAR(150) NULL,
+    mensaje TEXT NOT NULL,
+    valor_actual TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_prevalidacion_detalles_prevalidacion (prevalidacion_id),
+    KEY idx_prevalidacion_detalles_tipo (tipo),
+    KEY idx_prevalidacion_detalles_codigo (codigo),
+    KEY idx_prevalidacion_detalles_categoria (categoria),
+    CONSTRAINT fk_prevalidacion_detalles_prevalidacion
+        FOREIGN KEY (prevalidacion_id) REFERENCES prevalidaciones (id)
+        ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- tipo: 'error' | 'advertencia' (deriva de ValidationError::$severity).
+-- codigo/categoria/hoja/fila/mensaje/valor_actual mapean directamente a
+-- ValidationError::$code/$category/$sheet/$row/$message/$value. columna
+-- y campo hoy coinciden (el motor no distingue letra de columna física
+-- de nombre lógico de encabezado); se guardan ambos para no tener que
+-- alterar el esquema si esa distinción se introduce más adelante.
+-- CASCADE: los detalles no tienen sentido sin su prevalidación.
+-- No almacena el Excel ni stack traces — eso permanece en storage/logs/.
+
+SET FOREIGN_KEY_CHECKS = 1;

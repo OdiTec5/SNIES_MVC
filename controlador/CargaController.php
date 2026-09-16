@@ -1,0 +1,231 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Controlador;
+
+use Nucleo\Controller;
+use Nucleo\Database;
+use Servicio\ActivityLogger;
+use Servicio\AuthorizationService;
+use Servicio\AuthService;
+use Servicio\CargaService;
+use Servicio\FileStorageService;
+
+class CargaController extends Controller
+{
+    public function index(): void
+    {
+        require_permission('cargas.ver');
+
+        $user = (new AuthService())->user();
+        $cargas = (new CargaService())->paraUsuario((int) $user['id']);
+
+        $this->view('cargas.index', ['cargas' => $cargas]);
+    }
+
+    public function create(): void
+    {
+        require_permission('cargas.crear');
+
+        $usuario = $this->usuarioActual();
+
+        if ($usuario['institucion_id'] === null || $usuario['dependencia_id'] === null) {
+            $this->view('cargas.sin_institucion', []);
+
+            return;
+        }
+
+        $cargaService = new CargaService();
+
+        $this->view('cargas.form', [
+            'versiones' => $cargaService->versionesDisponibles(),
+            'periodos' => $cargaService->periodosActivos(),
+            'dependencias' => $cargaService->dependenciasDeInstitucion((int) $usuario['institucion_id']),
+            'dependenciaUsuario' => (int) $usuario['dependencia_id'],
+            'valores' => [],
+            'errores' => [],
+        ]);
+    }
+
+    public function store(): void
+    {
+        require_permission('cargas.crear');
+        $this->verifyCsrfOrFail();
+
+        $usuario = $this->usuarioActual();
+
+        if ($usuario['institucion_id'] === null || $usuario['dependencia_id'] === null) {
+            $this->view('cargas.sin_institucion', []);
+
+            return;
+        }
+
+        $cargaService = new CargaService();
+
+        $errores = [];
+        $plantillaVersionId = (int) ($_POST['plantilla_version_id'] ?? 0);
+        $periodoId = (int) ($_POST['periodo_id'] ?? 0);
+        $dependenciaId = (int) ($_POST['dependencia_id'] ?? 0);
+
+        if ($cargaService->buscarVersionDisponible($plantillaVersionId) === null) {
+            $errores['plantilla_version_id'] = 'Seleccione una plantilla y versión válidas.';
+        }
+
+        if ($cargaService->buscarPeriodoActivo($periodoId) === null) {
+            $errores['periodo_id'] = 'Seleccione un período válido.';
+        }
+
+        if (!$cargaService->dependenciaPerteneceAInstitucion($dependenciaId, (int) $usuario['institucion_id'])) {
+            $errores['dependencia_id'] = 'Seleccione una dependencia válida de su institución.';
+        }
+
+        $storage = new FileStorageService(storage_path('uploads'));
+        $archivoMeta = null;
+
+        if ($errores === []) {
+            try {
+                $archivoMeta = $storage->store($_FILES['archivo'] ?? []);
+            } catch (\RuntimeException $e) {
+                $errores['archivo'] = $e->getMessage();
+            }
+        }
+
+        if ($errores !== []) {
+            if ($archivoMeta !== null) {
+                $storage->delete($archivoMeta['archivo_path']);
+            }
+
+            $this->view('cargas.form', [
+                'versiones' => $cargaService->versionesDisponibles(),
+                'periodos' => $cargaService->periodosActivos(),
+                'dependencias' => $cargaService->dependenciasDeInstitucion((int) $usuario['institucion_id']),
+                'dependenciaUsuario' => (int) $usuario['dependencia_id'],
+                'valores' => $_POST,
+                'errores' => $errores,
+            ]);
+
+            return;
+        }
+
+        $estadoPendiente = $cargaService->buscarEstadoPorNombre('Pendiente');
+
+        if ($estadoPendiente === null) {
+            $storage->delete($archivoMeta['archivo_path']);
+            http_response_code(500);
+            echo 'El catálogo de estados no está configurado (falta "Pendiente").';
+
+            return;
+        }
+
+        $cargaId = $cargaService->crear([
+            'plantilla_version_id' => $plantillaVersionId,
+            'periodo_id' => $periodoId,
+            'user_id' => $usuario['id'],
+            'institucion_id' => $usuario['institucion_id'],
+            'dependencia_id' => $dependenciaId,
+            'estado_id' => $estadoPendiente['id'],
+            'nombre_archivo_original' => $archivoMeta['nombre_archivo_original'],
+            'archivo_path' => $archivoMeta['archivo_path'],
+            'mime_type' => $archivoMeta['mime_type'],
+            'tamano_bytes' => $archivoMeta['tamano_bytes'],
+            'hash' => $archivoMeta['hash'],
+        ]);
+
+        ActivityLogger::log((int) $usuario['id'], 'carga_creada', 'cargas', $cargaId);
+
+        redirect('/cargas');
+    }
+
+    public function download(string $id): void
+    {
+        require_permission('cargas.descargar');
+
+        $cargaId = (int) $id;
+        $carga = (new CargaService())->encontrar($cargaId);
+
+        if ($carga === null) {
+            $this->notFound();
+
+            return;
+        }
+
+        $user = (new AuthService())->user();
+
+        if (!$this->puedeAcceder($carga, (int) $user['id'])) {
+            http_response_code(403);
+            echo 'No tiene permiso para descargar esta carga.';
+
+            return;
+        }
+
+        $storage = new FileStorageService(storage_path('uploads'));
+
+        if (!$storage->exists($carga['archivo_path'])) {
+            http_response_code(404);
+            echo 'El archivo de esta carga no está disponible.';
+
+            return;
+        }
+
+        $absolutePath = $storage->absolutePath($carga['archivo_path']);
+
+        ActivityLogger::log((int) $user['id'], 'carga_descargada', 'cargas', $cargaId);
+
+        if (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+
+        header('Content-Type: ' . ($carga['mime_type'] ?? 'application/octet-stream'));
+        header('Content-Length: ' . (string) filesize($absolutePath));
+        header(
+            'Content-Disposition: attachment; filename="'
+            . $this->nombreDescargaSeguro((string) $carga['nombre_archivo_original']) . '"'
+        );
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: no-store');
+
+        readfile($absolutePath);
+        exit;
+    }
+
+    /**
+     * Regla mínima de acceso (Fase 5): el dueño de la carga, o cualquier
+     * usuario con el rol "admin", pueden acceder. Sin scopes complejos.
+     */
+    private function puedeAcceder(array $carga, int $userId): bool
+    {
+        if ((int) $carga['user_id'] === $userId) {
+            return true;
+        }
+
+        return (new AuthorizationService())->hasRole($userId, 'admin');
+    }
+
+    private function nombreDescargaSeguro(string $nombre): string
+    {
+        $nombre = basename($nombre);
+        $seguro = preg_replace('/[^A-Za-z0-9._-]/', '_', $nombre);
+
+        return $seguro !== null && $seguro !== '' ? $seguro : 'archivo.xlsx';
+    }
+
+    /**
+     * @return array<string,mixed>
+     */
+    private function usuarioActual(): array
+    {
+        $user = (new AuthService())->user();
+
+        $stmt = Database::getConnection()->prepare('SELECT * FROM users WHERE id = :id');
+        $stmt->execute(['id' => $user['id']]);
+
+        return $stmt->fetch();
+    }
+
+    private function notFound(): void
+    {
+        http_response_code(404);
+        echo 'Carga no encontrada.';
+    }
+}

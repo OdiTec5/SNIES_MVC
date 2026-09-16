@@ -1,0 +1,34 @@
+{
+    "name": "ua/snies-mvc",
+    "description": "Prevalidador SNIES/HECAA - PHP MVC",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": ">=8.1",
+        "maennchen/zipstream-php": "3.1.2",
+        "phpoffice/phpspreadsheet": "3.10.7"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "Nucleo\\": "nucleo/",
+            "Controlador\\": "controlador/",
+            "Modelo\\": "modelo/",
+            "Servicio\\": "servicio/"
+        },
+        "files": [
+            "nucleo/helpers.php"
+        ]
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "sort-packages": true
+    }
+}

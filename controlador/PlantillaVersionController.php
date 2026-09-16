@@ -1,0 +1,365 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Controlador;
+
+use Nucleo\Controller;
+use Nucleo\Database;
+use PDOException;
+use Servicio\ActivityLogger;
+use Servicio\AuthService;
+use Servicio\FileStorageService;
+
+class PlantillaVersionController extends Controller
+{
+    public function indexByPlantilla(string $plantillaId): void
+    {
+        require_permission('plantillas_versiones.ver');
+
+        $plantilla = $this->buscarPlantilla((int) $plantillaId);
+
+        if ($plantilla === null) {
+            $this->notFound('Plantilla no encontrada.');
+
+            return;
+        }
+
+        $stmt = Database::getConnection()->prepare(
+            'SELECT id, version, nombre_archivo_original, archivo_path, mime_type,
+                    tamano_bytes, hash, fecha_publicacion, activa, notas, created_at
+             FROM plantilla_versiones
+             WHERE plantilla_id = :plantilla_id
+             ORDER BY created_at DESC'
+        );
+        $stmt->execute(['plantilla_id' => $plantilla['id']]);
+
+        $this->view('plantilla_versiones.index', [
+            'plantilla' => $plantilla,
+            'versiones' => $stmt->fetchAll(),
+        ]);
+    }
+
+    public function create(string $plantillaId): void
+    {
+        require_permission('plantillas_versiones.gestionar');
+
+        $plantilla = $this->buscarPlantilla((int) $plantillaId);
+
+        if ($plantilla === null) {
+            $this->notFound('Plantilla no encontrada.');
+
+            return;
+        }
+
+        $this->view('plantilla_versiones.form', [
+            'plantilla' => $plantilla,
+            'version' => null,
+            'errores' => [],
+        ]);
+    }
+
+    public function store(string $plantillaId): void
+    {
+        require_permission('plantillas_versiones.gestionar');
+        $this->verifyCsrfOrFail();
+
+        $plantilla = $this->buscarPlantilla((int) $plantillaId);
+
+        if ($plantilla === null) {
+            $this->notFound('Plantilla no encontrada.');
+
+            return;
+        }
+
+        $errores = [];
+        $versionTexto = trim((string) ($_POST['version'] ?? ''));
+        $fechaPublicacion = trim((string) ($_POST['fecha_publicacion'] ?? ''));
+        $notas = trim((string) ($_POST['notas'] ?? ''));
+        $activa = isset($_POST['activa']) ? 1 : 0;
+
+        if ($versionTexto === '' || mb_strlen($versionTexto) > 20) {
+            $errores['version'] = 'La versión es obligatoria (máx. 20 caracteres).';
+        }
+
+        if ($fechaPublicacion !== '' && !$this->esFechaValida($fechaPublicacion)) {
+            $errores['fecha_publicacion'] = 'La fecha de publicación no es válida.';
+        }
+
+        $storage = new FileStorageService();
+        $archivoMeta = null;
+
+        if ($errores === []) {
+            try {
+                $archivoMeta = $storage->store($_FILES['archivo'] ?? []);
+            } catch (\RuntimeException $e) {
+                $errores['archivo'] = $e->getMessage();
+            }
+        }
+
+        if ($errores === [] && $archivoMeta !== null) {
+            $duplicado = $this->buscarPorHash((int) $plantilla['id'], $archivoMeta['hash']);
+
+            if ($duplicado !== null) {
+                $storage->delete($archivoMeta['archivo_path']);
+                $errores['archivo'] = 'Este archivo ya fue cargado como la versión "'
+                    . $duplicado['version'] . '" de esta plantilla.';
+            }
+        }
+
+        if ($errores !== []) {
+            if ($archivoMeta !== null && !isset($errores['archivo'])) {
+                $storage->delete($archivoMeta['archivo_path']);
+            }
+
+            $this->view('plantilla_versiones.form', [
+                'plantilla' => $plantilla,
+                'version' => $_POST,
+                'errores' => $errores,
+            ]);
+
+            return;
+        }
+
+        $pdo = Database::getConnection();
+
+        try {
+            $stmt = $pdo->prepare(
+                'INSERT INTO plantilla_versiones
+                    (plantilla_id, version, nombre_archivo_original, archivo_path,
+                     mime_type, tamano_bytes, hash, fecha_publicacion, activa, notas)
+                 VALUES
+                    (:plantilla_id, :version, :nombre_archivo_original, :archivo_path,
+                     :mime_type, :tamano_bytes, :hash, :fecha_publicacion, :activa, :notas)'
+            );
+            $stmt->execute([
+                'plantilla_id' => $plantilla['id'],
+                'version' => $versionTexto,
+                'nombre_archivo_original' => $archivoMeta['nombre_archivo_original'],
+                'archivo_path' => $archivoMeta['archivo_path'],
+                'mime_type' => $archivoMeta['mime_type'],
+                'tamano_bytes' => $archivoMeta['tamano_bytes'],
+                'hash' => $archivoMeta['hash'],
+                'fecha_publicacion' => $fechaPublicacion === '' ? null : $fechaPublicacion,
+                'activa' => $activa,
+                'notas' => $notas === '' ? null : $notas,
+            ]);
+        } catch (PDOException $e) {
+            $storage->delete($archivoMeta['archivo_path']);
+
+            if (Database::isDuplicateEntry($e)) {
+                $this->view('plantilla_versiones.form', [
+                    'plantilla' => $plantilla,
+                    'version' => $_POST,
+                    'errores' => ['version' => 'Ya existe esa versión para esta plantilla.'],
+                ]);
+
+                return;
+            }
+
+            throw $e;
+        }
+
+        $versionId = (int) $pdo->lastInsertId();
+        $this->registrar('plantilla_version_creada', $versionId);
+
+        redirect('/plantillas/' . $plantilla['id'] . '/versiones');
+    }
+
+    public function edit(string $id): void
+    {
+        require_permission('plantillas_versiones.gestionar');
+
+        $version = $this->buscar((int) $id);
+
+        if ($version === null) {
+            $this->notFound('Versión no encontrada.');
+
+            return;
+        }
+
+        $this->view('plantilla_versiones.form', [
+            'plantilla' => $this->buscarPlantilla((int) $version['plantilla_id']),
+            'version' => $version,
+            'errores' => [],
+        ]);
+    }
+
+    public function update(string $id): void
+    {
+        require_permission('plantillas_versiones.gestionar');
+        $this->verifyCsrfOrFail();
+
+        $versionId = (int) $id;
+        $version = $this->buscar($versionId);
+
+        if ($version === null) {
+            $this->notFound('Versión no encontrada.');
+
+            return;
+        }
+
+        $plantilla = $this->buscarPlantilla((int) $version['plantilla_id']);
+
+        $errores = [];
+        $fechaPublicacion = trim((string) ($_POST['fecha_publicacion'] ?? ''));
+        $notas = trim((string) ($_POST['notas'] ?? ''));
+        $activa = isset($_POST['activa']) ? 1 : 0;
+
+        if ($fechaPublicacion !== '' && !$this->esFechaValida($fechaPublicacion)) {
+            $errores['fecha_publicacion'] = 'La fecha de publicación no es válida.';
+        }
+
+        if ($errores !== []) {
+            $this->view('plantilla_versiones.form', [
+                'plantilla' => $plantilla,
+                'version' => $_POST + ['id' => $versionId, 'version' => $version['version']],
+                'errores' => $errores,
+            ]);
+
+            return;
+        }
+
+        // El archivo y el número de versión son datos históricos: la
+        // edición solo ajusta notas, fecha de publicación y activa/inactiva.
+        Database::getConnection()
+            ->prepare(
+                'UPDATE plantilla_versiones
+                 SET fecha_publicacion = :fecha_publicacion, notas = :notas, activa = :activa
+                 WHERE id = :id'
+            )
+            ->execute([
+                'fecha_publicacion' => $fechaPublicacion === '' ? null : $fechaPublicacion,
+                'notas' => $notas === '' ? null : $notas,
+                'activa' => $activa,
+                'id' => $versionId,
+            ]);
+
+        $this->registrar('plantilla_version_actualizada', $versionId);
+
+        redirect('/plantillas/' . $version['plantilla_id'] . '/versiones');
+    }
+
+    public function toggleActivo(string $id): void
+    {
+        require_permission('plantillas_versiones.gestionar');
+        $this->verifyCsrfOrFail();
+
+        $versionId = (int) $id;
+        $version = $this->buscar($versionId);
+
+        if ($version === null) {
+            $this->notFound('Versión no encontrada.');
+
+            return;
+        }
+
+        Database::getConnection()
+            ->prepare('UPDATE plantilla_versiones SET activa = NOT activa WHERE id = :id')
+            ->execute(['id' => $versionId]);
+
+        $this->registrar('plantilla_version_actualizada', $versionId);
+
+        redirect('/plantillas/' . $version['plantilla_id'] . '/versiones');
+    }
+
+    public function download(string $id): void
+    {
+        require_permission('plantillas_versiones.ver');
+
+        $version = $this->buscar((int) $id);
+
+        if ($version === null) {
+            $this->notFound('Versión no encontrada.');
+
+            return;
+        }
+
+        $storage = new FileStorageService();
+
+        if ($version['archivo_path'] === null || !$storage->exists($version['archivo_path'])) {
+            http_response_code(404);
+            echo 'El archivo de esta versión no está disponible.';
+
+            return;
+        }
+
+        $absolutePath = $storage->absolutePath($version['archivo_path']);
+
+        $this->registrar('plantilla_version_descargada', (int) $version['id']);
+
+        if (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+
+        header('Content-Type: ' . ($version['mime_type'] ?? 'application/octet-stream'));
+        header('Content-Length: ' . (string) filesize($absolutePath));
+        header(
+            'Content-Disposition: attachment; filename="'
+            . $this->nombreDescargaSeguro((string) $version['nombre_archivo_original']) . '"'
+        );
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: no-store');
+
+        readfile($absolutePath);
+        exit;
+    }
+
+    private function nombreDescargaSeguro(string $nombre): string
+    {
+        $nombre = basename($nombre);
+        $seguro = preg_replace('/[^A-Za-z0-9._-]/', '_', $nombre);
+
+        return $seguro !== null && $seguro !== '' ? $seguro : 'archivo.xlsx';
+    }
+
+    private function esFechaValida(string $fecha): bool
+    {
+        $partes = \DateTime::createFromFormat('Y-m-d', $fecha);
+
+        return $partes !== false && $partes->format('Y-m-d') === $fecha;
+    }
+
+    private function buscar(int $id): ?array
+    {
+        $stmt = Database::getConnection()->prepare('SELECT * FROM plantilla_versiones WHERE id = :id');
+        $stmt->execute(['id' => $id]);
+        $version = $stmt->fetch();
+
+        return $version === false ? null : $version;
+    }
+
+    private function buscarPorHash(int $plantillaId, string $hash): ?array
+    {
+        $stmt = Database::getConnection()->prepare(
+            'SELECT id, version FROM plantilla_versiones
+             WHERE plantilla_id = :plantilla_id AND hash = :hash
+             LIMIT 1'
+        );
+        $stmt->execute(['plantilla_id' => $plantillaId, 'hash' => $hash]);
+        $fila = $stmt->fetch();
+
+        return $fila === false ? null : $fila;
+    }
+
+    private function buscarPlantilla(int $id): ?array
+    {
+        $stmt = Database::getConnection()->prepare('SELECT * FROM plantillas WHERE id = :id');
+        $stmt->execute(['id' => $id]);
+        $plantilla = $stmt->fetch();
+
+        return $plantilla === false ? null : $plantilla;
+    }
+
+    private function registrar(string $accion, int $versionId): void
+    {
+        $user = (new AuthService())->user();
+        ActivityLogger::log($user['id'] ?? null, $accion, 'plantilla_versiones', $versionId);
+    }
+
+    private function notFound(string $mensaje): void
+    {
+        http_response_code(404);
+        echo e($mensaje);
+    }
+}

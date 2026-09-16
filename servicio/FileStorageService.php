@@ -1,0 +1,126 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Servicio;
+
+/**
+ * Almacenamiento de archivos Excel bajo storage/ (plantillas base en
+ * storage/templates/, cargas de usuarios en storage/uploads/ — nunca
+ * dentro de public/). Valida extensión/tamaño/MIME real, genera un
+ * nombre físico seguro (nunca el nombre enviado por el navegador) y
+ * calcula el hash SHA-256.
+ *
+ * No procesa el contenido del Excel (hojas/columnas): eso pertenece a
+ * una fase posterior.
+ */
+class FileStorageService
+{
+    private const ALLOWED_EXTENSIONS = ['xlsx', 'xls'];
+
+    private const MAX_BYTES = 10 * 1024 * 1024; // 10 MB
+
+    private const ALLOWED_MIME_TYPES = [
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', // .xlsx
+        'application/vnd.ms-excel', // .xls
+        'application/zip', // algunos .xlsx son detectados como contenedor zip
+    ];
+
+    private readonly string $baseDir;
+
+    /** Ruta de $baseDir relativa a la raíz del proyecto (p. ej. "storage/uploads"). */
+    private readonly string $relativeBaseDir;
+
+    public function __construct(?string $baseDir = null)
+    {
+        $this->baseDir = $baseDir ?? storage_path('templates');
+        $this->relativeBaseDir = trim(str_replace('\\', '/', str_replace(base_path(), '', $this->baseDir)), '/');
+    }
+
+    /**
+     * @param array{tmp_name?:string,name?:string,size?:int,error?:int} $uploadedFile Forma de un elemento de $_FILES.
+     * @return array{archivo_path:string,nombre_archivo_original:string,mime_type:string,tamano_bytes:int,hash:string}
+     *
+     * @throws \RuntimeException si el archivo no pasa las validaciones básicas.
+     */
+    public function store(array $uploadedFile): array
+    {
+        if (($uploadedFile['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            throw new \RuntimeException('Debe seleccionar un archivo .xlsx o .xls.');
+        }
+
+        $tmpPath = (string) $uploadedFile['tmp_name'];
+
+        if (!is_uploaded_file($tmpPath)) {
+            throw new \RuntimeException('El archivo recibido no es válido.');
+        }
+
+        $size = (int) ($uploadedFile['size'] ?? 0);
+
+        if ($size <= 0 || $size > self::MAX_BYTES) {
+            throw new \RuntimeException('El archivo debe pesar entre 1 byte y 10 MB.');
+        }
+
+        // El nombre original nunca se usa para construir rutas: solo se
+        // conserva como dato informativo (nombre_archivo_original).
+        $originalName = basename(str_replace('\\', '/', (string) ($uploadedFile['name'] ?? '')));
+        $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+
+        if (!in_array($extension, self::ALLOWED_EXTENSIONS, true)) {
+            throw new \RuntimeException('Extensión no permitida. Use .xlsx o .xls.');
+        }
+
+        $finfo = new \finfo(FILEINFO_MIME_TYPE);
+        $detectedMime = $finfo->file($tmpPath);
+        $detectedMime = $detectedMime !== false ? $detectedMime : 'application/octet-stream';
+
+        if (!in_array($detectedMime, self::ALLOWED_MIME_TYPES, true)) {
+            throw new \RuntimeException('El contenido del archivo no corresponde a un Excel válido.');
+        }
+
+        $hash = hash_file('sha256', $tmpPath);
+
+        if ($hash === false) {
+            throw new \RuntimeException('No fue posible calcular el hash del archivo.');
+        }
+
+        if (!is_dir($this->baseDir) && !mkdir($this->baseDir, 0755, true) && !is_dir($this->baseDir)) {
+            throw new \RuntimeException('No fue posible preparar el almacenamiento de plantillas.');
+        }
+
+        // Nombre físico generado, nunca derivado del nombre original.
+        $physicalName = bin2hex(random_bytes(16)) . '.' . $extension;
+        $destination = $this->baseDir . '/' . $physicalName;
+
+        if (!move_uploaded_file($tmpPath, $destination)) {
+            throw new \RuntimeException('No fue posible almacenar el archivo.');
+        }
+
+        return [
+            'archivo_path' => $this->relativeBaseDir . '/' . $physicalName,
+            'nombre_archivo_original' => $originalName,
+            'mime_type' => $detectedMime,
+            'tamano_bytes' => $size,
+            'hash' => $hash,
+        ];
+    }
+
+    public function absolutePath(string $archivoPath): string
+    {
+        return base_path($archivoPath);
+    }
+
+    public function exists(string $archivoPath): bool
+    {
+        return is_file($this->absolutePath($archivoPath));
+    }
+
+    public function delete(string $archivoPath): void
+    {
+        $path = $this->absolutePath($archivoPath);
+
+        if (is_file($path)) {
+            unlink($path);
+        }
+    }
+}

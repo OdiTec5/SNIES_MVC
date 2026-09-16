@@ -1,0 +1,220 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Controlador;
+
+use Nucleo\Controller;
+use Servicio\ActivityLogger;
+use Servicio\AuthorizationService;
+use Servicio\AuthService;
+use Servicio\CargaService;
+use Servicio\FileStorageService;
+use Servicio\Prevalidacion\DefinicionesPorPlantilla;
+use Servicio\Prevalidacion\Excel\ExcelReadException;
+use Servicio\Prevalidacion\Excel\ExcelReader;
+use Servicio\Prevalidacion\Excel\ExcelToDataAdapter;
+use Servicio\Prevalidacion\PrevalidationEngine;
+use Servicio\Prevalidacion\PrevalidationResultService;
+use Servicio\Prevalidacion\Validators\CompletenessValidator;
+use Servicio\Prevalidacion\Validators\ConsistencyValidator;
+use Servicio\Prevalidacion\Validators\FormatValidator;
+use Servicio\Prevalidacion\Validators\StructureValidator;
+
+class PrevalidacionController extends Controller
+{
+    public function ejecutar(string $id): void
+    {
+        require_permission('prevalidacion.ejecutar');
+        $this->verifyCsrfOrFail();
+
+        $cargaId = (int) $id;
+        $cargaService = new CargaService();
+        $carga = $cargaService->encontrarConDetalle($cargaId);
+
+        if ($carga === null) {
+            http_response_code(404);
+            echo 'Carga no encontrada.';
+
+            return;
+        }
+
+        $user = (new AuthService())->user();
+
+        if (!$this->puedeAcceder($carga, (int) $user['id'])) {
+            http_response_code(403);
+            echo 'No tiene permiso para prevalidar esta carga.';
+
+            return;
+        }
+
+        $definicion = DefinicionesPorPlantilla::paraSlug($carga['plantilla_slug']);
+
+        if ($definicion === null) {
+            http_response_code(422);
+            echo 'Esta plantilla todavía no tiene una definición de prevalidación configurada '
+                . '(pendiente para una fase posterior).';
+
+            return;
+        }
+
+        $estadoEnProceso = $cargaService->buscarEstadoPorNombre('En proceso');
+        $cargaService->actualizarEstado($cargaId, $estadoEnProceso['id']);
+
+        $resultService = new PrevalidationResultService();
+        $prevalidacionId = $resultService->iniciar($cargaId, (int) $user['id']);
+
+        ActivityLogger::log((int) $user['id'], 'prevalidacion_iniciada', 'cargas', $cargaId);
+
+        $storage = new FileStorageService(storage_path('uploads'));
+        $rutaAbsoluta = $storage->absolutePath($carga['archivo_path']);
+        $inicioMicrotime = microtime(true);
+
+        try {
+            $hojasCrudas = (new ExcelReader())->read($rutaAbsoluta);
+            $datos = (new ExcelToDataAdapter())->adapt($hojasCrudas);
+
+            $resultado = $this->construirMotor()->validate($datos, $definicion);
+        } catch (ExcelReadException $e) {
+            $estadoPendiente = $cargaService->buscarEstadoPorNombre('Pendiente');
+            $cargaService->actualizarEstado($cargaId, $estadoPendiente['id']);
+
+            $resultService->registrarErrorTecnico($prevalidacionId, $e->getMessage());
+            $this->registrarErrorTecnicoEnLog($cargaId, $e);
+
+            ActivityLogger::log((int) $user['id'], 'prevalidacion_error_tecnico', 'cargas', $cargaId);
+
+            redirect('/cargas/' . $cargaId . '/prevalidacion');
+
+            return;
+        }
+
+        $resultService->completar($prevalidacionId, $resultado, $inicioMicrotime);
+
+        $nombreEstadoFinal = $resultado->isValid() ? 'Prevalidada' : 'Con errores';
+        $estadoFinal = $cargaService->buscarEstadoPorNombre($nombreEstadoFinal);
+        $cargaService->actualizarEstado($cargaId, $estadoFinal['id']);
+
+        ActivityLogger::log((int) $user['id'], 'prevalidacion_finalizada', 'cargas', $cargaId);
+
+        redirect('/cargas/' . $cargaId . '/prevalidacion');
+    }
+
+    /**
+     * GET /cargas/{id}/prevalidacion       -> resultado más reciente
+     * GET /cargas/{id}/prevalidaciones/{prevalidacionId} -> uno específico del historial
+     */
+    public function verResultado(string $cargaId, ?string $prevalidacionId = null): void
+    {
+        require_permission('prevalidacion.ver');
+
+        $cargaIdInt = (int) $cargaId;
+        $cargaService = new CargaService();
+        $carga = $cargaService->encontrarConDetalle($cargaIdInt);
+
+        if ($carga === null) {
+            http_response_code(404);
+            echo 'Carga no encontrada.';
+
+            return;
+        }
+
+        $user = (new AuthService())->user();
+
+        if (!$this->puedeAcceder($carga, (int) $user['id'])) {
+            http_response_code(403);
+            echo 'No tiene permiso para consultar la prevalidación de esta carga.';
+
+            return;
+        }
+
+        $resultService = new PrevalidationResultService();
+
+        $prevalidacion = $prevalidacionId !== null
+            ? $resultService->encontrar((int) $prevalidacionId)
+            : $resultService->masRecientePorCarga($cargaIdInt);
+
+        if ($prevalidacion === null || (int) $prevalidacion['carga_id'] !== $cargaIdInt) {
+            http_response_code(404);
+            echo 'No existe una prevalidación para esta carga.';
+
+            return;
+        }
+
+        $detalles = $prevalidacion['estado'] === 'COMPLETADA'
+            ? $resultService->detalles((int) $prevalidacion['id'])
+            : [];
+
+        ActivityLogger::log((int) $user['id'], 'prevalidacion_consultada', 'prevalidaciones', (int) $prevalidacion['id']);
+
+        $this->view('prevalidacion.resultado', [
+            'carga' => $carga,
+            'prevalidacion' => $prevalidacion,
+            'detalles' => $detalles,
+        ]);
+    }
+
+    public function historial(string $cargaId): void
+    {
+        require_permission('prevalidacion.ver');
+
+        $cargaIdInt = (int) $cargaId;
+        $carga = (new CargaService())->encontrarConDetalle($cargaIdInt);
+
+        if ($carga === null) {
+            http_response_code(404);
+            echo 'Carga no encontrada.';
+
+            return;
+        }
+
+        $user = (new AuthService())->user();
+
+        if (!$this->puedeAcceder($carga, (int) $user['id'])) {
+            http_response_code(403);
+            echo 'No tiene permiso para consultar el historial de esta carga.';
+
+            return;
+        }
+
+        $historial = (new PrevalidationResultService())->historialPorCarga($cargaIdInt);
+
+        $this->view('prevalidacion.historial', [
+            'carga' => $carga,
+            'historial' => $historial,
+        ]);
+    }
+
+    private function construirMotor(): PrevalidationEngine
+    {
+        return (new PrevalidationEngine())
+            ->addValidator(new StructureValidator())
+            ->addValidator(new CompletenessValidator())
+            ->addValidator(new FormatValidator())
+            ->addValidator(new ConsistencyValidator());
+    }
+
+    /**
+     * Regla mínima de acceso (heredada de Fase 5): el dueño de la carga,
+     * o cualquier usuario con el rol "admin", pueden acceder.
+     */
+    private function puedeAcceder(array $carga, int $userId): bool
+    {
+        if ((int) $carga['user_id'] === $userId) {
+            return true;
+        }
+
+        return (new AuthorizationService())->hasRole($userId, 'admin');
+    }
+
+    private function registrarErrorTecnicoEnLog(int $cargaId, \Throwable $e): void
+    {
+        $entry = sprintf(
+            "[%s] ExcelReadException (carga %d): %s\n",
+            date('Y-m-d H:i:s'),
+            $cargaId,
+            $e->getMessage()
+        );
+        error_log($entry, 3, storage_path('logs/app.log'));
+    }
+}

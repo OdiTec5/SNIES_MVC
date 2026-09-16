@@ -1,0 +1,34 @@
+# Bloquea el acceso HTTP directo a todo lo que no sea public/.
+#
+# Mientras el proyecto se ejecute como subcarpeta de htdocs
+# (http://localhost/SNIES_MVC/public/) en lugar de tener su propio
+# VirtualHost con DocumentRoot=public/, Apache puede alcanzar por URL
+# cualquier archivo bajo esta carpeta. Esta protección es obligatoria.
+
+# Defensa adicional (Apache 2.4+) para archivos sensibles en la raíz,
+# independiente de que mod_rewrite esté habilitado.
+<IfModule mod_authz_core.c>
+    <FilesMatch "^\.env">
+        Require all denied
+    </FilesMatch>
+    <FilesMatch "^(composer\.(json|lock)|phpunit\.xml)$">
+        Require all denied
+    </FilesMatch>
+</IfModule>
+<IfModule !mod_authz_core.c>
+    <FilesMatch "^\.env">
+        Order allow,deny
+        Deny from all
+    </FilesMatch>
+    <FilesMatch "^(composer\.(json|lock)|phpunit\.xml)$">
+        Order allow,deny
+        Deny from all
+    </FilesMatch>
+</IfModule>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Carpetas internas de la aplicación: nunca deben servirse directamente.
+    RewriteRule ^(config|controlador|modelo|nucleo|servicio|vista|storage|tests|vendor|database)(/.*)?$ - [F,L]
+</IfModule>

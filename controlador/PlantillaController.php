@@ -1,0 +1,275 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Controlador;
+
+use Nucleo\Controller;
+use Nucleo\Database;
+use PDOException;
+use Servicio\ActivityLogger;
+use Servicio\AuthService;
+
+class PlantillaController extends Controller
+{
+    public function indexByModulo(string $moduloId): void
+    {
+        require_permission('plantillas.ver');
+
+        $modulo = $this->buscarModulo((int) $moduloId);
+
+        if ($modulo === null) {
+            $this->notFound('Módulo no encontrado.');
+
+            return;
+        }
+
+        $stmt = Database::getConnection()->prepare(
+            'SELECT p.id, p.nombre, p.slug, p.descripcion, p.activa,
+                    COUNT(v.id) AS total_versiones
+             FROM plantillas p
+             LEFT JOIN plantilla_versiones v ON v.plantilla_id = p.id
+             WHERE p.modulo_id = :modulo_id
+             GROUP BY p.id, p.nombre, p.slug, p.descripcion, p.activa
+             ORDER BY p.nombre ASC'
+        );
+        $stmt->execute(['modulo_id' => $modulo['id']]);
+
+        $this->view('plantillas.index', [
+            'modulo' => $modulo,
+            'plantillas' => $stmt->fetchAll(),
+        ]);
+    }
+
+    public function create(): void
+    {
+        require_permission('plantillas.gestionar');
+
+        $moduloPreseleccionado = isset($_GET['modulo_id']) ? (int) $_GET['modulo_id'] : null;
+
+        $this->view('plantillas.form', [
+            'plantilla' => $moduloPreseleccionado !== null ? ['modulo_id' => $moduloPreseleccionado] : null,
+            'modulos' => $this->modulos(),
+            'errores' => [],
+        ]);
+    }
+
+    public function store(): void
+    {
+        require_permission('plantillas.gestionar');
+        $this->verifyCsrfOrFail();
+
+        [$valores, $errores] = $this->validar($_POST);
+
+        if ($errores !== []) {
+            $this->view('plantillas.form', [
+                'plantilla' => $_POST,
+                'modulos' => $this->modulos(),
+                'errores' => $errores,
+            ]);
+
+            return;
+        }
+
+        $pdo = Database::getConnection();
+
+        try {
+            $stmt = $pdo->prepare(
+                'INSERT INTO plantillas (modulo_id, nombre, slug, descripcion, activa)
+                 VALUES (:modulo_id, :nombre, :slug, :descripcion, :activa)'
+            );
+            $stmt->execute($valores);
+        } catch (PDOException $e) {
+            if (Database::isDuplicateEntry($e)) {
+                $this->view('plantillas.form', [
+                    'plantilla' => $_POST,
+                    'modulos' => $this->modulos(),
+                    'errores' => ['nombre' => 'Ya existe una plantilla con ese nombre en este módulo.'],
+                ]);
+
+                return;
+            }
+
+            throw $e;
+        }
+
+        $plantillaId = (int) $pdo->lastInsertId();
+        $this->registrar('plantilla_creada', $plantillaId);
+
+        redirect('/modulos/' . $valores['modulo_id'] . '/plantillas');
+    }
+
+    public function edit(string $id): void
+    {
+        require_permission('plantillas.gestionar');
+
+        $plantilla = $this->buscar((int) $id);
+
+        if ($plantilla === null) {
+            $this->notFound('Plantilla no encontrada.');
+
+            return;
+        }
+
+        $this->view('plantillas.form', [
+            'plantilla' => $plantilla,
+            'modulos' => $this->modulos(),
+            'errores' => [],
+        ]);
+    }
+
+    public function update(string $id): void
+    {
+        require_permission('plantillas.gestionar');
+        $this->verifyCsrfOrFail();
+
+        $plantillaId = (int) $id;
+
+        if ($this->buscar($plantillaId) === null) {
+            $this->notFound('Plantilla no encontrada.');
+
+            return;
+        }
+
+        [$valores, $errores] = $this->validar($_POST);
+
+        if ($errores !== []) {
+            $this->view('plantillas.form', [
+                'plantilla' => $_POST + ['id' => $plantillaId],
+                'modulos' => $this->modulos(),
+                'errores' => $errores,
+            ]);
+
+            return;
+        }
+
+        $pdo = Database::getConnection();
+
+        try {
+            $stmt = $pdo->prepare(
+                'UPDATE plantillas
+                 SET modulo_id = :modulo_id, nombre = :nombre, slug = :slug,
+                     descripcion = :descripcion, activa = :activa
+                 WHERE id = :id'
+            );
+            $stmt->execute($valores + ['id' => $plantillaId]);
+        } catch (PDOException $e) {
+            if (Database::isDuplicateEntry($e)) {
+                $this->view('plantillas.form', [
+                    'plantilla' => $_POST + ['id' => $plantillaId],
+                    'modulos' => $this->modulos(),
+                    'errores' => ['nombre' => 'Ya existe una plantilla con ese nombre en este módulo.'],
+                ]);
+
+                return;
+            }
+
+            throw $e;
+        }
+
+        $this->registrar('plantilla_actualizada', $plantillaId);
+
+        redirect('/modulos/' . $valores['modulo_id'] . '/plantillas');
+    }
+
+    public function toggleActivo(string $id): void
+    {
+        require_permission('plantillas.gestionar');
+        $this->verifyCsrfOrFail();
+
+        $plantillaId = (int) $id;
+        $plantilla = $this->buscar($plantillaId);
+
+        if ($plantilla === null) {
+            $this->notFound('Plantilla no encontrada.');
+
+            return;
+        }
+
+        Database::getConnection()
+            ->prepare('UPDATE plantillas SET activa = NOT activa WHERE id = :id')
+            ->execute(['id' => $plantillaId]);
+
+        $this->registrar('plantilla_actualizada', $plantillaId);
+
+        redirect('/modulos/' . $plantilla['modulo_id'] . '/plantillas');
+    }
+
+    private function buscar(int $id): ?array
+    {
+        $stmt = Database::getConnection()->prepare('SELECT * FROM plantillas WHERE id = :id');
+        $stmt->execute(['id' => $id]);
+        $plantilla = $stmt->fetch();
+
+        return $plantilla === false ? null : $plantilla;
+    }
+
+    private function buscarModulo(int $id): ?array
+    {
+        $stmt = Database::getConnection()->prepare('SELECT * FROM modulos WHERE id = :id');
+        $stmt->execute(['id' => $id]);
+        $modulo = $stmt->fetch();
+
+        return $modulo === false ? null : $modulo;
+    }
+
+    /**
+     * @return array<int,array<string,mixed>>
+     */
+    private function modulos(): array
+    {
+        return Database::getConnection()
+            ->query('SELECT id, nombre FROM modulos ORDER BY nombre ASC')
+            ->fetchAll();
+    }
+
+    /**
+     * @param array<string,mixed> $input
+     * @return array{0:array<string,mixed>,1:array<string,string>}
+     */
+    private function validar(array $input): array
+    {
+        $errores = [];
+
+        $moduloId = (int) ($input['modulo_id'] ?? 0);
+        $nombre = trim((string) ($input['nombre'] ?? ''));
+        $slug = trim((string) ($input['slug'] ?? ''));
+        $descripcion = trim((string) ($input['descripcion'] ?? ''));
+        $activa = isset($input['activa']) ? 1 : 0;
+
+        if ($moduloId <= 0 || $this->buscarModulo($moduloId) === null) {
+            $errores['modulo_id'] = 'Seleccione un módulo válido.';
+        }
+
+        if ($nombre === '' || mb_strlen($nombre) > 150) {
+            $errores['nombre'] = 'El nombre es obligatorio (máx. 150 caracteres).';
+        }
+
+        if ($slug !== '' && mb_strlen($slug) > 150) {
+            $errores['slug'] = 'El slug no puede superar 150 caracteres.';
+        }
+
+        return [
+            [
+                'modulo_id' => $moduloId,
+                'nombre' => $nombre,
+                'slug' => $slug === '' ? null : $slug,
+                'descripcion' => $descripcion === '' ? null : $descripcion,
+                'activa' => $activa,
+            ],
+            $errores,
+        ];
+    }
+
+    private function registrar(string $accion, int $plantillaId): void
+    {
+        $user = (new AuthService())->user();
+        ActivityLogger::log($user['id'] ?? null, $accion, 'plantillas', $plantillaId);
+    }
+
+    private function notFound(string $mensaje): void
+    {
+        http_response_code(404);
+        echo e($mensaje);
+    }
+}
