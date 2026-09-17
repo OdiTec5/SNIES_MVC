@@ -1,6 +1,18 @@
 /* Prevalidador SNIES/HECAA — hoja de estilos institucional compartida.
    CSS plano, sin build step, enlazado desde cada vista. */
 
+/* ---------- Tema claro / oscuro / automático ----------
+   Todos los colores viven como variables en :root (tema claro, valor
+   por defecto). El tema oscuro redefine ÚNICAMENTE esas variables, dos
+   veces: una vez bajo `@media (prefers-color-scheme: dark)` (modo
+   "Automático" — sigue al sistema operativo) y otra bajo
+   `:root[data-theme="dark"]` (elección explícita del usuario, guardada
+   en localStorage por public/assets/js/theme.js). El bloque de media
+   query se guarda con `:not([data-theme="light"])` para que una
+   elección explícita de "Claro" siempre gane aunque el sistema esté en
+   oscuro. Los componentes de abajo jamás usan un color literal — todos
+   referencian estas variables, así que no hace falta duplicar reglas. */
+
 :root {
     color-scheme: light;
     --color-bg: #f4f6f8;
@@ -12,16 +24,77 @@
     --color-primary-dark: #1740ad;
     --color-primary-contrast: #ffffff;
     --color-secondary: #eef2f6;
+    --color-secondary-hover: #e3e9ef;
     --color-secondary-text: #33424f;
     --color-danger: #b42318;
     --color-danger-bg: #fef2f1;
+    --color-danger-border: #f3c6c2;
     --color-success: #15803d;
     --color-success-bg: #eafaf0;
+    --color-success-border: #bfe7cd;
     --color-muted-bg: #eef1f4;
     --color-muted-text: #55636f;
+    --color-highlight-bg: #f7faff;
+    --color-row-hover: #fafbfc;
     --radius: 8px;
     --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
     --shadow-md: 0 4px 10px rgba(16, 24, 40, 0.08);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+        color-scheme: dark;
+        --color-bg: #10161f;
+        --color-surface: #182230;
+        --color-border: #2b3a4d;
+        --color-text: #e4eaf1;
+        --color-text-muted: #93a3b8;
+        --color-primary: #4c7ff0;
+        --color-primary-dark: #7ba7ff;
+        --color-primary-contrast: #ffffff;
+        --color-secondary: #202b3a;
+        --color-secondary-hover: #29374a;
+        --color-secondary-text: #c3d0e0;
+        --color-danger: #e5484d;
+        --color-danger-bg: #3a1614;
+        --color-danger-border: #5c2422;
+        --color-success: #4ade80;
+        --color-success-bg: #0f2e1c;
+        --color-success-border: #1c4a30;
+        --color-muted-bg: #232e3d;
+        --color-muted-text: #9fb0c3;
+        --color-highlight-bg: #17293f;
+        --color-row-hover: #1e2938;
+        --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+        --shadow-md: 0 4px 10px rgba(0, 0, 0, 0.4);
+    }
+}
+
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --color-bg: #10161f;
+    --color-surface: #182230;
+    --color-border: #2b3a4d;
+    --color-text: #e4eaf1;
+    --color-text-muted: #93a3b8;
+    --color-primary: #4c7ff0;
+    --color-primary-dark: #7ba7ff;
+    --color-primary-contrast: #ffffff;
+    --color-secondary: #202b3a;
+    --color-secondary-hover: #29374a;
+    --color-secondary-text: #c3d0e0;
+    --color-danger: #e5484d;
+    --color-danger-bg: #3a1614;
+    --color-danger-border: #5c2422;
+    --color-success: #4ade80;
+    --color-success-bg: #0f2e1c;
+    --color-success-border: #1c4a30;
+    --color-muted-bg: #232e3d;
+    --color-muted-text: #9fb0c3;
+    --color-highlight-bg: #17293f;
+    --color-row-hover: #1e2938;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 4px 10px rgba(0, 0, 0, 0.4);
 }
 
 * { box-sizing: border-box; }
@@ -278,6 +351,72 @@ a:hover { text-decoration: underline; }
     text-decoration: none;
 }
 
+/* ---------- Selector de tema (campanita/usuario: mismo lenguaje visual) ---------- */
+
+.app-header__theme {
+    position: relative;
+}
+
+.app-header__theme summary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 999px;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    list-style: none;
+}
+
+.app-header__theme summary::-webkit-details-marker {
+    display: none;
+}
+
+.app-header__theme summary:hover {
+    background: var(--color-secondary);
+    color: var(--color-text);
+}
+
+.app-header__theme-dropdown {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    margin-top: 6px;
+    width: 170px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-md);
+    z-index: 20;
+    overflow: hidden;
+}
+
+.app-header__theme-option {
+    display: block;
+    width: 100%;
+    padding: 10px 14px;
+    background: none;
+    border: none;
+    border-left: 3px solid transparent;
+    color: var(--color-text);
+    font-size: 0.86rem;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.app-header__theme-option:hover {
+    background: var(--color-secondary);
+}
+
+.app-header__theme-option.is-active {
+    background: var(--color-secondary);
+    border-left-color: var(--color-primary);
+    color: var(--color-primary-dark);
+    font-weight: 600;
+}
+
 .app-sidebar__nav {
     display: flex;
     flex-direction: column;
@@ -438,7 +577,7 @@ a:hover { text-decoration: underline; }
 }
 
 .mensaje-fila--no-leido {
-    background: #f7faff;
+    background: var(--color-highlight-bg);
 }
 
 .mensaje-cuerpo {
@@ -471,13 +610,13 @@ a:hover { text-decoration: underline; }
 .alert-error {
     background: var(--color-danger-bg);
     color: var(--color-danger);
-    border: 1px solid #f3c6c2;
+    border: 1px solid var(--color-danger-border);
 }
 
 .alert-success {
     background: var(--color-success-bg);
     color: var(--color-success);
-    border: 1px solid #bfe7cd;
+    border: 1px solid var(--color-success-border);
 }
 
 .field-error {
@@ -516,7 +655,7 @@ a:hover { text-decoration: underline; }
 }
 
 .btn-secondary:hover {
-    background: #e3e9ef;
+    background: var(--color-secondary-hover);
     text-decoration: none;
 }
 
@@ -528,7 +667,7 @@ a:hover { text-decoration: underline; }
 .btn-danger {
     background: var(--color-danger-bg);
     color: var(--color-danger);
-    border-color: #f3c6c2;
+    border-color: var(--color-danger-border);
 }
 
 .btn-form {
@@ -721,7 +860,7 @@ table.table tbody tr:last-child td {
 }
 
 table.table tbody tr:hover {
-    background: #fafbfc;
+    background: var(--color-row-hover);
 }
 
 /* ---------- Formularios ---------- */

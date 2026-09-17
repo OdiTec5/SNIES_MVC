@@ -42,8 +42,8 @@
         </div>
     </div>
     <p class="helper-text">
-        El sistema está preparado para las 52 plantillas oficiales SNIES/HECAA; estos valores
-        reflejan únicamente las plantillas realmente registradas hasta ahora.
+        El catálogo está preparado para incorporar las 52 plantillas oficiales SNIES/HECAA.
+        Los indicadores muestran únicamente las plantillas actualmente registradas.
     </p>
 
     <h2 class="section-title">Sistema</h2>
@@ -83,11 +83,6 @@
             </div>
         </article>
     </div>
-
-    <form method="post" action="logout" style="margin-top:32px">
-        <?= csrf_field() ?>
-        <button type="submit" class="btn btn-secondary">Cerrar sesión</button>
-    </form>
 </main>
 </body>
 </html>

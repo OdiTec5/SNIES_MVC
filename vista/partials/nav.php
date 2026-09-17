@@ -147,6 +147,21 @@ $navMensajeriaActiva = $navEsActivo('/mensajeria');
             </div>
         </details>
 
+        <details class="app-header__theme">
+            <summary aria-label="Tema">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4"></circle>
+                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+                </svg>
+            </summary>
+            <div class="app-header__theme-dropdown" role="group" aria-label="Tema">
+                <button type="button" class="app-header__theme-option" data-theme-choice="light">Claro</button>
+                <button type="button" class="app-header__theme-option" data-theme-choice="dark">Oscuro</button>
+                <button type="button" class="app-header__theme-option" data-theme-choice="auto">Automático</button>
+            </div>
+        </details>
+
         <details class="app-header__user">
             <summary>
                 <?php if ($navEsAdministrador): ?><span class="star-admin" title="Rol administrativo">&#9733;</span><?php endif; ?>
@@ -162,4 +177,5 @@ $navMensajeriaActiva = $navEsActivo('/mensajeria');
             </div>
         </details>
     </header>
+    <script src="<?= e(url('assets/js/theme.js')) ?>"></script>
 <?php endif; ?>

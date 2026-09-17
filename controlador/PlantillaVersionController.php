@@ -319,7 +319,12 @@ class PlantillaVersionController extends Controller
 
     public function download(string $id): void
     {
-        require_permission('plantillas_versiones.ver');
+        // 'plantillas.ver' (no 'plantillas_versiones.ver'): esta acción también
+        // se enlaza desde el catálogo público (vista/plantillas_catalogo/publico.php),
+        // que solo exige 'plantillas.ver' — exigir el permiso más específico aquí
+        // dejaba el botón "Descargar" visible pero inoperante para cualquier
+        // usuario sin 'plantillas_versiones.ver' (p. ej. el rol operador).
+        require_permission('plantillas.ver');
 
         $version = $this->buscar((int) $id);
 
