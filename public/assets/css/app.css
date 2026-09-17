@@ -896,6 +896,39 @@ table.table tbody tr:hover {
     color: var(--color-text);
 }
 
+/* ---------- Campo con acción (mostrar/ocultar contraseña) ---------- */
+
+.input-with-action {
+    position: relative;
+}
+
+.input-with-action .form-control {
+    padding-right: 40px;
+}
+
+.input-with-action__toggle {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    transform: translateY(-50%);
+    width: 28px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    background: none;
+    border: none;
+    border-radius: 6px;
+    color: var(--color-text-muted);
+    cursor: pointer;
+}
+
+.input-with-action__toggle:hover {
+    background: var(--color-secondary);
+    color: var(--color-text);
+}
+
 .form-check {
     display: flex;
     align-items: center;
