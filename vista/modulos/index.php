@@ -5,50 +5,63 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Módulos — Prevalidador SNIES/HECAA</title>
+    <link rel="stylesheet" href="<?= e(url('assets/css/app.css')) ?>">
 </head>
 <body>
-    <p><a href="<?= e(url('dashboard')) ?>">&larr; Panel</a></p>
-    <h1>Módulos</h1>
+<?php require base_path('vista/partials/nav.php'); ?>
 
-    <p><a href="<?= e(url('modulos/crear')) ?>">+ Nuevo módulo</a></p>
+<main class="container">
+    <a class="back-link" href="<?= e(url('admin/plantillas')) ?>">&larr; Gestión de plantillas</a>
+    <h1 class="page-title">Módulos</h1>
+    <p class="page-subtitle">Catálogo de módulos de la plataforma (compartido por todas las instituciones).</p>
 
-    <table border="1" cellpadding="6" cellspacing="0">
-        <thead>
-        <tr>
-            <th>Nombre</th>
-            <th>Descripción</th>
-            <th>Orden</th>
-            <th>Estado</th>
-            <th>Plantillas</th>
-            <th>Acciones</th>
-        </tr>
-        </thead>
-        <tbody>
-        <?php foreach ($modulos as $modulo): ?>
+    <p><a class="btn btn-primary" href="<?= e(url('modulos/crear')) ?>">+ Nuevo módulo</a></p>
+
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
             <tr>
-                <td><?= e($modulo['nombre']) ?></td>
-                <td><?= e((string) ($modulo['descripcion'] ?? '')) ?></td>
-                <td><?= (int) $modulo['orden'] ?></td>
-                <td><?= ((int) $modulo['activo']) === 1 ? 'Activo' : 'Inactivo' ?></td>
-                <td>
-                    <a href="<?= e(url('modulos/' . (int) $modulo['id'] . '/plantillas')) ?>">
-                        <?= (int) $modulo['total_plantillas'] ?>
-                    </a>
-                </td>
-                <td>
-                    <a href="<?= e(url('modulos/' . (int) $modulo['id'] . '/editar')) ?>">Editar</a>
-
-                    <form method="post" action="<?= e(url('modulos/' . (int) $modulo['id'] . '/estado')) ?>" style="display:inline">
-                        <?= csrf_field() ?>
-                        <button type="submit">
-                            <?= ((int) $modulo['activo']) === 1 ? 'Desactivar' : 'Activar' ?>
-                        </button>
-                    </form>
-                </td>
+                <th>Nombre</th>
+                <th>Descripción</th>
+                <th>Orden</th>
+                <th>Estado</th>
+                <th>Plantillas</th>
+                <th>Acciones</th>
             </tr>
-        <?php endforeach; ?>
-        </tbody>
-    </table>
+            </thead>
+            <tbody>
+            <?php foreach ($modulos as $modulo): ?>
+                <tr>
+                    <td><?= e($modulo['nombre']) ?></td>
+                    <td><?= e((string) ($modulo['descripcion'] ?? '')) ?></td>
+                    <td><?= (int) $modulo['orden'] ?></td>
+                    <td>
+                        <span class="badge <?= ((int) $modulo['activo']) === 1 ? 'badge-success' : 'badge-muted' ?>">
+                            <?= ((int) $modulo['activo']) === 1 ? 'Activo' : 'Inactivo' ?>
+                        </span>
+                    </td>
+                    <td>
+                        <a href="<?= e(url('modulos/' . (int) $modulo['id'] . '/plantillas')) ?>">
+                            <?= (int) $modulo['total_plantillas'] ?>
+                        </a>
+                    </td>
+                    <td>
+                        <a class="btn btn-secondary btn-sm" href="<?= e(url('modulos/' . (int) $modulo['id'] . '/editar')) ?>">Editar</a>
+
+                        <form method="post" action="<?= e(url('modulos/' . (int) $modulo['id'] . '/estado')) ?>" class="btn-form">
+                            <?= csrf_field() ?>
+                            <button type="submit" class="btn btn-secondary btn-sm">
+                                <?= ((int) $modulo['activo']) === 1 ? 'Desactivar' : 'Activar' ?>
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+</main>
 </body>
 </html>

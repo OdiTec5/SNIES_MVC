@@ -10,6 +10,7 @@ use Servicio\AuthorizationService;
 use Servicio\AuthService;
 use Servicio\CargaService;
 use Servicio\FileStorageService;
+use Servicio\MensajeService;
 use Servicio\Prevalidacion\DefinicionesPorPlantilla;
 use Servicio\Prevalidacion\Excel\ExcelReadException;
 use Servicio\Prevalidacion\Excel\ExcelReader;
@@ -84,6 +85,14 @@ class PrevalidacionController extends Controller
 
             ActivityLogger::log((int) $user['id'], 'prevalidacion_error_tecnico', 'cargas', $cargaId);
 
+            (new MensajeService())->enviarDelSistema(
+                (int) $carga['user_id'],
+                'Error técnico en la prevalidación',
+                'Se produjo un error técnico al prevalidar el archivo "'
+                . $carga['nombre_archivo_original'] . '": ' . $e->getMessage()
+                . '. Puede intentar prevalidar de nuevo o comunicarse con el administrador.'
+            );
+
             redirect('/cargas/' . $cargaId . '/prevalidacion');
 
             return;
@@ -96,6 +105,15 @@ class PrevalidacionController extends Controller
         $cargaService->actualizarEstado($cargaId, $estadoFinal['id']);
 
         ActivityLogger::log((int) $user['id'], 'prevalidacion_finalizada', 'cargas', $cargaId);
+
+        if (!$resultado->isValid()) {
+            (new MensajeService())->enviarDelSistema(
+                (int) $carga['user_id'],
+                'Errores encontrados en la prevalidación',
+                'La prevalidación del archivo "' . $carga['nombre_archivo_original'] . '" encontró '
+                . $resultado->totalErrors() . ' error(es). Ingrese a la carga para ver el detalle y corregirlos.'
+            );
+        }
 
         redirect('/cargas/' . $cargaId . '/prevalidacion');
     }

@@ -88,6 +88,27 @@ if (!function_exists('url')) {
     }
 }
 
+if (!function_exists('current_path')) {
+    /**
+     * Ruta lógica actual (sin el subdirectorio base ni querystring),
+     * normalizada igual que url()/Router — p. ej. "/admin/usuarios".
+     * Uso exclusivamente visual: resaltar el enlace activo del menú.
+     */
+    function current_path(): string
+    {
+        $base = rtrim(dirname($_SERVER['SCRIPT_NAME'] ?? '/'), '/');
+        $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/';
+
+        if ($base !== '' && str_starts_with($path, $base)) {
+            $path = substr($path, strlen($base));
+        }
+
+        $path = '/' . trim($path, '/');
+
+        return $path === '//' ? '/' : $path;
+    }
+}
+
 if (!function_exists('redirect')) {
     /**
      * Redirige a una ruta lógica de la aplicación, respetando el

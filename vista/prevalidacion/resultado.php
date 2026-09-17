@@ -3,83 +3,102 @@
 /** @var array<string,mixed> $prevalidacion */
 /** @var array<int,array<string,mixed>> $detalles */
 $estado = (string) $prevalidacion['estado'];
+$badgeEstado = match ($estado) {
+    'COMPLETADA' => ((int) $prevalidacion['total_errores']) === 0 ? 'badge-success' : 'badge-danger',
+    'ERROR_TECNICO' => 'badge-danger',
+    default => 'badge-muted',
+};
 ?>
 <!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Resultado de prevalidación — Prevalidador SNIES/HECAA</title>
+    <link rel="stylesheet" href="<?= e(url('assets/css/app.css')) ?>">
 </head>
 <body>
-    <p><a href="<?= e(url('cargas')) ?>">&larr; Mis cargas</a></p>
-    <p><a href="<?= e(url('cargas/' . (int) $carga['id'] . '/prevalidaciones')) ?>">Ver historial de esta carga</a></p>
-    <h1>Resultado de prevalidación</h1>
+<?php require base_path('vista/partials/nav.php'); ?>
 
-    <p>
+<main class="container">
+    <a class="back-link" href="<?= e(url('cargas')) ?>">&larr; Mis cargas</a>
+    <p><a href="<?= e(url('cargas/' . (int) $carga['id'] . '/prevalidaciones')) ?>">Ver historial de esta carga</a></p>
+    <h1 class="page-title">Resultado de prevalidación</h1>
+
+    <p class="page-subtitle">
         Este resultado corresponde únicamente a las prevalidaciones internas implementadas
         (formato, completitud, estructura y consistencia entre hojas). No constituye
         aprobación ante SNIES/HECAA.
     </p>
 
-    <h2>Resumen</h2>
-    <table border="1" cellpadding="6" cellspacing="0">
-        <tr><th>Archivo</th><td><?= e((string) $carga['nombre_archivo_original']) ?></td></tr>
-        <tr><th>Plantilla</th><td><?= e((string) $carga['plantilla_nombre']) ?></td></tr>
-        <tr><th>Versión</th><td><?= e((string) $carga['version']) ?></td></tr>
-        <tr><th>Período</th><td><?= e((string) $carga['periodo_nombre']) ?></td></tr>
-        <tr><th>Fecha</th><td><?= e((string) $prevalidacion['created_at']) ?></td></tr>
-        <tr><th>Estado</th><td><?= e($estado) ?></td></tr>
-        <tr><th>Versión del motor</th><td><?= e((string) ($prevalidacion['version_motor'] ?? '')) ?></td></tr>
-        <tr>
-            <th>Duración</th>
-            <td><?= $prevalidacion['duracion_ms'] !== null ? e((string) $prevalidacion['duracion_ms']) . ' ms' : '-' ?></td>
-        </tr>
-        <?php if ($estado === 'COMPLETADA'): ?>
-            <tr><th>Errores</th><td><?= (int) $prevalidacion['total_errores'] ?></td></tr>
-            <tr><th>Advertencias</th><td><?= (int) $prevalidacion['total_advertencias'] ?></td></tr>
-        <?php endif; ?>
-    </table>
+    <h2 class="section-title">Resumen</h2>
+    <div class="table-wrap">
+        <table class="table">
+            <tr><th>Archivo</th><td><?= e((string) $carga['nombre_archivo_original']) ?></td></tr>
+            <tr><th>Plantilla</th><td><?= e((string) $carga['plantilla_nombre']) ?></td></tr>
+            <tr><th>Versión</th><td><?= e((string) $carga['version']) ?></td></tr>
+            <tr><th>Período</th><td><?= e((string) $carga['periodo_nombre']) ?></td></tr>
+            <tr><th>Fecha</th><td><?= e((string) $prevalidacion['created_at']) ?></td></tr>
+            <tr><th>Estado</th><td><span class="badge <?= $badgeEstado ?>"><?= e($estado) ?></span></td></tr>
+            <tr><th>Versión del motor</th><td><?= e((string) ($prevalidacion['version_motor'] ?? '')) ?></td></tr>
+            <tr>
+                <th>Duración</th>
+                <td><?= $prevalidacion['duracion_ms'] !== null ? e((string) $prevalidacion['duracion_ms']) . ' ms' : '-' ?></td>
+            </tr>
+            <?php if ($estado === 'COMPLETADA'): ?>
+                <tr><th>Errores</th><td><?= (int) $prevalidacion['total_errores'] ?></td></tr>
+                <tr><th>Advertencias</th><td><?= (int) $prevalidacion['total_advertencias'] ?></td></tr>
+            <?php endif; ?>
+        </table>
+    </div>
 
     <?php if ($estado === 'ERROR_TECNICO'): ?>
-        <p role="alert">
+        <p class="alert alert-error">
             No fue posible procesar el archivo: <?= e((string) $prevalidacion['mensaje_error']) ?>.
             Esto es un error técnico, no un resultado de prevalidación. La carga volvió al
             estado "Pendiente" para que pueda intentarlo nuevamente.
         </p>
     <?php elseif ($estado === 'EN_PROCESO'): ?>
-        <p role="alert">Esta prevalidación todavía está en proceso.</p>
+        <p class="alert alert-error">Esta prevalidación todavía está en proceso.</p>
     <?php elseif ($detalles === []): ?>
-        <p><strong>El archivo no presentó errores ni advertencias según las validaciones implementadas.</strong></p>
+        <p class="alert alert-success">El archivo no presentó errores ni advertencias según las validaciones implementadas.</p>
     <?php else: ?>
-        <h2>Detalle</h2>
-        <table border="1" cellpadding="6" cellspacing="0">
-            <thead>
-            <tr>
-                <th>Tipo</th>
-                <th>Código</th>
-                <th>Categoría</th>
-                <th>Hoja</th>
-                <th>Fila</th>
-                <th>Columna/Campo</th>
-                <th>Mensaje</th>
-                <th>Valor actual</th>
-            </tr>
-            </thead>
-            <tbody>
-            <?php foreach ($detalles as $detalle): ?>
+        <h2 class="section-title">Detalle</h2>
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
                 <tr>
-                    <td><?= e((string) $detalle['tipo']) ?></td>
-                    <td><?= e((string) $detalle['codigo']) ?></td>
-                    <td><?= e((string) $detalle['categoria']) ?></td>
-                    <td><?= e((string) ($detalle['hoja'] ?? '')) ?></td>
-                    <td><?= e((string) ($detalle['fila'] ?? '')) ?></td>
-                    <td><?= e((string) ($detalle['campo'] ?? $detalle['columna'] ?? '')) ?></td>
-                    <td><?= e((string) $detalle['mensaje']) ?></td>
-                    <td><?= e((string) ($detalle['valor_actual'] ?? '')) ?></td>
+                    <th>Tipo</th>
+                    <th>Código</th>
+                    <th>Categoría</th>
+                    <th>Hoja</th>
+                    <th>Fila</th>
+                    <th>Columna/Campo</th>
+                    <th>Mensaje</th>
+                    <th>Valor actual</th>
                 </tr>
-            <?php endforeach; ?>
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                <?php foreach ($detalles as $detalle): ?>
+                    <tr>
+                        <td>
+                            <span class="badge <?= $detalle['tipo'] === 'error' ? 'badge-danger' : 'badge-muted' ?>">
+                                <?= e((string) $detalle['tipo']) ?>
+                            </span>
+                        </td>
+                        <td><?= e((string) $detalle['codigo']) ?></td>
+                        <td><?= e((string) $detalle['categoria']) ?></td>
+                        <td><?= e((string) ($detalle['hoja'] ?? '')) ?></td>
+                        <td><?= e((string) ($detalle['fila'] ?? '')) ?></td>
+                        <td><?= e((string) ($detalle['campo'] ?? $detalle['columna'] ?? '')) ?></td>
+                        <td><?= e((string) $detalle['mensaje']) ?></td>
+                        <td><?= e((string) ($detalle['valor_actual'] ?? '')) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
     <?php endif; ?>
+</main>
 </body>
 </html>

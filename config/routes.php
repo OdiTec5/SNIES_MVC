@@ -2,14 +2,24 @@
 
 declare(strict_types=1);
 
+use Controlador\ActividadController;
 use Controlador\AuthController;
 use Controlador\CargaController;
+use Controlador\ConfiguracionController;
 use Controlador\DashboardController;
+use Controlador\DependenciaController;
 use Controlador\HomeController;
+use Controlador\InstitucionController;
+use Controlador\MensajeController;
 use Controlador\ModuloController;
+use Controlador\PeriodoController;
+use Controlador\PerfilController;
+use Controlador\PlantillaCatalogoController;
 use Controlador\PlantillaController;
 use Controlador\PlantillaVersionController;
 use Controlador\PrevalidacionController;
+use Controlador\RolController;
+use Controlador\UsuarioController;
 use Nucleo\Router;
 
 /**
@@ -24,6 +34,10 @@ return function (Router $router): void {
     $router->post('/logout', [AuthController::class, 'logout']);
 
     $router->get('/dashboard', [DashboardController::class, 'index']);
+
+    // Catálogo de plantillas (agregado, de solo lectura + enlaces de gestión)
+    $router->get('/admin/plantillas', [PlantillaCatalogoController::class, 'admin']);
+    $router->get('/plantillas', [PlantillaCatalogoController::class, 'publico']);
 
     // Módulos
     $router->get('/modulos', [ModuloController::class, 'index']);
@@ -52,6 +66,7 @@ return function (Router $router): void {
 
     // Cargas
     $router->get('/cargas', [CargaController::class, 'index']);
+    $router->get('/cargas/todas', [CargaController::class, 'todas']);
     $router->get('/cargas/crear', [CargaController::class, 'create']);
     $router->post('/cargas', [CargaController::class, 'store']);
     $router->get('/cargas/{id}/descargar', [CargaController::class, 'download']);
@@ -61,4 +76,67 @@ return function (Router $router): void {
     $router->get('/cargas/{id}/prevalidacion', [PrevalidacionController::class, 'verResultado']);
     $router->get('/cargas/{id}/prevalidaciones', [PrevalidacionController::class, 'historial']);
     $router->get('/cargas/{id}/prevalidaciones/{prevalidacionId}', [PrevalidacionController::class, 'verResultado']);
+
+    // Administración — Usuarios
+    $router->get('/admin/usuarios', [UsuarioController::class, 'index']);
+    $router->get('/admin/usuarios/crear', [UsuarioController::class, 'create']);
+    $router->post('/admin/usuarios', [UsuarioController::class, 'store']);
+    $router->get('/admin/usuarios/{id}/editar', [UsuarioController::class, 'edit']);
+    $router->post('/admin/usuarios/{id}', [UsuarioController::class, 'update']);
+    $router->post('/admin/usuarios/{id}/activar', [UsuarioController::class, 'activar']);
+    $router->post('/admin/usuarios/{id}/desactivar', [UsuarioController::class, 'desactivar']);
+    $router->post('/admin/usuarios/{id}/restablecer-password', [UsuarioController::class, 'restablecerPassword']);
+
+    // Administración — Roles y permisos
+    $router->get('/admin/roles', [RolController::class, 'index']);
+    $router->get('/admin/roles/crear', [RolController::class, 'create']);
+    $router->post('/admin/roles', [RolController::class, 'store']);
+    $router->get('/admin/roles/{id}/editar', [RolController::class, 'edit']);
+    $router->post('/admin/roles/{id}', [RolController::class, 'update']);
+
+    // Administración — Instituciones
+    $router->get('/admin/instituciones', [InstitucionController::class, 'index']);
+    $router->get('/admin/instituciones/crear', [InstitucionController::class, 'create']);
+    $router->post('/admin/instituciones', [InstitucionController::class, 'store']);
+    $router->get('/admin/instituciones/{id}/editar', [InstitucionController::class, 'edit']);
+    $router->post('/admin/instituciones/{id}', [InstitucionController::class, 'update']);
+    $router->post('/admin/instituciones/{id}/estado', [InstitucionController::class, 'toggleActivo']);
+
+    // Administración — Dependencias
+    $router->get('/admin/dependencias', [DependenciaController::class, 'index']);
+    $router->get('/admin/dependencias/crear', [DependenciaController::class, 'create']);
+    $router->post('/admin/dependencias', [DependenciaController::class, 'store']);
+    $router->get('/admin/dependencias/{id}/editar', [DependenciaController::class, 'edit']);
+    $router->post('/admin/dependencias/{id}', [DependenciaController::class, 'update']);
+    $router->post('/admin/dependencias/{id}/estado', [DependenciaController::class, 'toggleActivo']);
+
+    // Administración — Periodos
+    $router->get('/admin/periodos', [PeriodoController::class, 'index']);
+    $router->get('/admin/periodos/crear', [PeriodoController::class, 'create']);
+    $router->post('/admin/periodos', [PeriodoController::class, 'store']);
+    $router->get('/admin/periodos/{id}/editar', [PeriodoController::class, 'edit']);
+    $router->post('/admin/periodos/{id}', [PeriodoController::class, 'update']);
+    $router->post('/admin/periodos/{id}/estado', [PeriodoController::class, 'toggleActivo']);
+
+    // Administración — Configuración general
+    $router->get('/admin/configuracion', [ConfiguracionController::class, 'index']);
+    $router->get('/admin/configuracion/crear', [ConfiguracionController::class, 'create']);
+    $router->post('/admin/configuracion', [ConfiguracionController::class, 'store']);
+    $router->post('/admin/configuracion/horario', [ConfiguracionController::class, 'horarioActualizar']);
+    $router->get('/admin/configuracion/{id}/editar', [ConfiguracionController::class, 'edit']);
+    $router->post('/admin/configuracion/{id}', [ConfiguracionController::class, 'update']);
+
+    // Administración — Actividad
+    $router->get('/admin/actividad', [ActividadController::class, 'index']);
+
+    // Mensajería
+    $router->get('/mensajeria', [MensajeController::class, 'recibidos']);
+    $router->get('/mensajeria/enviados', [MensajeController::class, 'enviados']);
+    $router->get('/mensajeria/crear', [MensajeController::class, 'create']);
+    $router->post('/mensajeria', [MensajeController::class, 'store']);
+    $router->get('/mensajeria/{id}', [MensajeController::class, 'show']);
+
+    // Mi perfil
+    $router->get('/perfil', [PerfilController::class, 'mostrar']);
+    $router->post('/perfil/password', [PerfilController::class, 'actualizarPassword']);
 };

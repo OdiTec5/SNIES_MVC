@@ -399,4 +399,33 @@ CREATE TABLE prevalidacion_detalles (
 -- CASCADE: los detalles no tienen sentido sin su prevalidación.
 -- No almacena el Excel ni stack traces — eso permanece en storage/logs/.
 
+-- =====================================================================
+-- mensajes (mensajería interna: bandeja de entrada/enviados + avisos
+-- automáticos del sistema cuando una prevalidación encuentra errores)
+-- =====================================================================
+CREATE TABLE mensajes (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    remitente_id BIGINT UNSIGNED NULL,
+    destinatario_id BIGINT UNSIGNED NOT NULL,
+    asunto VARCHAR(200) NOT NULL,
+    cuerpo TEXT NOT NULL,
+    leido TINYINT(1) NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_mensajes_destinatario_leido_created (destinatario_id, leido, created_at),
+    KEY idx_mensajes_remitente_created (remitente_id, created_at),
+    CONSTRAINT fk_mensajes_remitente
+        FOREIGN KEY (remitente_id) REFERENCES users (id)
+        ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT fk_mensajes_destinatario
+        FOREIGN KEY (destinatario_id) REFERENCES users (id)
+        ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- remitente_id NULL representa un mensaje generado por el sistema (p. ej.
+-- el aviso automático cuando una prevalidación encuentra errores), sin
+-- necesidad de una columna "origen" aparte. ON DELETE SET NULL en
+-- remitente_id preserva el mensaje si el remitente humano es eliminado;
+-- ON DELETE CASCADE en destinatario_id porque un mensaje sin destinatario
+-- no tiene sentido (es la bandeja de un usuario que ya no existe).
+
 SET FOREIGN_KEY_CHECKS = 1;

@@ -35,6 +35,34 @@ class CargaService
         return $stmt->fetchAll();
     }
 
+    /**
+     * Igual que paraUsuario(), pero sin filtrar por usuario y con el
+     * nombre del usuario/institución/dependencia resueltos — solo para
+     * la vista administrativa "Todas las cargas" (cada usuario normal
+     * solo ve lo suyo vía paraUsuario()).
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function paraTodos(): array
+    {
+        return Database::getConnection()->query(
+            'SELECT c.id, c.nombre_archivo_original, c.created_at,
+                    u.nombre AS usuario_nombre,
+                    i.nombre AS institucion_nombre, d.nombre AS dependencia_nombre,
+                    pl.nombre AS plantilla_nombre, pv.version,
+                    pe.nombre AS periodo_nombre, e.nombre AS estado_nombre, e.color AS estado_color
+             FROM cargas c
+             INNER JOIN users u ON u.id = c.user_id
+             INNER JOIN instituciones i ON i.id = c.institucion_id
+             LEFT JOIN dependencias d ON d.id = c.dependencia_id
+             INNER JOIN plantilla_versiones pv ON pv.id = c.plantilla_version_id
+             INNER JOIN plantillas pl ON pl.id = pv.plantilla_id
+             INNER JOIN periodos pe ON pe.id = c.periodo_id
+             INNER JOIN estados e ON e.id = c.estado_id
+             ORDER BY c.created_at DESC'
+        )->fetchAll();
+    }
+
     public function encontrar(int $id): ?array
     {
         $stmt = Database::getConnection()->prepare('SELECT * FROM cargas WHERE id = :id');

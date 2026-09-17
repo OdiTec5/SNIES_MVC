@@ -122,8 +122,16 @@ class PlantillaVersionController extends Controller
         }
 
         $pdo = Database::getConnection();
+        $pdo->beginTransaction();
 
         try {
+            // Coherencia: si la nueva versión nace activa, es la única
+            // publicada — se desactivan las demás de esta plantilla.
+            if ($activa === 1) {
+                $pdo->prepare('UPDATE plantilla_versiones SET activa = 0 WHERE plantilla_id = :plantilla_id')
+                    ->execute(['plantilla_id' => $plantilla['id']]);
+            }
+
             $stmt = $pdo->prepare(
                 'INSERT INTO plantilla_versiones
                     (plantilla_id, version, nombre_archivo_original, archivo_path,
@@ -144,7 +152,11 @@ class PlantillaVersionController extends Controller
                 'activa' => $activa,
                 'notas' => $notas === '' ? null : $notas,
             ]);
+
+            $versionId = (int) $pdo->lastInsertId();
+            $pdo->commit();
         } catch (PDOException $e) {
+            $pdo->rollBack();
             $storage->delete($archivoMeta['archivo_path']);
 
             if (Database::isDuplicateEntry($e)) {
@@ -160,8 +172,7 @@ class PlantillaVersionController extends Controller
             throw $e;
         }
 
-        $versionId = (int) $pdo->lastInsertId();
-        $this->registrar('plantilla_version_creada', $versionId);
+        $this->registrar('template_version_create', $versionId);
 
         redirect('/plantillas/' . $plantilla['id'] . '/versiones');
     }
@@ -222,24 +233,50 @@ class PlantillaVersionController extends Controller
 
         // El archivo y el número de versión son datos históricos: la
         // edición solo ajusta notas, fecha de publicación y activa/inactiva.
-        Database::getConnection()
-            ->prepare(
+        $pdo = Database::getConnection();
+        $pdo->beginTransaction();
+
+        try {
+            // Coherencia: si esta edición deja la versión activa, es la
+            // única publicada — se desactivan las demás de la plantilla.
+            if ($activa === 1) {
+                $pdo->prepare('UPDATE plantilla_versiones SET activa = 0 WHERE plantilla_id = :plantilla_id AND id != :id')
+                    ->execute(['plantilla_id' => $version['plantilla_id'], 'id' => $versionId]);
+            }
+
+            $pdo->prepare(
                 'UPDATE plantilla_versiones
                  SET fecha_publicacion = :fecha_publicacion, notas = :notas, activa = :activa
                  WHERE id = :id'
-            )
-            ->execute([
+            )->execute([
                 'fecha_publicacion' => $fechaPublicacion === '' ? null : $fechaPublicacion,
                 'notas' => $notas === '' ? null : $notas,
                 'activa' => $activa,
                 'id' => $versionId,
             ]);
 
-        $this->registrar('plantilla_version_actualizada', $versionId);
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            $pdo->rollBack();
+
+            throw $e;
+        }
+
+        $accionCambioEstado = (int) $version['activa'] !== $activa
+            ? ($activa === 1 ? 'template_version_activate' : 'template_version_deactivate')
+            : 'plantilla_version_actualizada';
+        $this->registrar($accionCambioEstado, $versionId);
 
         redirect('/plantillas/' . $version['plantilla_id'] . '/versiones');
     }
 
+    /**
+     * Activar/desactivar una versión. Al ACTIVAR, primero se desactivan
+     * las demás versiones de la misma plantilla dentro de una
+     * transacción: la arquitectura actual solo permite una versión
+     * publicada a la vez por plantilla. Desactivar nunca borra filas —
+     * las versiones históricas permanecen intactas, solo cambia su flag.
+     */
     public function toggleActivo(string $id): void
     {
         require_permission('plantillas_versiones.gestionar');
@@ -254,11 +291,28 @@ class PlantillaVersionController extends Controller
             return;
         }
 
-        Database::getConnection()
-            ->prepare('UPDATE plantilla_versiones SET activa = NOT activa WHERE id = :id')
-            ->execute(['id' => $versionId]);
+        $activarla = (int) $version['activa'] !== 1;
+        $pdo = Database::getConnection();
 
-        $this->registrar('plantilla_version_actualizada', $versionId);
+        $pdo->beginTransaction();
+
+        try {
+            if ($activarla) {
+                $pdo->prepare('UPDATE plantilla_versiones SET activa = 0 WHERE plantilla_id = :plantilla_id')
+                    ->execute(['plantilla_id' => $version['plantilla_id']]);
+            }
+
+            $pdo->prepare('UPDATE plantilla_versiones SET activa = :activa WHERE id = :id')
+                ->execute(['activa' => $activarla ? 1 : 0, 'id' => $versionId]);
+
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            $pdo->rollBack();
+
+            throw $e;
+        }
+
+        $this->registrar($activarla ? 'template_version_activate' : 'template_version_deactivate', $versionId);
 
         redirect('/plantillas/' . $version['plantilla_id'] . '/versiones');
     }
@@ -286,7 +340,7 @@ class PlantillaVersionController extends Controller
 
         $absolutePath = $storage->absolutePath($version['archivo_path']);
 
-        $this->registrar('plantilla_version_descargada', (int) $version['id']);
+        $this->registrar('template_download', (int) $version['id']);
 
         if (ob_get_level() > 0) {
             ob_end_clean();

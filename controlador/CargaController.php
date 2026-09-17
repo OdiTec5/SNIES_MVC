@@ -11,6 +11,7 @@ use Servicio\AuthorizationService;
 use Servicio\AuthService;
 use Servicio\CargaService;
 use Servicio\FileStorageService;
+use Servicio\HorarioService;
 
 class CargaController extends Controller
 {
@@ -20,8 +21,32 @@ class CargaController extends Controller
 
         $user = (new AuthService())->user();
         $cargas = (new CargaService())->paraUsuario((int) $user['id']);
+        $esAdmin = (new AuthorizationService())->hasRole((int) $user['id'], 'admin');
 
-        $this->view('cargas.index', ['cargas' => $cargas]);
+        $this->view('cargas.index', ['cargas' => $cargas, 'modo' => 'propias', 'esAdmin' => $esAdmin]);
+    }
+
+    /**
+     * Vista exclusiva del administrador (estrella): cargas de todos los
+     * usuarios, no solo las propias. Cada usuario normal siempre ve
+     * únicamente lo que él mismo está trabajando (index()).
+     */
+    public function todas(): void
+    {
+        require_permission('cargas.ver');
+
+        $user = (new AuthService())->user();
+
+        if (!(new AuthorizationService())->hasRole((int) $user['id'], 'admin')) {
+            http_response_code(403);
+            echo 'Solo el administrador puede ver las cargas de todos los usuarios.';
+
+            return;
+        }
+
+        $cargas = (new CargaService())->paraTodos();
+
+        $this->view('cargas.index', ['cargas' => $cargas, 'modo' => 'todas', 'esAdmin' => true]);
     }
 
     public function create(): void
@@ -32,6 +57,12 @@ class CargaController extends Controller
 
         if ($usuario['institucion_id'] === null || $usuario['dependencia_id'] === null) {
             $this->view('cargas.sin_institucion', []);
+
+            return;
+        }
+
+        if ($this->fueraDeHorario((int) $usuario['id'])) {
+            $this->view('cargas.fuera_de_horario', ['horario' => (new HorarioService())->obtener()]);
 
             return;
         }
@@ -57,6 +88,12 @@ class CargaController extends Controller
 
         if ($usuario['institucion_id'] === null || $usuario['dependencia_id'] === null) {
             $this->view('cargas.sin_institucion', []);
+
+            return;
+        }
+
+        if ($this->fueraDeHorario((int) $usuario['id'])) {
+            $this->view('cargas.fuera_de_horario', ['horario' => (new HorarioService())->obtener()]);
 
             return;
         }
@@ -187,6 +224,21 @@ class CargaController extends Controller
 
         readfile($absolutePath);
         exit;
+    }
+
+    /**
+     * true si el usuario NO es admin y la hora actual está fuera del
+     * horario configurado (tarjeta "Reloj" en Configuración del sistema).
+     * El administrador (estrella) puede ingresar información en cualquier
+     * momento, incluso de forma extemporánea.
+     */
+    private function fueraDeHorario(int $userId): bool
+    {
+        if ((new AuthorizationService())->hasRole($userId, 'admin')) {
+            return false;
+        }
+
+        return !(new HorarioService())->dentroDeHorario();
     }
 
     /**

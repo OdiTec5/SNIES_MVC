@@ -10,62 +10,64 @@ $moduloSeleccionado = (int) ($plantilla['modulo_id'] ?? 0);
 <html lang="es">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= $esEdicion ? 'Editar plantilla' : 'Nueva plantilla' ?> — Prevalidador SNIES/HECAA</title>
+    <link rel="stylesheet" href="<?= e(url('assets/css/app.css')) ?>">
 </head>
 <body>
-    <h1><?= $esEdicion ? 'Editar plantilla' : 'Nueva plantilla' ?></h1>
+<?php require base_path('vista/partials/nav.php'); ?>
 
-    <form method="post" action="<?= e($accion) ?>">
+<main class="container">
+    <a class="back-link" href="<?= e(url('modulos')) ?>">&larr; Módulos</a>
+    <h1 class="page-title"><?= $esEdicion ? 'Editar plantilla' : 'Nueva plantilla' ?></h1>
+
+    <form method="post" action="<?= e($accion) ?>" class="form-card">
         <?= csrf_field() ?>
 
-        <p>
-            <label>Módulo<br>
-                <select name="modulo_id" required>
-                    <option value="">-- Seleccione --</option>
-                    <?php foreach ($modulos as $modulo): ?>
-                        <option value="<?= (int) $modulo['id'] ?>"
-                            <?= ((int) $modulo['id'] === $moduloSeleccionado) ? 'selected' : '' ?>>
-                            <?= e($modulo['nombre']) ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-            </label>
+        <div class="form-group">
+            <label for="modulo_id">Módulo</label>
+            <select class="form-control" id="modulo_id" name="modulo_id" required>
+                <option value="">-- Seleccione --</option>
+                <?php foreach ($modulos as $modulo): ?>
+                    <option value="<?= (int) $modulo['id'] ?>"
+                        <?= ((int) $modulo['id'] === $moduloSeleccionado) ? 'selected' : '' ?>>
+                        <?= e($modulo['nombre']) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
             <?php if (isset($errores['modulo_id'])): ?>
-                <br><span role="alert"><?= e($errores['modulo_id']) ?></span>
+                <span class="field-error"><?= e($errores['modulo_id']) ?></span>
             <?php endif; ?>
-        </p>
+        </div>
 
-        <p>
-            <label>Nombre<br>
-                <input type="text" name="nombre" maxlength="150" required
-                       value="<?= e((string) ($plantilla['nombre'] ?? '')) ?>">
-            </label>
+        <div class="form-group">
+            <label for="nombre">Nombre</label>
+            <input class="form-control" type="text" id="nombre" name="nombre" maxlength="150" required
+                   value="<?= e((string) ($plantilla['nombre'] ?? '')) ?>">
             <?php if (isset($errores['nombre'])): ?>
-                <br><span role="alert"><?= e($errores['nombre']) ?></span>
+                <span class="field-error"><?= e($errores['nombre']) ?></span>
             <?php endif; ?>
-        </p>
+        </div>
 
-        <p>
-            <label>Slug<br>
-                <input type="text" name="slug" maxlength="150" value="<?= e((string) ($plantilla['slug'] ?? '')) ?>">
-            </label>
-        </p>
+        <div class="form-group">
+            <label for="slug">Slug</label>
+            <input class="form-control" type="text" id="slug" name="slug" maxlength="150"
+                   value="<?= e((string) ($plantilla['slug'] ?? '')) ?>">
+        </div>
 
-        <p>
-            <label>Descripción<br>
-                <textarea name="descripcion"><?= e((string) ($plantilla['descripcion'] ?? '')) ?></textarea>
-            </label>
-        </p>
+        <div class="form-group">
+            <label for="descripcion">Descripción</label>
+            <textarea class="form-control" id="descripcion" name="descripcion"><?= e((string) ($plantilla['descripcion'] ?? '')) ?></textarea>
+        </div>
 
-        <p>
-            <label>
-                <input type="checkbox" name="activa" value="1"
-                       <?= (!isset($plantilla['activa']) || (int) $plantilla['activa'] === 1) ? 'checked' : '' ?>>
-                Activa
-            </label>
-        </p>
+        <div class="form-group form-check">
+            <input type="checkbox" id="activa" name="activa" value="1"
+                   <?= (!isset($plantilla['activa']) || (int) $plantilla['activa'] === 1) ? 'checked' : '' ?>>
+            <label for="activa">Activa</label>
+        </div>
 
-        <button type="submit">Guardar</button>
+        <button type="submit" class="btn btn-primary">Guardar</button>
     </form>
+</main>
 </body>
 </html>
