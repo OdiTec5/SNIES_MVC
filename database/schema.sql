@@ -428,4 +428,48 @@ CREATE TABLE mensajes (
 -- ON DELETE CASCADE en destinatario_id porque un mensaje sin destinatario
 -- no tiene sentido (es la bandeja de un usuario que ya no existe).
 
+-- =====================================================================
+-- participantes (Sprint 4C — fuente maestra de participantes por
+-- institución, usada por el futuro validador transversal que confirmará
+-- que ID_PARTICIPANTE + NUM_DOCUMENTO de otras plantillas ya existen
+-- aquí). Solo esquema: esta fase NO importa los ~170 000 registros
+-- reales ni crea el validador — eso es Sprint 4E/4F.
+-- =====================================================================
+CREATE TABLE participantes (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    institucion_id BIGINT UNSIGNED NOT NULL,
+    id_participante VARCHAR(50) NOT NULL,
+    num_documento VARCHAR(30) NOT NULL,
+    primer_nombre VARCHAR(100) NOT NULL,
+    segundo_nombre VARCHAR(100) NULL,
+    primer_apellido VARCHAR(100) NOT NULL,
+    segundo_apellido VARCHAR(100) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_participantes_institucion_id_doc (institucion_id, id_participante, num_documento),
+    KEY idx_participantes_institucion_documento (institucion_id, num_documento),
+    CONSTRAINT fk_participantes_institucion
+        FOREIGN KEY (institucion_id) REFERENCES instituciones (id)
+        ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- id_participante y num_documento son VARCHAR deliberadamente (nunca
+-- numérico): son identificadores, no cantidades, y deben poder conservar
+-- ceros a la izquierda o formatos no numéricos si el archivo fuente los
+-- trae así. NO hay UNIQUE sobre id_participante por sí solo: el archivo
+-- real auditado en Sprint 4A tiene 21 740 casos de un mismo
+-- ID_PARTICIPANTE con más de un NUM_DOCUMENTO (p. ej. tránsito de
+-- Tarjeta de Identidad a Cédula de Ciudadanía) — es un caso válido, no
+-- un error de datos. La clave de identidad real es la tripleta
+-- (institucion_id, id_participante, num_documento).
+--
+-- NO se agrega columna de trazabilidad hacia `cargas` (carga_origen_id)
+-- en esta fase: "Participantes uno a uno" todavía no existe como
+-- plantilla registrada, así que no hay hoy ninguna fila de `cargas` real
+-- que pueda representar ese origen, y nada garantiza en el motor que la
+-- institución de esa carga coincida con la de esta fila. Queda como
+-- decisión pendiente para el sprint que diseñe la importación real
+-- (ver reporte de Sprint 4C, sección A/F) — posiblemente siguiendo el
+-- mismo patrón sin FK que ya usa `actividad_log.subject_id`.
+
 SET FOREIGN_KEY_CHECKS = 1;

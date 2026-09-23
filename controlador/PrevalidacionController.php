@@ -73,7 +73,10 @@ class PrevalidacionController extends Controller
 
         try {
             $hojasCrudas = (new ExcelReader())->read($rutaAbsoluta);
-            $datos = (new ExcelToDataAdapter())->adapt($hojasCrudas);
+            // $definicion ya fue resuelta arriba (paraSlug) y puede declarar
+            // 'read_as' => 'text' por columna (Sprint 4D); el adaptador
+            // ignora esta información si la definición no la usa.
+            $datos = (new ExcelToDataAdapter())->adapt($hojasCrudas, $definicion);
 
             $resultado = $this->construirMotor()->validate($datos, $definicion);
         } catch (ExcelReadException $e) {

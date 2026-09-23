@@ -15,30 +15,82 @@ namespace Servicio\Prevalidacion\Excel;
  * arrays planos. Esto mantiene al motor de prevalidación completamente
  * desacoplado de la librería de lectura de Excel — el motor nunca sabe
  * que PhpSpreadsheet existe.
+ *
+ * Soporta opcionalmente una definición de plantilla (Sprint 4D) para que
+ * una columna declare `'read_as' => 'text'`: el valor crudo que entregó
+ * ExcelReader (que puede llegar como int/float cuando la celda de Excel es
+ * numérica con formato General — ver ExcelReader) se convierte a su
+ * representación textual exacta, SIN alterar ninguna otra columna. Esto es
+ * deliberadamente local a este adaptador: ExcelReader sigue devolviendo el
+ * tipo nativo de PhpSpreadsheet para todas las columnas, y una definición
+ * ausente (`$definicion = null`, el valor por defecto) reproduce
+ * exactamente el comportamiento anterior a este sprint.
  */
 class ExcelToDataAdapter
 {
     /**
      * @param array<string, array{headers: list<string>, rows: list<list<mixed>>}> $hojasCrudas
+     * @param array{sheets?: list<array{name?: string, columns?: list<array{name?: string, read_as?: string}>}>}|null $definicion
      * @return array<string, list<array<string, mixed>>>
      */
-    public function adapt(array $hojasCrudas): array
+    public function adapt(array $hojasCrudas, ?array $definicion = null): array
     {
+        $columnasTexto = $this->indexarColumnasTexto($definicion);
         $datos = [];
 
         foreach ($hojasCrudas as $nombreHoja => $hoja) {
-            $datos[$nombreHoja] = $this->adaptarHoja($hoja['headers'], $hoja['rows']);
+            $datos[$nombreHoja] = $this->adaptarHoja(
+                $hoja['headers'],
+                $hoja['rows'],
+                $columnasTexto[$nombreHoja] ?? []
+            );
         }
 
         return $datos;
     }
 
     /**
+     * Construye, por hoja, el conjunto de nombres de columna cuya
+     * definición declara `'read_as' => 'text'`. Cualquier otra clave de la
+     * definición (`type`, `required`, `max_length`, `relations`, ...) se
+     * ignora aquí: no es responsabilidad de este adaptador, igual que ya
+     * ocurre en los validadores (que leen la definición con `?? []`/`?? false`).
+     *
+     * @param array{sheets?: list<array{name?: string, columns?: list<array{name?: string, read_as?: string}>}>}|null $definicion
+     * @return array<string, array<string, true>>
+     */
+    private function indexarColumnasTexto(?array $definicion): array
+    {
+        if ($definicion === null) {
+            return [];
+        }
+
+        $indice = [];
+
+        foreach ($definicion['sheets'] ?? [] as $hoja) {
+            $nombreHoja = $hoja['name'] ?? null;
+
+            if ($nombreHoja === null) {
+                continue;
+            }
+
+            foreach ($hoja['columns'] ?? [] as $columna) {
+                if (($columna['name'] ?? null) !== null && ($columna['read_as'] ?? null) === 'text') {
+                    $indice[$nombreHoja][$columna['name']] = true;
+                }
+            }
+        }
+
+        return $indice;
+    }
+
+    /**
      * @param list<string> $encabezados
      * @param list<list<mixed>> $filas
+     * @param array<string, true> $columnasTexto Nombres de columna de esta hoja con read_as=text.
      * @return list<array<string, mixed>>
      */
-    private function adaptarHoja(array $encabezados, array $filas): array
+    private function adaptarHoja(array $encabezados, array $filas, array $columnasTexto): array
     {
         $registros = [];
 
@@ -54,13 +106,59 @@ class ExcelToDataAdapter
                     continue;
                 }
 
-                $registro[(string) $encabezado] = $fila[$indice] ?? null;
+                $valor = $fila[$indice] ?? null;
+
+                if (isset($columnasTexto[(string) $encabezado])) {
+                    $valor = $this->convertirATexto($valor);
+                }
+
+                $registro[(string) $encabezado] = $valor;
             }
 
             $registros[] = $registro;
         }
 
         return $registros;
+    }
+
+    /**
+     * Convierte un valor numérico nativo (int/float, como los entrega
+     * ExcelReader para celdas de Excel numéricas con formato General) a su
+     * representación textual EXACTA, sin notación científica.
+     *
+     * - null y bool se dejan intactos: read_as=text no debe inventar un
+     *   valor donde no lo hay (una celda vacía debe seguir pudiendo
+     *   detectarse como faltante por CompletenessValidator).
+     * - string se deja intacta: ya es texto (p. ej. ID_PARTICIPANTE, o un
+     *   NUM_DOCUMENTO que Excel ya almacenaba como texto).
+     * - int se castea directamente: exacto siempre, sin pérdida.
+     * - float usa sprintf('%.0F', ...) en lugar de (string) porque
+     *   (string) de un float grande o muy pequeño produce notación
+     *   científica (p. ej. "1.2345E+19"), que sería un valor corrupto para
+     *   un identificador. IMPORTANTE (ver auditoría Sprint 4D, sección
+     *   "números grandes"): si el número ya perdió precisión al ser leído
+     *   por PhpSpreadsheet como float de 64 bits (identificadores de más
+     *   de ~15-17 dígitos guardados como celda NUMÉRICA en Excel, no como
+     *   texto), esa pérdida ya ocurrió antes de que este método se
+     *   ejecute y NO puede recuperarse aquí. Esta conversión solo
+     *   garantiza no introducir una segunda pérdida (notación científica)
+     *   encima de la primera.
+     */
+    private function convertirATexto(mixed $valor): mixed
+    {
+        if ($valor === null || is_bool($valor) || is_string($valor)) {
+            return $valor;
+        }
+
+        if (is_int($valor)) {
+            return (string) $valor;
+        }
+
+        if (is_float($valor)) {
+            return sprintf('%.0F', $valor);
+        }
+
+        return $valor;
     }
 
     private function filaVacia(array $fila): bool

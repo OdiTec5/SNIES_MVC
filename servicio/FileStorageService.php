@@ -26,6 +26,11 @@ class FileStorageService
         'application/zip', // algunos .xlsx son detectados como contenedor zip
     ];
 
+    // Firmas binarias reales de cada formato, usadas como respaldo cuando
+    // finfo no reconoce el archivo (ver firmaCoincideConExtension()).
+    private const ZIP_SIGNATURES = ["PK\x03\x04", "PK\x05\x06", "PK\x07\x08"]; // .xlsx
+    private const OLE2_SIGNATURE = "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1"; // .xls clásico
+
     private readonly string $baseDir;
 
     /** Ruta de $baseDir relativa a la raíz del proyecto (p. ej. "storage/uploads"). */
@@ -74,7 +79,15 @@ class FileStorageService
         $detectedMime = $finfo->file($tmpPath);
         $detectedMime = $detectedMime !== false ? $detectedMime : 'application/octet-stream';
 
-        if (!in_array($detectedMime, self::ALLOWED_MIME_TYPES, true)) {
+        // La base "magic" de finfo en Windows a veces no reconoce un .xlsx
+        // real (p. ej. generado por exportación en streaming desde otro
+        // sistema) y lo reporta como application/octet-stream. En ese caso
+        // se valida directamente la firma binaria del contenedor: un .xlsx
+        // es siempre un ZIP (firma "PK\x03\x04" o variantes) y un .xls
+        // clásico es siempre OLE2/CFBF. Si finfo no reconoce el MIME pero
+        // la firma corresponde exactamente a la extensión declarada, se
+        // acepta; si ninguna de las dos coincide, se rechaza igual.
+        if (!in_array($detectedMime, self::ALLOWED_MIME_TYPES, true) && !$this->firmaCoincideConExtension($tmpPath, $extension)) {
             throw new \RuntimeException('El contenido del archivo no corresponde a un Excel válido.');
         }
 
@@ -122,5 +135,39 @@ class FileStorageService
         if (is_file($path)) {
             unlink($path);
         }
+    }
+
+    /**
+     * Respaldo de finfo: ¿los primeros bytes del archivo corresponden al
+     * contenedor real del formato que dice su extensión? Un .xlsx es
+     * siempre un ZIP; un .xls clásico es siempre OLE2/CFBF. No sustituye
+     * a finfo (que sigue siendo la primera verificación) — solo evita
+     * rechazar un Excel genuino cuando la base "magic" de finfo no lo
+     * reconoce (observado en Windows con exportaciones generadas en
+     * streaming por sistemas externos).
+     */
+    private function firmaCoincideConExtension(string $path, string $extension): bool
+    {
+        $inicio = file_get_contents($path, false, null, 0, 8);
+
+        if ($inicio === false) {
+            return false;
+        }
+
+        if ($extension === 'xlsx') {
+            foreach (self::ZIP_SIGNATURES as $firma) {
+                if (str_starts_with($inicio, $firma)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        if ($extension === 'xls') {
+            return str_starts_with($inicio, self::OLE2_SIGNATURE);
+        }
+
+        return false;
     }
 }
