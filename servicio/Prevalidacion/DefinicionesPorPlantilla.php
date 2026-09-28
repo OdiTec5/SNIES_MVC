@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Servicio\Prevalidacion;
 
 use Servicio\Prevalidacion\Definiciones\DemoTemplate;
+use Servicio\Prevalidacion\Definiciones\ParticipantesRefDemoTemplate;
 
 /**
  * SOLUCIÓN TEMPORAL: mapa en PHP de slug de plantilla -> definición de
@@ -23,6 +24,9 @@ class DefinicionesPorPlantilla
     /** @var array<string, callable(): array> */
     private const MAPA = [
         'inscritos' => [DemoTemplate::class, 'get'],
+        // Sprint 4F: entrada aditiva, solo para demostrar la validación
+        // transversal de Participantes con datos reales — no toca 'inscritos'.
+        'participantes-ref-demo' => [ParticipantesRefDemoTemplate::class, 'get'],
     ];
 
     public static function paraSlug(?string $slug): ?array

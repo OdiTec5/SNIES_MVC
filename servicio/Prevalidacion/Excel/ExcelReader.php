@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Servicio\Prevalidacion\Excel;
 
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Reader\IReadFilter;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 /**
@@ -44,6 +45,116 @@ class ExcelReader
         }
 
         return $hojas;
+    }
+
+    /**
+     * Lectura ACOTADA de una sola hoja, restringida a un subconjunto de
+     * columnas (identificadas por su nombre de encabezado) y, opcionalmente,
+     * a un número máximo de filas de datos. Complementa a read() — no lo
+     * sustituye ni lo modifica — para casos donde cargar TODAS las columnas
+     * de una hoja muy grande en memoria no es viable (ver auditoría Sprint
+     * 4E/4F: cargar las 20 columnas x 170.112 filas del maestro de
+     * Participantes agota 1GB de memoria; cargar solo las columnas
+     * necesarias con un IReadFilter no lo hace).
+     *
+     * Devuelve exactamente la misma forma que produce read() por hoja
+     * (['headers' => ..., 'rows' => ...]), para poder alimentar
+     * ExcelToDataAdapter::adapt() sin ningún cambio.
+     *
+     * @param list<string> $columnas Nombres de encabezado a conservar (las demás columnas del archivo se ignoran).
+     * @return array{headers: list<string>, rows: list<list<mixed>>}
+     */
+    public function leerColumnas(string $filePath, string $nombreHoja, array $columnas, ?int $limiteFilas = null): array
+    {
+        if (!is_file($filePath)) {
+            throw new ExcelReadException('El archivo no existe en el almacenamiento.');
+        }
+
+        try {
+            $letrasColumnas = $this->resolverLetrasDeColumna($filePath, $nombreHoja, $columnas);
+
+            $reader = IOFactory::createReaderForFile($filePath);
+            $reader->setReadFilter($this->filtroPorColumnasYFilas($letrasColumnas, $limiteFilas));
+            $spreadsheet = $reader->load($filePath);
+        } catch (ExcelReadException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            throw new ExcelReadException(
+                'No fue posible leer el archivo Excel: ' . $e->getMessage(),
+                previous: $e
+            );
+        }
+
+        $sheet = $spreadsheet->getSheetByName($nombreHoja);
+
+        if ($sheet === null) {
+            throw new ExcelReadException("La hoja \"{$nombreHoja}\" no existe en el archivo.");
+        }
+
+        return $this->leerHoja($sheet);
+    }
+
+    /**
+     * @param list<string> $columnas
+     * @return array<string, string> nombre de encabezado => letra de columna
+     */
+    private function resolverLetrasDeColumna(string $filePath, string $nombreHoja, array $columnas): array
+    {
+        $reader = IOFactory::createReaderForFile($filePath);
+        $reader->setReadFilter(new class implements IReadFilter {
+            public function readCell(string $columnAddress, int $row, string $worksheetName = ''): bool
+            {
+                return $row === 1;
+            }
+        });
+
+        $spreadsheet = $reader->load($filePath);
+        $sheet = $spreadsheet->getSheetByName($nombreHoja);
+
+        if ($sheet === null) {
+            throw new ExcelReadException("La hoja \"{$nombreHoja}\" no existe en el archivo.");
+        }
+
+        $encabezados = $sheet->toArray(null, true, true, true)[1] ?? [];
+        $letras = [];
+
+        foreach ($columnas as $nombreBuscado) {
+            $letra = array_search($nombreBuscado, $encabezados, true);
+
+            if ($letra === false) {
+                throw new ExcelReadException("La columna \"{$nombreBuscado}\" no existe en la hoja \"{$nombreHoja}\".");
+            }
+
+            $letras[$nombreBuscado] = (string) $letra;
+        }
+
+        return $letras;
+    }
+
+    /**
+     * @param array<string, string> $letrasColumnas
+     */
+    private function filtroPorColumnasYFilas(array $letrasColumnas, ?int $limiteFilas): IReadFilter
+    {
+        $columnas = array_values($letrasColumnas);
+        $ultimaFila = $limiteFilas !== null ? 1 + $limiteFilas : null;
+
+        return new class($columnas, $ultimaFila) implements IReadFilter {
+            public function __construct(
+                private array $columnas,
+                private ?int $ultimaFila
+            ) {
+            }
+
+            public function readCell(string $columnAddress, int $row, string $worksheetName = ''): bool
+            {
+                if ($this->ultimaFila !== null && $row > $this->ultimaFila) {
+                    return false;
+                }
+
+                return $row === 1 || in_array($columnAddress, $this->columnas, true);
+            }
+        };
     }
 
     /**

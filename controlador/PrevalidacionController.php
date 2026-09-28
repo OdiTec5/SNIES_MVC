@@ -20,6 +20,7 @@ use Servicio\Prevalidacion\PrevalidationResultService;
 use Servicio\Prevalidacion\Validators\CompletenessValidator;
 use Servicio\Prevalidacion\Validators\ConsistencyValidator;
 use Servicio\Prevalidacion\Validators\FormatValidator;
+use Servicio\Prevalidacion\Validators\ParticipantesValidator;
 use Servicio\Prevalidacion\Validators\StructureValidator;
 
 class PrevalidacionController extends Controller
@@ -212,7 +213,8 @@ class PrevalidacionController extends Controller
             ->addValidator(new StructureValidator())
             ->addValidator(new CompletenessValidator())
             ->addValidator(new FormatValidator())
-            ->addValidator(new ConsistencyValidator());
+            ->addValidator(new ConsistencyValidator())
+            ->addValidator(new ParticipantesValidator());
     }
 
     /**

@@ -437,7 +437,7 @@ CREATE TABLE mensajes (
 -- =====================================================================
 CREATE TABLE participantes (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    institucion_id BIGINT UNSIGNED NOT NULL,
+    institucion_id BIGINT UNSIGNED NULL,
     id_participante VARCHAR(50) NOT NULL,
     num_documento VARCHAR(30) NOT NULL,
     primer_nombre VARCHAR(100) NOT NULL,
@@ -448,6 +448,7 @@ CREATE TABLE participantes (
     updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY uq_participantes_institucion_id_doc (institucion_id, id_participante, num_documento),
     KEY idx_participantes_institucion_documento (institucion_id, num_documento),
+    KEY idx_participantes_num_documento (num_documento),
     CONSTRAINT fk_participantes_institucion
         FOREIGN KEY (institucion_id) REFERENCES instituciones (id)
         ON DELETE RESTRICT ON UPDATE CASCADE
@@ -463,13 +464,27 @@ CREATE TABLE participantes (
 -- un error de datos. La clave de identidad real es la tripleta
 -- (institucion_id, id_participante, num_documento).
 --
--- NO se agrega columna de trazabilidad hacia `cargas` (carga_origen_id)
--- en esta fase: "Participantes uno a uno" todavía no existe como
--- plantilla registrada, así que no hay hoy ninguna fila de `cargas` real
--- que pueda representar ese origen, y nada garantiza en el motor que la
--- institución de esa carga coincida con la de esta fila. Queda como
--- decisión pendiente para el sprint que diseñe la importación real
--- (ver reporte de Sprint 4C, sección A/F) — posiblemente siguiendo el
--- mismo patrón sin FK que ya usa `actividad_log.subject_id`.
+-- institucion_id es NULLABLE desde Sprint 4F: la plantilla oficial
+-- "Participantes uno a uno" (fuente maestra, ~170K filas) NO tiene ninguna
+-- columna de institución en el archivo real — es un maestro nacional, no
+-- un listado por institución. institucion_id = NULL identifica esas filas
+-- del maestro global; un valor concreto queda reservado para un futuro
+-- listado de participantes reportado por una institución específica (no
+-- usado todavía). Se comprobó (Sprint 4F) que MariaDB no aplica la
+-- restricción UNIQUE entre filas que comparten NULL en institucion_id
+-- (cada NULL se trata como distinto): la deduplicación de las filas del
+-- maestro se hace en la aplicación (ParticipanteImportService), no en la
+-- base de datos. La FK sigue vigente para filas con institución real.
+--
+-- idx_participantes_num_documento (Sprint 4F): la validación transversal
+-- por documento (¿existe este NUM_DOCUMENTO en Participantes?) es una
+-- búsqueda GLOBAL, sin institución — el índice compuesto existente
+-- (institucion_id, num_documento) no sirve para esa consulta porque la
+-- columna líder no participa en el filtro.
+--
+-- NO se agrega columna de trazabilidad hacia `cargas` (carga_origen_id):
+-- sigue sin resolverse (ver Sprint 4C/4E), no se resolvió en Sprint 4F
+-- porque no era indispensable para la regla funcional de este sprint
+-- (existencia de documento, no trazabilidad de origen).
 
 SET FOREIGN_KEY_CHECKS = 1;
