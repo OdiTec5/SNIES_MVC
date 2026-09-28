@@ -15,6 +15,7 @@ class ValidationError
         public ?string $column = null,
         public mixed $value = null,
         public string $message = '',
+        public ?string $cell = null,
     ) {
     }
 
@@ -26,6 +27,7 @@ class ValidationError
             'severity' => $this->severity,
             'sheet' => $this->sheet,
             'row' => $this->row,
+            'cell' => $this->cell,
             'column' => $this->column,
             'value' => $this->value,
             'message' => $this->message,

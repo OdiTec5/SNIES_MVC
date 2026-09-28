@@ -143,7 +143,7 @@ class PrevalidationResultService
     public function detalles(int $prevalidacionId): array
     {
         $stmt = Database::getConnection()->prepare(
-            'SELECT tipo, codigo, categoria, hoja, fila, columna, campo, mensaje, valor_actual
+            'SELECT tipo, codigo, categoria, hoja, fila, celda, columna, campo, mensaje, valor_actual
              FROM prevalidacion_detalles
              WHERE prevalidacion_id = :prevalidacion_id
              ORDER BY id ASC'
@@ -164,9 +164,9 @@ class PrevalidationResultService
 
         $stmt = Database::getConnection()->prepare(
             'INSERT INTO prevalidacion_detalles
-                (prevalidacion_id, tipo, codigo, categoria, hoja, fila, columna, campo, mensaje, valor_actual)
+                (prevalidacion_id, tipo, codigo, categoria, hoja, fila, celda, columna, campo, mensaje, valor_actual)
              VALUES
-                (:prevalidacion_id, :tipo, :codigo, :categoria, :hoja, :fila, :columna, :campo, :mensaje, :valor_actual)'
+                (:prevalidacion_id, :tipo, :codigo, :categoria, :hoja, :fila, :celda, :columna, :campo, :mensaje, :valor_actual)'
         );
 
         foreach ($errores as $error) {
@@ -184,6 +184,7 @@ class PrevalidationResultService
                 'categoria' => $error->category,
                 'hoja' => $error->sheet,
                 'fila' => $error->row,
+                'celda' => $error->cell,
                 'columna' => $error->column,
                 'campo' => $error->column,
                 'mensaje' => $error->message,

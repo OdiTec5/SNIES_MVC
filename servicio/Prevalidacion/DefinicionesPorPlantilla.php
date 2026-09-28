@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Servicio\Prevalidacion;
 
-use Servicio\Prevalidacion\Definiciones\DemoTemplate;
+use Servicio\Prevalidacion\Definiciones\InscritosTemplate;
 use Servicio\Prevalidacion\Definiciones\ParticipantesRefDemoTemplate;
 
 /**
@@ -15,15 +15,19 @@ use Servicio\Prevalidacion\Definiciones\ParticipantesRefDemoTemplate;
  * No modifica el esquema de base de datos. Se reemplazará cuando se
  * construyan las definiciones reales de las 52 plantillas SNIES/HECAA.
  *
- * En esta fase solo mapea la plantilla de prueba "inscritos" (creada en
- * Fase 4) hacia DemoTemplate, únicamente para demostrar la integración
- * técnica real Excel -> PrevalidationEngine.
+ * Sprint 4H (corrección crítica): 'inscritos' apuntaba a `DemoTemplate`
+ * (una plantilla TÉCNICA de prueba con hojas ficticias REGISTROS/DETALLE),
+ * lo que rechazaba cualquier archivo oficial real. Ahora apunta a
+ * `InscritosTemplate`, construida a partir del archivo oficial real
+ * (ver docblock de esa clase). `DemoTemplate` ya NO se usa para ninguna
+ * plantilla real — solo la usan directamente las pruebas del motor
+ * genérico (`PrevalidationEngineTest`), que no pasan por este mapa.
  */
 class DefinicionesPorPlantilla
 {
     /** @var array<string, callable(): array> */
     private const MAPA = [
-        'inscritos' => [DemoTemplate::class, 'get'],
+        'inscritos' => [InscritosTemplate::class, 'get'],
         // Sprint 4F: entrada aditiva, solo para demostrar la validación
         // transversal de Participantes con datos reales — no toca 'inscritos'.
         'participantes-ref-demo' => [ParticipantesRefDemoTemplate::class, 'get'],

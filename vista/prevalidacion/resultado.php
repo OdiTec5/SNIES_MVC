@@ -8,6 +8,24 @@ $badgeEstado = match ($estado) {
     'ERROR_TECNICO' => 'badge-danger',
     default => 'badge-muted',
 };
+
+/**
+ * Un valor que es solo espacios (o tiene espacios al inicio/fin) se ve
+ * como una celda vacía en HTML, igual que en Excel (Sprint 4H.1): el
+ * navegador colapsa los espacios en blanco. Se muestra entre comillas y
+ * con los espacios sustituidos por "·" para que sean visibles.
+ */
+$valorLegible = static function (?string $valor): string {
+    if ($valor === null || $valor === '') {
+        return '';
+    }
+
+    if (trim($valor) !== $valor || trim($valor) === '') {
+        return '"' . str_replace(' ', '·', $valor) . '"';
+    }
+
+    return $valor;
+};
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -73,6 +91,7 @@ $badgeEstado = match ($estado) {
                     <th>Categoría</th>
                     <th>Hoja</th>
                     <th>Fila</th>
+                    <th>Celda</th>
                     <th>Columna/Campo</th>
                     <th>Mensaje</th>
                     <th>Valor actual</th>
@@ -90,9 +109,10 @@ $badgeEstado = match ($estado) {
                         <td><?= e((string) $detalle['categoria']) ?></td>
                         <td><?= e((string) ($detalle['hoja'] ?? '')) ?></td>
                         <td><?= e((string) ($detalle['fila'] ?? '')) ?></td>
+                        <td><?= e((string) ($detalle['celda'] ?? '')) ?></td>
                         <td><?= e((string) ($detalle['campo'] ?? $detalle['columna'] ?? '')) ?></td>
                         <td><?= e((string) $detalle['mensaje']) ?></td>
-                        <td><?= e((string) ($detalle['valor_actual'] ?? '')) ?></td>
+                        <td><?= e($valorLegible($detalle['valor_actual'] ?? null)) ?></td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>

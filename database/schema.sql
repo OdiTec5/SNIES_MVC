@@ -376,6 +376,7 @@ CREATE TABLE prevalidacion_detalles (
     categoria VARCHAR(30) NOT NULL,
     hoja VARCHAR(150) NULL,
     fila INT UNSIGNED NULL,
+    celda VARCHAR(10) NULL,
     columna VARCHAR(100) NULL,
     campo VARCHAR(150) NULL,
     mensaje TEXT NOT NULL,
@@ -389,6 +390,12 @@ CREATE TABLE prevalidacion_detalles (
         FOREIGN KEY (prevalidacion_id) REFERENCES prevalidaciones (id)
         ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- celda (Sprint 4H.1): referencia de Excel (p. ej. "F3") calculada por
+-- FormatValidator a partir de la posición real de la columna en la fila
+-- adaptada, para que el usuario pueda ubicar la celda exacta. NULL para
+-- errores que no provienen de FormatValidator (estructura, completitud,
+-- consistencia, participante) — no se inventó una celda para ellos.
 
 -- tipo: 'error' | 'advertencia' (deriva de ValidationError::$severity).
 -- codigo/categoria/hoja/fila/mensaje/valor_actual mapean directamente a

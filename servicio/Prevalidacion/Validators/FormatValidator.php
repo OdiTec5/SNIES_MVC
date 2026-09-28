@@ -35,6 +35,7 @@ class FormatValidator implements ValidatorInterface
             foreach ($rows as $index => $row) {
 
                 $excelRow = $index + 2;
+                $posicionesColumna = array_flip(array_keys($row));
 
                 foreach ($columns as $columnDefinition) {
 
@@ -45,6 +46,7 @@ class FormatValidator implements ValidatorInterface
                     }
 
                     $value = $row[$columnName];
+                    $celda = $this->referenciaCelda($posicionesColumna[$columnName] ?? null, $excelRow);
 
                     /*
                      * Los valores vacíos son responsabilidad
@@ -68,7 +70,8 @@ class FormatValidator implements ValidatorInterface
                                 row: $excelRow,
                                 column: $columnName,
                                 value: $value,
-                                message: "El campo {$columnName} contiene espacios al inicio o al final."
+                                message: $this->mensajeEspacios($columnName, $value),
+                                cell: $celda,
                             )
                         );
                     }
@@ -92,7 +95,8 @@ class FormatValidator implements ValidatorInterface
                                 row: $excelRow,
                                 column: $columnName,
                                 value: $value,
-                                message: "El campo {$columnName} supera la longitud máxima de {$maxLength} caracteres."
+                                message: "El campo {$columnName} supera la longitud máxima de {$maxLength} caracteres.",
+                                cell: $celda,
                             )
                         );
                     }
@@ -108,7 +112,8 @@ class FormatValidator implements ValidatorInterface
                         $sheetName,
                         $excelRow,
                         $columnName,
-                        $result
+                        $result,
+                        $celda,
                     );
 
                     /*
@@ -129,7 +134,8 @@ class FormatValidator implements ValidatorInterface
                                     row: $excelRow,
                                     column: $columnName,
                                     value: $value,
-                                    message: "El valor del campo {$columnName} no está dentro de los valores permitidos."
+                                    message: "El valor del campo {$columnName} no está dentro de los valores permitidos.",
+                                    cell: $celda,
                                 )
                             );
                         }
@@ -145,7 +151,8 @@ class FormatValidator implements ValidatorInterface
         string $sheetName,
         int $row,
         string $column,
-        PrevalidationResult $result
+        PrevalidationResult $result,
+        ?string $cell = null,
     ): void {
         $valid = match ($type) {
 
@@ -171,10 +178,75 @@ class FormatValidator implements ValidatorInterface
                     row: $row,
                     column: $column,
                     value: $value,
-                    message: "El campo {$column} no tiene el tipo de dato esperado: {$type}."
+                    message: "El campo {$column} no tiene el tipo de dato esperado: {$type}.",
+                    cell: $cell,
                 )
             );
         }
+    }
+
+    /**
+     * Mensaje específico según qué lado del valor tiene espacios, en vez
+     * de un mensaje genérico "contiene espacios al inicio o al final"
+     * (Sprint 4H.1 — diagnóstico real mostró que un valor compuesto
+     * ÚNICAMENTE por espacios es indistinguible de una celda vacía a
+     * simple vista en Excel, y el mensaje anterior no lo dejaba claro).
+     */
+    private function mensajeEspacios(string $columnName, string $value): string
+    {
+        if (trim($value) === '') {
+            return "El campo {$columnName} contiene únicamente espacios en blanco, sin ningún carácter visible.";
+        }
+
+        $tieneEspacioInicio = $value !== ltrim($value);
+        $tieneEspacioFin = $value !== rtrim($value);
+
+        if ($tieneEspacioInicio && $tieneEspacioFin) {
+            return "El campo {$columnName} contiene espacios al inicio y al final.";
+        }
+
+        if ($tieneEspacioInicio) {
+            return "El campo {$columnName} contiene un espacio al inicio.";
+        }
+
+        return "El campo {$columnName} contiene un espacio al final.";
+    }
+
+    /**
+     * Referencia de celda estilo Excel (p. ej. "F3"), calculada a partir
+     * de la posición REAL de la columna dentro de la fila ya adaptada
+     * (que preserva el orden de los encabezados del archivo — ver
+     * ExcelToDataAdapter) y el número de fila de Excel. No depende de
+     * PhpSpreadsheet (FormatValidator, como todos los validadores, no
+     * debe conocer la librería de lectura — ver docblock de ExcelReader).
+     *
+     * Limitación conocida y documentada: si el archivo real tuviera una
+     * columna con encabezado vacío ANTES de esta columna, ExcelToDataAdapter
+     * la descarta (ver adaptarHoja()) y la posición aquí calculada quedaría
+     * desplazada respecto a la columna real de Excel. No se ha observado
+     * este caso en ningún archivo real auditado hasta ahora.
+     */
+    private function referenciaCelda(?int $posicionColumnaBase0, int $excelRow): ?string
+    {
+        if ($posicionColumnaBase0 === null) {
+            return null;
+        }
+
+        return $this->letraColumna($posicionColumnaBase0) . $excelRow;
+    }
+
+    private function letraColumna(int $indiceBase0): string
+    {
+        $n = $indiceBase0 + 1;
+        $letra = '';
+
+        while ($n > 0) {
+            $n--;
+            $letra = chr(65 + ($n % 26)) . $letra;
+            $n = intdiv($n, 26);
+        }
+
+        return $letra;
     }
 
     private function isInteger(mixed $value): bool
