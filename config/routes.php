@@ -76,6 +76,8 @@ return function (Router $router): void {
     $router->get('/cargas/{id}/prevalidacion', [PrevalidacionController::class, 'verResultado']);
     $router->get('/cargas/{id}/prevalidaciones', [PrevalidacionController::class, 'historial']);
     $router->get('/cargas/{id}/prevalidaciones/{prevalidacionId}', [PrevalidacionController::class, 'verResultado']);
+    $router->get('/cargas/{id}/prevalidacion/descargar', [PrevalidacionController::class, 'descargarAnotado']);
+    $router->get('/cargas/{id}/prevalidaciones/{prevalidacionId}/descargar', [PrevalidacionController::class, 'descargarAnotado']);
 
     // Administración — Usuarios
     $router->get('/admin/usuarios', [UsuarioController::class, 'index']);

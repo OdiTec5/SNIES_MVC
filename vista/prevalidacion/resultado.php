@@ -70,6 +70,15 @@ $valorLegible = static function (?string $valor): string {
         </table>
     </div>
 
+    <?php if ($estado === 'COMPLETADA'): ?>
+        <p>
+            <a class="btn btn-primary"
+               href="<?= e(url('cargas/' . (int) $carga['id'] . '/prevalidacion/descargar')) ?>">
+                Descargar archivo <?= $detalles === [] ? '' : 'con errores marcados ' ?>
+            </a>
+        </p>
+    <?php endif; ?>
+
     <?php if ($estado === 'ERROR_TECNICO'): ?>
         <p class="alert alert-error">
             No fue posible procesar el archivo: <?= e((string) $prevalidacion['mensaje_error']) ?>.

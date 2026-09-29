@@ -12,6 +12,7 @@ use Servicio\CargaService;
 use Servicio\FileStorageService;
 use Servicio\MensajeService;
 use Servicio\Prevalidacion\DefinicionesPorPlantilla;
+use Servicio\Prevalidacion\Excel\ExcelAnnotator;
 use Servicio\Prevalidacion\Excel\ExcelReadException;
 use Servicio\Prevalidacion\Excel\ExcelReader;
 use Servicio\Prevalidacion\Excel\ExcelToDataAdapter;
@@ -205,6 +206,111 @@ class PrevalidacionController extends Controller
             'carga' => $carga,
             'historial' => $historial,
         ]);
+    }
+
+    /**
+     * GET /cargas/{id}/prevalidacion/descargar               -> resultado más reciente
+     * GET /cargas/{id}/prevalidaciones/{prevalidacionId}/descargar -> uno específico del historial
+     *
+     * Descarga una copia del archivo original de la carga con los errores
+     * y advertencias marcados (celda resaltada + comentario, y una hoja
+     * "Errores" con el listado completo). El archivo original de la carga
+     * NUNCA se modifica — esto genera un archivo nuevo aparte.
+     */
+    public function descargarAnotado(string $cargaId, ?string $prevalidacionId = null): void
+    {
+        require_permission('prevalidacion.ver');
+
+        $cargaIdInt = (int) $cargaId;
+        $cargaService = new CargaService();
+        $carga = $cargaService->encontrarConDetalle($cargaIdInt);
+
+        if ($carga === null) {
+            http_response_code(404);
+            echo 'Carga no encontrada.';
+
+            return;
+        }
+
+        $user = (new AuthService())->user();
+
+        if (!$this->puedeAcceder($carga, (int) $user['id'])) {
+            http_response_code(403);
+            echo 'No tiene permiso para descargar el resultado de esta carga.';
+
+            return;
+        }
+
+        $resultService = new PrevalidationResultService();
+
+        $prevalidacion = $prevalidacionId !== null
+            ? $resultService->encontrar((int) $prevalidacionId)
+            : $resultService->masRecientePorCarga($cargaIdInt);
+
+        if ($prevalidacion === null || (int) $prevalidacion['carga_id'] !== $cargaIdInt) {
+            http_response_code(404);
+            echo 'No existe una prevalidación para esta carga.';
+
+            return;
+        }
+
+        if ($prevalidacion['estado'] !== 'COMPLETADA') {
+            http_response_code(422);
+            echo 'Esta prevalidación no terminó correctamente; no hay un archivo para descargar.';
+
+            return;
+        }
+
+        $storage = new FileStorageService(storage_path('uploads'));
+        $rutaOriginal = $storage->absolutePath($carga['archivo_path']);
+
+        if (!$storage->exists($carga['archivo_path'])) {
+            http_response_code(404);
+            echo 'El archivo original de esta carga no está disponible.';
+
+            return;
+        }
+
+        $detalles = $resultService->detalles((int) $prevalidacion['id']);
+        $rutaDestino = storage_path('reports') . '/prevalidacion_' . $prevalidacion['id'] . '.xlsx';
+
+        try {
+            (new ExcelAnnotator())->anotar($rutaOriginal, $detalles, $rutaDestino);
+        } catch (\Throwable $e) {
+            http_response_code(500);
+            echo 'No fue posible generar el archivo con los errores marcados.';
+
+            return;
+        }
+
+        ActivityLogger::log((int) $user['id'], 'prevalidacion_descargada', 'prevalidaciones', (int) $prevalidacion['id']);
+
+        if (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+
+        $nombreDescarga = $this->nombreDescargaAnotado((string) $carga['nombre_archivo_original']);
+
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Length: ' . (string) filesize($rutaDestino));
+        header('Content-Disposition: attachment; filename="' . $nombreDescarga . '"');
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: no-store');
+
+        readfile($rutaDestino);
+        exit;
+    }
+
+    private function nombreDescargaAnotado(string $nombreOriginal): string
+    {
+        $nombre = basename($nombreOriginal);
+        $extension = pathinfo($nombre, PATHINFO_EXTENSION);
+        $base = pathinfo($nombre, PATHINFO_FILENAME);
+
+        $baseSeguro = preg_replace('/[^A-Za-z0-9._-]/', '_', $base);
+        $baseSeguro = $baseSeguro !== null && $baseSeguro !== '' ? $baseSeguro : 'archivo';
+
+        return $baseSeguro . '_con_errores.' . ($extension !== '' ? $extension : 'xlsx');
     }
 
     private function construirMotor(): PrevalidationEngine
