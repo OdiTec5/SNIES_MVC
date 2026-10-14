@@ -49,10 +49,19 @@ class FormatValidator implements ValidatorInterface
                     $celda = $this->referenciaCelda($posicionesColumna[$columnName] ?? null, $excelRow);
 
                     /*
-                     * Los valores vacíos son responsabilidad
-                     * de CompletenessValidator.
+                     * Los valores vacíos son responsabilidad de
+                     * CompletenessValidator, que decide si son un error
+                     * según la obligatoriedad real de la columna. Un valor
+                     * compuesto ÚNICAMENTE por espacios (p. ej. " ") no es
+                     * texto con un problema de formato: no hay ningún
+                     * carácter visible que "formatear" — equivale a estar
+                     * vacío, igual que null o "" (Sprint 4H.2: se
+                     * confirmó con datos reales que este era exactamente
+                     * el caso de SEGUNDO_NOMBRE, un campo opcional según
+                     * el comentario real de la plantilla oficial — ver
+                     * InscritosTemplate).
                      */
-                    if ($value === null || $value === '') {
+                    if ($value === null || $value === '' || (is_string($value) && trim($value) === '')) {
                         continue;
                     }
 
@@ -188,16 +197,13 @@ class FormatValidator implements ValidatorInterface
     /**
      * Mensaje específico según qué lado del valor tiene espacios, en vez
      * de un mensaje genérico "contiene espacios al inicio o al final"
-     * (Sprint 4H.1 — diagnóstico real mostró que un valor compuesto
-     * ÚNICAMENTE por espacios es indistinguible de una celda vacía a
-     * simple vista en Excel, y el mensaje anterior no lo dejaba claro).
+     * (Sprint 4H.1). Solo se llama cuando el valor SÍ tiene contenido
+     * visible además de los espacios — un valor compuesto únicamente por
+     * espacios ya se descarta antes (ver Sprint 4H.2), por eso ese caso ya
+     * no se contempla aquí.
      */
     private function mensajeEspacios(string $columnName, string $value): string
     {
-        if (trim($value) === '') {
-            return "El campo {$columnName} contiene únicamente espacios en blanco, sin ningún carácter visible.";
-        }
-
         $tieneEspacioInicio = $value !== ltrim($value);
         $tieneEspacioFin = $value !== rtrim($value);
 

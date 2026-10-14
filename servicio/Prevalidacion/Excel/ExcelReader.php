@@ -11,8 +11,14 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 /**
  * Lee un archivo Excel con PhpSpreadsheet y lo entrega como estructura
  * plana (encabezados + filas posicionales), sin ningún conocimiento del
- * motor de prevalidación. Es la ÚNICA clase de esta aplicación que toca
- * PhpSpreadsheet directamente; todo lo demás trabaja con arrays planos.
+ * motor de prevalidación. Es la clase que usa el flujo REAL de
+ * prevalidación para tocar PhpSpreadsheet; todo lo demás en ese flujo
+ * (adaptador, motor, validadores) trabaja con arrays planos. Existen
+ * otras dos clases en este mismo namespace que también tocan
+ * PhpSpreadsheet directamente pero para tareas fuera del flujo de
+ * lectura/validación: `ExcelAnnotator` (escribe una copia con los
+ * errores marcados, Sprint 4H) y `PlantillaMetadataReader` (lectura
+ * offline de metadata de encabezados, Sprint 4H.2).
  *
  * Cualquier fallo de lectura (archivo corrupto, formato no soportado,
  * archivo inexistente) se traduce en ExcelReadException — un error

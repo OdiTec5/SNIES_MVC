@@ -18,11 +18,29 @@ namespace Servicio\Prevalidacion\Definiciones;
  *   tabulares y no debe pasar por StructureValidator/CompletenessValidator
  *   fila por fila — no incluirla en `sheets` es suficiente para que el
  *   motor la ignore por completo (no genera error).
- * - Auditoría de completitud sobre las 15.651 filas reales: AÑO, SEMESTRE,
- *   ID_TIPO_DOCUMENTO, NUM_DOCUMENTO, PRIMER_NOMBRE, PRIMER_APELLIDO e
- *   ID_SEXO_BIOLOGICO NUNCA están vacíos (0 casos) → required=true.
- *   SEGUNDO_NOMBRE (2.226 vacíos) y SEGUNDO_APELLIDO (122 vacíos) SÍ
- *   aparecen vacíos en datos reales → required=false.
+ * - `required` (Sprint 4H.2 — corrige un criterio anterior): la propia
+ *   plantilla oficial declara la obligatoriedad de cada columna en el
+ *   COMENTARIO de Excel de su celda de encabezado (fila 1), verificado con
+ *   `Servicio\Prevalidacion\Excel\PlantillaMetadataReader` sobre el
+ *   archivo real. Cuando la columna es obligatoria, el comentario empieza
+ *   con "Obligatorio"/"Obligatario" (el archivo real usa las dos
+ *   ortografías); cuando es opcional, el comentario solo describe el tipo
+ *   y la longitud, sin esa palabra. Textos reales observados:
+ *     ID_TIPO_DOCUMENTO: "Obligatario, alfabético (2)..."      -> true
+ *     NUM_DOCUMENTO:      "Obligatario, alfanumérico (30)..."   -> true
+ *     PRIMER_NOMBRE:      "Obligatario, alfabético (50)..."     -> true
+ *     PRIMER_APELLIDO:    "Obligatario, alfabético (50)..."     -> true
+ *     ID_SEXO_BIOLOGICO:  "Obligatorio, numérico (1)..."        -> true
+ *     SEGUNDO_NOMBRE:     "Alfabético (150)..."                 -> false
+ *     SEGUNDO_APELLIDO:   "Alfabético (50)..."                  -> false
+ *     AÑO:                "Año del reporte de información"      -> false
+ *     SEMESTRE:           "SEMESTRE del reporte de información"  -> false
+ *   Un criterio anterior (Sprint 4H) había marcado AÑO y SEMESTRE como
+ *   `required=true` por INFERENCIA (nunca estaban vacíos en los datos
+ *   reales) — no por la metadata real de la plantilla, que es la fuente
+ *   correcta según este sprint. Se corrige aquí a `false`: no cambia el
+ *   resultado sobre el archivo real ya auditado (nunca vienen vacíos),
+ *   pero ya no asume una regla que la plantilla oficial no declara.
  * - AÑO y SEMESTRE son válidos como entero en el 100% de las filas reales
  *   → type=integer. ID_TIPO_DOCUMENTO e ID_SEXO_BIOLOGICO son códigos de
  *   catálogo (p. ej. "CC", "1"), no cantidades → type=string, sin inventar
@@ -37,11 +55,18 @@ namespace Servicio\Prevalidacion\Definiciones;
  *   documentos en la tabla `participantes` (100 y 30 respectivamente, ver
  *   database/schema.sql) en lugar de ajustar al máximo exacto observado en
  *   esta única carga, para no rechazar un valor real ligeramente más largo
- *   en una futura carga.
+ *   en una futura carga. NOTA (hallazgo de Sprint 4H.2, sin aplicar
+ *   todavía): los comentarios reales de la plantilla declaran longitudes
+ *   más ajustadas y distintas entre sí (p. ej. PRIMER_NOMBRE=50,
+ *   SEGUNDO_NOMBRE=150, ID_TIPO_DOCUMENTO=2) — fuera del alcance de este
+ *   sprint (que es específicamente sobre obligatoriedad), queda como
+ *   mejora pendiente para una revisión futura de `max_length`/`type`.
  *
  * NO se declaran `allowed_values` para ID_TIPO_DOCUMENTO/ID_SEXO_BIOLOGICO
  * ni ninguna regla de negocio SNIES adicional: no hay ninguna fuente
- * oficial confirmada en este proyecto para esas listas todavía.
+ * oficial confirmada en este proyecto para esas listas todavía (aunque el
+ * comentario real SÍ enumera los códigos válidos — mismo caso que el
+ * punto anterior: hallazgo documentado, no aplicado en este sprint).
  */
 class InscritosTemplate
 {
@@ -57,8 +82,8 @@ class InscritosTemplate
                     'required' => true,
 
                     'columns' => [
-                        ['name' => 'AÑO', 'type' => 'integer', 'required' => true],
-                        ['name' => 'SEMESTRE', 'type' => 'integer', 'required' => true],
+                        ['name' => 'AÑO', 'type' => 'integer', 'required' => false],
+                        ['name' => 'SEMESTRE', 'type' => 'integer', 'required' => false],
                         ['name' => 'ID_TIPO_DOCUMENTO', 'type' => 'string', 'required' => true],
                         [
                             'name' => 'NUM_DOCUMENTO',

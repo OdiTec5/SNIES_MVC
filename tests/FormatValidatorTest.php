@@ -84,21 +84,21 @@ class FormatValidatorTest extends TestCase
     }
 
     /**
-     * Caso 5 (el caso real diagnosticado): un valor compuesto ÚNICAMENTE
-     * por un espacio — el mismo carácter U+0020 confirmado en el archivo
-     * real, filas 3/6/20 de INSCRITO/SEGUNDO_NOMBRE — genera un mensaje
-     * que aclara que no hay ningún carácter visible, en vez del mensaje
-     * genérico anterior que no distinguía este caso.
+     * Caso 5 (el caso real diagnosticado, corregido en Sprint 4H.2): un
+     * valor compuesto ÚNICAMENTE por un espacio — el mismo carácter
+     * U+0020 confirmado en el archivo real, filas 3/6/20 de
+     * INSCRITO/SEGUNDO_NOMBRE — ya NO genera FORMAT_UNNECESSARY_SPACES:
+     * no hay ningún carácter visible que "formatear", equivale a estar
+     * vacío (responsabilidad de CompletenessValidator, no de este
+     * validador). Antes de esta corrección SÍ generaba un error aquí;
+     * ese era exactamente el falso positivo reportado sobre la plantilla
+     * real "Inscritos".
      */
-    public function test_valor_compuesto_solo_por_espacios_indica_que_no_hay_caracter_visible(): void
+    public function test_valor_compuesto_solo_por_espacios_no_genera_error_de_formato(): void
     {
         $resultado = $this->validar(' ');
 
-        self::assertSame(1, $resultado->totalErrors());
-        self::assertSame(
-            'El campo NOMBRE contiene únicamente espacios en blanco, sin ningún carácter visible.',
-            $resultado->errors()[0]->message
-        );
+        self::assertSame(0, $resultado->totalErrors());
     }
 
     /** Caso 6: el error debe traer hoja, fila, celda, columna, valor y mensaje. */
