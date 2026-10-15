@@ -278,6 +278,14 @@ class FormatValidator implements ValidatorInterface
             );
     }
 
+    /**
+     * Formatos de fecha autorizados (Sprint 4K): dd/mm/aaaa y dd-mm-aaaa.
+     * NO se usa `strtotime()`: interpreta fechas ambiguas como mm/dd/aaaa
+     * (formato estadounidense), lo que invierte día/mes en silencio para
+     * cualquier fecha con día ≤ 12 (verificado en la auditoría Sprint 4J:
+     * "03/02/1995" → strtotime la interpretaba como 2 de marzo, no 3 de
+     * febrero) y rechaza fechas válidas con día > 12.
+     */
     private function isDate(mixed $value): bool
     {
         if ($value instanceof \DateTimeInterface) {
@@ -288,6 +296,41 @@ class FormatValidator implements ValidatorInterface
             return false;
         }
 
-        return strtotime($value) !== false;
+        // Verificación de formato ESTRICTA antes de intentar interpretar:
+        // exactamente 2 dígitos de día, 2 de mes, 4 de año, con el MISMO
+        // separador autorizado (/ o -) en ambas posiciones. Esto se hace
+        // aparte de DateTime::createFromFormat() porque, verificado
+        // empíricamente, éste acepta en silencio variantes que no son
+        // "dd/mm/aaaa": un año de 2 dígitos como "15/03/95" se interpreta
+        // como el año 95 (no 1995, sin ningún warning/error), y un día o
+        // mes de un solo dígito como "5/3/1995" también se acepta sin
+        // aviso. Ninguna de las dos es el formato autorizado.
+        if (preg_match('/^(\d{2})(\/|-)(\d{2})\2(\d{4})$/', $value, $coincidencia) !== 1) {
+            return false;
+        }
+
+        $formato = $coincidencia[2] === '/' ? 'd/m/Y' : 'd-m-Y';
+
+        // El prefijo "!" resetea los componentes no indicados por el
+        // formato (hora, minuto, segundo) a los del 1970-01-01 00:00:00,
+        // en vez de heredar la fecha/hora actual del servidor — evita que
+        // el resultado dependa del momento en que se ejecuta la validación.
+        $fecha = \DateTime::createFromFormat('!' . $formato, $value);
+        $errores = \DateTime::getLastErrors();
+
+        if ($fecha === false) {
+            return false;
+        }
+
+        // DateTime::createFromFormat() NO devuelve false para una fecha
+        // inexistente como "31/02/1995": la normaliza en silencio a otra
+        // fecha real (verificado: "31/02/1995" -> 1995-03-03) y reporta la
+        // anomalía únicamente a través de getLastErrors(). Por eso la
+        // comprobación del valor de retorno por sí sola es insuficiente.
+        if ($errores !== false && ($errores['warning_count'] > 0 || $errores['error_count'] > 0)) {
+            return false;
+        }
+
+        return true;
     }
 }
