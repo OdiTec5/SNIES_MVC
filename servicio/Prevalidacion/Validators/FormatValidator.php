@@ -123,6 +123,7 @@ class FormatValidator implements ValidatorInterface
                         $columnName,
                         $result,
                         $celda,
+                        $columnDefinition,
                     );
 
                     /*
@@ -154,6 +155,11 @@ class FormatValidator implements ValidatorInterface
         }
     }
 
+    /**
+     * @param array<string, mixed> $columnDefinition Definición completa de la columna
+     *        (Sprint 4L): solo se usa para leer `allow_spaces`/`allow_hyphens`
+     *        cuando `type === 'alphabetic'`; los demás tipos la ignoran.
+     */
     private function validateType(
         mixed $value,
         string $type,
@@ -162,6 +168,7 @@ class FormatValidator implements ValidatorInterface
         string $column,
         PrevalidationResult $result,
         ?string $cell = null,
+        array $columnDefinition = [],
     ): void {
         $valid = match ($type) {
 
@@ -172,6 +179,14 @@ class FormatValidator implements ValidatorInterface
             'decimal' => $this->isDecimal($value),
 
             'date' => $this->isDate($value),
+
+            'alphabetic' => $this->esAlfabetico(
+                $value,
+                (bool) ($columnDefinition['allow_spaces'] ?? false),
+                (bool) ($columnDefinition['allow_hyphens'] ?? false),
+            ),
+
+            'digits' => $this->esSoloDigitos($value),
 
             default => true,
         };
@@ -332,5 +347,64 @@ class FormatValidator implements ValidatorInterface
         }
 
         return true;
+    }
+
+    /**
+     * FT-02 (Sprint 4L): `type: 'alphabetic'` — admite únicamente letras
+     * del alfabeto español (incluidas ñ/Ñ y las 5 vocales acentuadas), sin
+     * dígitos ni puntuación, salvo que la propia columna autorice
+     * explícitamente espacios y/o guiones con `allow_spaces`/`allow_hyphens`
+     * (ambas `false` por defecto — "admitir X únicamente cuando la
+     * configuración del campo lo autorice"). Es un tipo NUEVO y distinto
+     * de `'string'` (que sigue aceptando cualquier texto): declarar
+     * `type: 'string'` en una columna existente no se ve afectado por
+     * este cambio.
+     */
+    private function esAlfabetico(mixed $value, bool $permitirEspacios, bool $permitirGuiones): bool
+    {
+        if (!is_string($value)) {
+            return false;
+        }
+
+        $clase = 'a-zA-ZáéíóúÁÉÍÓÚñÑ';
+
+        if ($permitirEspacios) {
+            $clase .= ' ';
+        }
+
+        if ($permitirGuiones) {
+            $clase .= '\-';
+        }
+
+        return preg_match('/^[' . $clase . ']+$/u', $value) === 1;
+    }
+
+    /**
+     * FT-03 (Sprint 4L): `type: 'digits'` — exige `^[0-9]+$` exacto (sin
+     * signo, sin separador decimal ni de miles, sin espacios internos).
+     * Es un tipo NUEVO, deliberadamente separado de `'integer'`: el tipo
+     * `integer` existente usa `filter_var(..., FILTER_VALIDATE_INT)`, que
+     * ACEPTA un signo negativo ("-5") y RECHAZA un cero a la izquierda
+     * como texto ("05001" → false, verificado en la auditoría Sprint 4J)
+     * — exactamente lo opuesto de lo que FT-03 exige. Cambiar la
+     * semántica de `integer` habría alterado AÑO/SEMESTRE en
+     * `InscritosTemplate`, que ya lo usan; por eso esto es un tipo
+     * separado, no una modificación de `isInteger()`.
+     *
+     * Acepta tanto un string ("00123") como un int nativo nunca negativo
+     * que llegue sin pasar por `read_as: text` — en ambos casos se compara
+     * la representación en texto contra la regex, SIN convertir el valor
+     * a entero en ningún punto (no se pierde el cero a la izquierda
+     * porque nunca se intenta "normalizar" el valor, solo se verifica su
+     * forma). Un `float` se rechaza siempre: un valor con parte decimal
+     * nunca puede ser "solo dígitos".
+     */
+    private function esSoloDigitos(mixed $value): bool
+    {
+        if (!is_string($value) && !is_int($value)) {
+            return false;
+        }
+
+        return preg_match('/^[0-9]+$/', (string) $value) === 1;
     }
 }
