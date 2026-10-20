@@ -9,6 +9,7 @@ use Nucleo\Database;
 use PDOException;
 use Servicio\ActivityLogger;
 use Servicio\AuthService;
+use Servicio\Prevalidacion\DefinicionesPorPlantilla;
 
 class PlantillaController extends Controller
 {
@@ -25,19 +26,34 @@ class PlantillaController extends Controller
         }
 
         $stmt = Database::getConnection()->prepare(
-            'SELECT p.id, p.nombre, p.slug, p.descripcion, p.activa,
-                    COUNT(v.id) AS total_versiones
+            "SELECT p.id, p.nombre, p.slug, p.descripcion, p.activa,
+                    COUNT(v.id) AS total_versiones,
+                    SUM(CASE WHEN v.activa = 1 AND v.archivo_path IS NOT NULL THEN 1 ELSE 0 END) AS versiones_activas_con_archivo
              FROM plantillas p
              LEFT JOIN plantilla_versiones v ON v.plantilla_id = p.id
              WHERE p.modulo_id = :modulo_id
              GROUP BY p.id, p.nombre, p.slug, p.descripcion, p.activa
-             ORDER BY p.nombre ASC'
+             ORDER BY p.nombre ASC"
         );
         $stmt->execute(['modulo_id' => $modulo['id']]);
+        $plantillas = $stmt->fetchAll();
+
+        // Sprint 4O: "identificar plantillas que todavía no tienen un
+        // archivo o definición válida" — dos cosas distintas: (1) si
+        // existe una versión activa con archivo, ya calculado arriba vía
+        // SQL; (2) si el motor de prevalidación tiene una definición real
+        // para el slug (DefinicionesPorPlantilla::paraSlug(), el mismo
+        // mecanismo que usa PrevalidacionController::ejecutar() — no se
+        // inventa una verificación nueva, se reutiliza la real).
+        foreach ($plantillas as &$plantilla) {
+            $plantilla['tiene_archivo_activo'] = ((int) $plantilla['versiones_activas_con_archivo']) > 0;
+            $plantilla['tiene_definicion'] = DefinicionesPorPlantilla::paraSlug($plantilla['slug']) !== null;
+        }
+        unset($plantilla);
 
         $this->view('plantillas.index', [
             'modulo' => $modulo,
-            'plantillas' => $stmt->fetchAll(),
+            'plantillas' => $plantillas,
         ]);
     }
 

@@ -47,6 +47,13 @@ $navEsActivo = static function (string $ruta, bool $exacta = false) use ($navRut
     return $navRutaActual === $ruta || str_starts_with($navRutaActual, $ruta . '/');
 };
 
+// "Gestión de plantillas" cubre tanto /admin/plantillas como las rutas de
+// edición/versionado bajo /plantillas/{id}/... — distinto del catálogo
+// público, que solo vive en la ruta exacta /plantillas.
+$navPlantillasAdminActiva = $navEsActivo('/admin/plantillas')
+    || str_starts_with($navRutaActual, '/plantillas/');
+$navModulosActiva = $navEsActivo('/modulos');
+
 $navItemsConfiguracion = [
     ['usuarios.ver', 'admin/usuarios', 'Usuarios'],
     ['roles.ver', 'admin/roles', 'Roles y permisos'],
@@ -57,7 +64,7 @@ $navItemsConfiguracion = [
     ['actividad.ver', 'admin/actividad', 'Actividad'],
 ];
 $navMostrarConfiguracion = false;
-$navConfiguracionActiva = false;
+$navConfiguracionActiva = $navPlantillasAdminActiva || $navModulosActiva;
 foreach ($navItemsConfiguracion as [$navSlug, $navRutaItem, ]) {
     if ($navTiene($navSlug)) {
         $navMostrarConfiguracion = true;
@@ -68,11 +75,12 @@ foreach ($navItemsConfiguracion as [$navSlug, $navRutaItem, ]) {
     }
 }
 
-// "Gestión de plantillas" cubre tanto /admin/plantillas como las rutas de
-// edición/versionado bajo /plantillas/{id}/... — distinto del catálogo
-// público, que solo vive en la ruta exacta /plantillas.
-$navPlantillasAdminActiva = $navEsActivo('/admin/plantillas')
-    || str_starts_with($navRutaActual, '/plantillas/');
+// "Gestión de plantillas"/"Módulos" también exigen `plantillas_versiones.gestionar`
+// (igual que antes, Sprint 4O solo los movió dentro del grupo Configuración
+// — no cambia qué permiso los controla).
+if ($navTiene('plantillas_versiones.gestionar')) {
+    $navMostrarConfiguracion = true;
+}
 
 // Mensajería es un grupo desplegable con dos pestañas (Recibidos/Enviados),
 // igual que "Configuración": se abre automáticamente en cualquier sub-ruta
@@ -99,15 +107,14 @@ $navMensajeriaActiva = $navEsActivo('/mensajeria');
                 </div>
             </details>
 
-            <?php if ($navTiene('plantillas_versiones.gestionar')): ?>
-                <a class="<?= $navPlantillasAdminActiva ? 'is-active' : '' ?>" href="<?= e(url('admin/plantillas')) ?>">Gestión de plantillas</a>
-                <a class="<?= $navEsActivo('/modulos') ? 'is-active' : '' ?>" href="<?= e(url('modulos')) ?>">Módulos</a>
-            <?php endif; ?>
-
             <?php if ($navMostrarConfiguracion): ?>
                 <details class="app-sidebar__group" <?= $navConfiguracionActiva ? 'open' : '' ?>>
                     <summary>Configuración</summary>
                     <div class="app-sidebar__subnav">
+                        <?php if ($navTiene('plantillas_versiones.gestionar')): ?>
+                            <a class="<?= $navPlantillasAdminActiva ? 'is-active' : '' ?>" href="<?= e(url('admin/plantillas')) ?>">Gestión de plantillas</a>
+                            <a class="<?= $navModulosActiva ? 'is-active' : '' ?>" href="<?= e(url('modulos')) ?>">Módulos</a>
+                        <?php endif; ?>
                         <?php foreach ($navItemsConfiguracion as [$navSlug, $navRutaItem, $navEtiqueta]): ?>
                             <?php if ($navTiene($navSlug)): ?>
                                 <a class="<?= $navEsActivo('/' . $navRutaItem) ? 'is-active' : '' ?>" href="<?= e(url($navRutaItem)) ?>"><?= e($navEtiqueta) ?></a>

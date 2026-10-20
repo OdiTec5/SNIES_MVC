@@ -27,6 +27,7 @@
                 <th>Descripción</th>
                 <th>Estado</th>
                 <th>Versiones</th>
+                <th>Preparada para prevalidar</th>
                 <th>Acciones</th>
             </tr>
             </thead>
@@ -46,6 +47,15 @@
                         </a>
                     </td>
                     <td>
+                        <?php if (!$plantilla['tiene_archivo_activo']): ?>
+                            <span class="badge badge-danger" title="No tiene ninguna versión activa con archivo cargado">Sin archivo</span>
+                        <?php elseif (!$plantilla['tiene_definicion']): ?>
+                            <span class="badge badge-muted" title="Tiene archivo, pero el motor de prevalidación todavía no tiene una definición configurada para esta plantilla">Sin definición</span>
+                        <?php else: ?>
+                            <span class="badge badge-success">Lista</span>
+                        <?php endif; ?>
+                    </td>
+                    <td>
                         <a class="btn btn-secondary btn-sm" href="<?= e(url('plantillas/' . (int) $plantilla['id'] . '/editar')) ?>">Editar</a>
 
                         <form method="post" action="<?= e(url('plantillas/' . (int) $plantilla['id'] . '/estado')) ?>" class="btn-form">
@@ -57,6 +67,9 @@
                     </td>
                 </tr>
             <?php endforeach; ?>
+            <?php if ($plantillas === []): ?>
+                <tr><td colspan="6">Este módulo todavía no tiene plantillas registradas.</td></tr>
+            <?php endif; ?>
             </tbody>
         </table>
     </div>

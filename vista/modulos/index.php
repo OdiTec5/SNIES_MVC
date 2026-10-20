@@ -59,6 +59,9 @@
                     </td>
                 </tr>
             <?php endforeach; ?>
+            <?php if ($modulos === []): ?>
+                <tr><td colspan="6">Todavía no hay módulos registrados.</td></tr>
+            <?php endif; ?>
             </tbody>
         </table>
     </div>
