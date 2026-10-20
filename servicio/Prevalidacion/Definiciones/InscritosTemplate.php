@@ -51,22 +51,38 @@ namespace Servicio\Prevalidacion\Definiciones;
  *   "afortunado" en una futura carga — y `participante_ref: num_documento`
  *   (Sprint 4F) para la validación transversal contra el maestro de
  *   Participantes.
- * - max_length: se usan los mismos límites ya adoptados para nombres y
- *   documentos en la tabla `participantes` (100 y 30 respectivamente, ver
- *   database/schema.sql) en lugar de ajustar al máximo exacto observado en
- *   esta única carga, para no rechazar un valor real ligeramente más largo
- *   en una futura carga. NOTA (hallazgo de Sprint 4H.2, sin aplicar
- *   todavía): los comentarios reales de la plantilla declaran longitudes
- *   más ajustadas y distintas entre sí (p. ej. PRIMER_NOMBRE=50,
- *   SEGUNDO_NOMBRE=150, ID_TIPO_DOCUMENTO=2) — fuera del alcance de este
- *   sprint (que es específicamente sobre obligatoriedad), queda como
- *   mejora pendiente para una revisión futura de `max_length`/`type`.
+ * - max_length de `NUM_DOCUMENTO`: 30, el límite de `participantes` (ver
+ *   database/schema.sql). `SEGUNDO_NOMBRE`/`SEGUNDO_APELLIDO` siguen en
+ *   100 como marcador de espera (sus comentarios reales dicen 150 y 50
+ *   respectivamente — pendiente, fuera del alcance de Sprint 4N).
  *
- * NO se declaran `allowed_values` para ID_TIPO_DOCUMENTO/ID_SEXO_BIOLOGICO
- * ni ninguna regla de negocio SNIES adicional: no hay ninguna fuente
- * oficial confirmada en este proyecto para esas listas todavía (aunque el
- * comentario real SÍ enumera los códigos válidos — mismo caso que el
- * punto anterior: hallazgo documentado, no aplicado en este sprint).
+ * `ID_TIPO_DOCUMENTO` (Sprint 4N — FC-03): `allowed_values` con el
+ *   catálogo transcrito del comentario real de esa columna (`CC, DE, CE,
+ *   TI, PS, CA, PT`) — ver auditoría Sprint 4M. Las 15.651 filas reales
+ *   solo usan 5 de los 7 códigos (`CC, TI, PT, CE, PS`); `DE`/`CA` no
+ *   aparecen pero están documentados, se mantienen en la lista.
+ *
+ * `ID_SEXO_BIOLOGICO` sigue SIN `allowed_values`: aunque su comentario
+ *   real también enumera un catálogo (`1,2,3,4`), no era el alcance de
+ *   Sprint 4N (específicamente sobre FC-03). Hallazgo documentado, no
+ *   aplicado aquí.
+ *
+ * `PRIMER_NOMBRE`/`PRIMER_APELLIDO` (Sprint 4N):
+ *   - `max_length` pasa de 100 (marcador de espera) a 50 (el límite real
+ *     de su comentario oficial) — sin riesgo: el máximo observado en las
+ *     15.651 filas reales es 20.
+ *   - `comparar_con_participante` (nuevo, ver ParticipanteDatosValidator):
+ *     compara el valor del archivo contra `participantes.primer_nombre`/
+ *     `primer_apellido` del documento de la misma fila.
+ *   - `type` se mantiene en `'string'`, NO se cambia a `'alphabetic'`
+ *     (disponible desde Sprint 4L): decisión explícita del usuario en
+ *     Sprint 4N porque aplicar `'alphabetic'` (aun con
+ *     `allow_spaces: true`, necesario para apellidos compuestos reales
+ *     como "DE LA HOZ", confirmados en 364 filas) rechazaría 3 filas
+ *     reales legítimas con apóstrofe (`D'ANDREIS`, `ARIANNY'S`,
+ *     `D'ARCY`) que el mecanismo actual no puede autorizar. La
+ *     validación de formato alfabético de estos dos campos queda
+ *     explícitamente PENDIENTE, no aplicada.
  */
 class InscritosTemplate
 {
@@ -84,7 +100,12 @@ class InscritosTemplate
                     'columns' => [
                         ['name' => 'AÑO', 'type' => 'integer', 'required' => false],
                         ['name' => 'SEMESTRE', 'type' => 'integer', 'required' => false],
-                        ['name' => 'ID_TIPO_DOCUMENTO', 'type' => 'string', 'required' => true],
+                        [
+                            'name' => 'ID_TIPO_DOCUMENTO',
+                            'type' => 'string',
+                            'required' => true,
+                            'allowed_values' => ['CC', 'DE', 'CE', 'TI', 'PS', 'CA', 'PT'],
+                        ],
                         [
                             'name' => 'NUM_DOCUMENTO',
                             'type' => 'string',
@@ -93,9 +114,21 @@ class InscritosTemplate
                             'read_as' => 'text',
                             'participante_ref' => 'num_documento',
                         ],
-                        ['name' => 'PRIMER_NOMBRE', 'type' => 'string', 'required' => true, 'max_length' => 100],
+                        [
+                            'name' => 'PRIMER_NOMBRE',
+                            'type' => 'string',
+                            'required' => true,
+                            'max_length' => 50,
+                            'comparar_con_participante' => 'primer_nombre',
+                        ],
                         ['name' => 'SEGUNDO_NOMBRE', 'type' => 'string', 'required' => false, 'max_length' => 100],
-                        ['name' => 'PRIMER_APELLIDO', 'type' => 'string', 'required' => true, 'max_length' => 100],
+                        [
+                            'name' => 'PRIMER_APELLIDO',
+                            'type' => 'string',
+                            'required' => true,
+                            'max_length' => 50,
+                            'comparar_con_participante' => 'primer_apellido',
+                        ],
                         ['name' => 'SEGUNDO_APELLIDO', 'type' => 'string', 'required' => false, 'max_length' => 100],
                         ['name' => 'ID_SEXO_BIOLOGICO', 'type' => 'string', 'required' => true],
                     ],
