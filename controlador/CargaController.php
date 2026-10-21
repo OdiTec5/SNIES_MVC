@@ -70,7 +70,7 @@ class CargaController extends Controller
         $cargaService = new CargaService();
 
         $this->view('cargas.form', [
-            'versiones' => $cargaService->versionesDisponibles(),
+            'versiones' => $this->versionesParaUsuario($cargaService, (int) $usuario['id']),
             'periodos' => $cargaService->periodosActivos(),
             'dependencias' => $cargaService->dependenciasDeInstitucion((int) $usuario['institucion_id']),
             'dependenciaUsuario' => (int) $usuario['dependencia_id'],
@@ -99,6 +99,8 @@ class CargaController extends Controller
         }
 
         $cargaService = new CargaService();
+        $authz = new AuthorizationService();
+        $esAdmin = $authz->hasRole((int) $usuario['id'], 'admin');
 
         $errores = [];
         $plantillaVersionId = (int) ($_POST['plantilla_version_id'] ?? 0);
@@ -107,6 +109,21 @@ class CargaController extends Controller
 
         if ($cargaService->buscarVersionDisponible($plantillaVersionId) === null) {
             $errores['plantilla_version_id'] = 'Seleccione una plantilla y versión válidas.';
+        } elseif (!$esAdmin) {
+            // Sprint 4P.2: /cargas/crear no recibe el módulo explícitamente
+            // (a diferencia de /mis-modulos/{id}/cargar) — se determina el
+            // módulo a partir de la VERSIÓN ya validada en el servidor
+            // (nunca del formulario) y se exige que el usuario esté
+            // autorizado para ese módulo. No se confía en que el <select>
+            // del formulario solo ofreciera opciones autorizadas: esta
+            // comprobación se repite aquí aunque create() ya filtre la
+            // lista, precisamente para que manipular el valor enviado no
+            // sirva de nada.
+            $moduloId = $cargaService->moduloDeVersion($plantillaVersionId);
+
+            if ($moduloId === null || !$authz->estaAutorizadoParaModulo((int) $usuario['id'], $moduloId)) {
+                $errores['plantilla_version_id'] = 'Seleccione una plantilla y versión válidas.';
+            }
         }
 
         if ($cargaService->buscarPeriodoActivo($periodoId) === null) {
@@ -134,7 +151,7 @@ class CargaController extends Controller
             }
 
             $this->view('cargas.form', [
-                'versiones' => $cargaService->versionesDisponibles(),
+                'versiones' => $this->versionesParaUsuario($cargaService, (int) $usuario['id']),
                 'periodos' => $cargaService->periodosActivos(),
                 'dependencias' => $cargaService->dependenciasDeInstitucion((int) $usuario['institucion_id']),
                 'dependenciaUsuario' => (int) $usuario['dependencia_id'],
@@ -227,6 +244,28 @@ class CargaController extends Controller
     }
 
     /**
+     * Versiones que /cargas/crear debe ofrecer en el <select> (Sprint
+     * 4P.2): un administrador sigue viendo todas (mismo comportamiento de
+     * siempre); un usuario ordinario solo ve las de los módulos que tiene
+     * autorizados. Esto es solo la lista que se MUESTRA — la comprobación
+     * real que impide guardar una carga no autorizada vive en store(), no
+     * aquí, precisamente para no depender de que esta lista esté bien
+     * filtrada.
+     *
+     * @return list<array<string,mixed>>
+     */
+    private function versionesParaUsuario(CargaService $cargaService, int $userId): array
+    {
+        $authz = new AuthorizationService();
+
+        if ($authz->hasRole($userId, 'admin')) {
+            return $cargaService->versionesDisponibles();
+        }
+
+        return $cargaService->versionesDisponiblesEnModulos($authz->modulosAutorizados($userId));
+    }
+
+    /**
      * true si el usuario NO es admin y la hora actual está fuera del
      * horario configurado (tarjeta "Reloj" en Configuración del sistema).
      * El administrador (estrella) puede ingresar información en cualquier
@@ -242,8 +281,13 @@ class CargaController extends Controller
     }
 
     /**
-     * Regla mínima de acceso (Fase 5): el dueño de la carga, o cualquier
-     * usuario con el rol "admin", pueden acceder. Sin scopes complejos.
+     * Regla de acceso (Fase 5, ampliada en Sprint 4P): el dueño de la
+     * carga, cualquier usuario con el rol "admin", O cualquier usuario
+     * autorizado para el módulo al que pertenece la plantilla de esa
+     * carga (espacio de trabajo compartido — ver AuthorizationService::
+     * estaAutorizadoParaModulo()). Esta última condición es la que
+     * permite que dos usuarios del mismo módulo se vean las cargas entre
+     * sí, sin dar acceso a cargas de módulos no autorizados.
      */
     private function puedeAcceder(array $carga, int $userId): bool
     {
@@ -251,7 +295,15 @@ class CargaController extends Controller
             return true;
         }
 
-        return (new AuthorizationService())->hasRole($userId, 'admin');
+        $authz = new AuthorizationService();
+
+        if ($authz->hasRole($userId, 'admin')) {
+            return true;
+        }
+
+        $moduloId = (new CargaService())->moduloDeCarga((int) $carga['id']);
+
+        return $moduloId !== null && $authz->estaAutorizadoParaModulo($userId, $moduloId);
     }
 
     private function nombreDescargaSeguro(string $nombre): string

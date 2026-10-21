@@ -203,6 +203,88 @@ class ParticipanteDatosValidatorTest extends TestCase
     }
 
     /**
+     * Corrección verificada en esta tarea: documento con dos registros
+     * reales en el maestro, cada uno con nombre/apellido distinto. El
+     * archivo trae una combinación donde el NOMBRE coincide con un
+     * registro y el APELLIDO coincide con el OTRO registro — ningún
+     * participante real tiene esa combinación exacta. Antes de esta
+     * corrección, al validarse cada campo por separado, esto pasaba como
+     * válido (0 errores); debe ser inválido, y debe reportar AMBOS
+     * campos porque ninguno puede certificarse contra un participante
+     * real coherente.
+     */
+    public function test_documento_con_registros_cruzados_nombre_de_uno_y_apellido_de_otro_es_invalido(): void
+    {
+        $idA = 'phpunit-cruce-' . bin2hex(random_bytes(3));
+        $idB = 'phpunit-cruce-' . bin2hex(random_bytes(3));
+        $doc = 'doc-' . bin2hex(random_bytes(4));
+
+        $this->crearParticipanteConId($idA, $doc, 'JUAN', 'ZAMBRANO');
+        $this->crearParticipanteConId($idB, $doc, 'DILAN', 'PERTUZ');
+
+        // "JUAN" coincide con el registro A; "PERTUZ" coincide con el
+        // registro B — pero NINGÚN registro tiene "JUAN" + "PERTUZ" juntos.
+        $resultado = $this->validar([
+            ['NUM_DOCUMENTO' => $doc, 'PRIMER_NOMBRE' => 'JUAN', 'PRIMER_APELLIDO' => 'PERTUZ'],
+        ]);
+
+        $codigos = $this->codigos($resultado);
+        self::assertContains('PARTICIPANTE_NOMBRE_DIFERENTE', $codigos);
+        self::assertContains('PARTICIPANTE_APELLIDO_DIFERENTE', $codigos);
+        self::assertCount(2, $codigos);
+    }
+
+    /**
+     * Caso positivo con varios registros: cuando SÍ existe un único
+     * registro que coincide en nombre+apellido a la vez (aunque haya
+     * otros registros distintos para el mismo documento), la fila es
+     * válida — complementa test_documento_con_multiples_registros_pasa_si_alguno_coincide
+     * dejando explícito que la coincidencia se exige CONJUNTA, no solo
+     * "alguno coincide en algo".
+     */
+    public function test_documento_con_multiples_registros_valido_cuando_uno_coincide_en_ambos_campos_a_la_vez(): void
+    {
+        $idA = 'phpunit-conjunto-' . bin2hex(random_bytes(3));
+        $idB = 'phpunit-conjunto-' . bin2hex(random_bytes(3));
+        $doc = 'doc-' . bin2hex(random_bytes(4));
+
+        $this->crearParticipanteConId($idA, $doc, 'MARIA', 'GOMEZ');
+        $this->crearParticipanteConId($idB, $doc, 'JUAN', 'PEREZ');
+
+        $resultado = $this->validar([
+            ['NUM_DOCUMENTO' => $doc, 'PRIMER_NOMBRE' => 'JUAN', 'PRIMER_APELLIDO' => 'PEREZ'],
+        ]);
+
+        self::assertSame([], $this->codigos($resultado));
+    }
+
+    /**
+     * La validación conjunta de participantes no debe rechazar por
+     * condiciones de otros campos ajenos a esta regla (AÑO, SEMESTRE,
+     * ID_TIPO_DOCUMENTO, ID_SEXO_BIOLOGICO, etc.) — el validador solo
+     * conoce las columnas que declaran `comparar_con_participante`;
+     * cualquier otro campo presente en la fila se ignora por completo.
+     */
+    public function test_no_rechaza_por_campos_ajenos_a_la_regla_de_participantes(): void
+    {
+        $doc = $this->crearParticipante('JUAN', 'PEREZ');
+
+        $resultado = $this->validar([
+            [
+                'NUM_DOCUMENTO' => $doc,
+                'PRIMER_NOMBRE' => 'JUAN',
+                'PRIMER_APELLIDO' => 'PEREZ',
+                'AÑO' => 'no-es-un-año-valido',
+                'SEMESTRE' => 'tampoco',
+                'ID_TIPO_DOCUMENTO' => 'XX',
+                'ID_SEXO_BIOLOGICO' => '9',
+            ],
+        ]);
+
+        self::assertSame([], $this->codigos($resultado));
+    }
+
+    /**
      * Varias filas con el MISMO documento deben resolverse correctamente
      * (demuestra que la memoria por documento funciona sin resultados
      * cruzados entre filas, consistente con el diseño: una sola consulta

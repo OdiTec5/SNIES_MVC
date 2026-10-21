@@ -49,6 +49,7 @@
                     </td>
                     <td>
                         <a class="btn btn-secondary btn-sm" href="<?= e(url('modulos/' . (int) $modulo['id'] . '/editar')) ?>">Editar</a>
+                        <a class="btn btn-secondary btn-sm" href="<?= e(url('modulos/' . (int) $modulo['id'] . '/usuarios')) ?>">Usuarios autorizados</a>
 
                         <form method="post" action="<?= e(url('modulos/' . (int) $modulo['id'] . '/estado')) ?>" class="btn-form">
                             <?= csrf_field() ?>

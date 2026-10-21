@@ -326,8 +326,10 @@ class PrevalidacionController extends Controller
     }
 
     /**
-     * Regla mínima de acceso (heredada de Fase 5): el dueño de la carga,
-     * o cualquier usuario con el rol "admin", pueden acceder.
+     * Regla de acceso (heredada de Fase 5, ampliada en Sprint 4P): el
+     * dueño de la carga, un administrador, o cualquier usuario autorizado
+     * para el módulo de esa carga (espacio de trabajo compartido) —
+     * mismo criterio exacto que CargaController::puedeAcceder().
      */
     private function puedeAcceder(array $carga, int $userId): bool
     {
@@ -335,7 +337,15 @@ class PrevalidacionController extends Controller
             return true;
         }
 
-        return (new AuthorizationService())->hasRole($userId, 'admin');
+        $authz = new AuthorizationService();
+
+        if ($authz->hasRole($userId, 'admin')) {
+            return true;
+        }
+
+        $moduloId = (new CargaService())->moduloDeCarga((int) $carga['id']);
+
+        return $moduloId !== null && $authz->estaAutorizadoParaModulo($userId, $moduloId);
     }
 
     private function registrarErrorTecnicoEnLog(int $cargaId, \Throwable $e): void

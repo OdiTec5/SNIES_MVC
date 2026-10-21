@@ -69,17 +69,13 @@
     <h2 class="section-title">Accesos</h2>
     <div class="card-grid">
         <article class="card">
-            <h3 class="card__title">Plantillas oficiales</h3>
-            <p class="card__meta">Consultar y descargar las plantillas publicadas.</p>
+            <h3 class="card__title">Mis módulos</h3>
+            <p class="card__meta">
+                Consultar las plantillas oficiales, cargar un archivo diligenciado y revisar el
+                historial de cada módulo al que tiene acceso autorizado.
+            </p>
             <div class="card__actions">
-                <a class="btn btn-primary btn-sm" href="<?= e(url('plantillas')) ?>">Ver plantillas</a>
-            </div>
-        </article>
-        <article class="card">
-            <h3 class="card__title">Mis cargas</h3>
-            <p class="card__meta">Subir un Excel diligenciado y ejecutar la prevalidación.</p>
-            <div class="card__actions">
-                <a class="btn btn-primary btn-sm" href="<?= e(url('cargas')) ?>">Ver mis cargas</a>
+                <a class="btn btn-primary btn-sm" href="<?= e(url('mis-modulos')) ?>">Entrar a mis módulos</a>
             </div>
         </article>
     </div>

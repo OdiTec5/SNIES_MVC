@@ -91,6 +91,39 @@ CREATE TABLE modulos (
 ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- =====================================================================
+-- usuario_modulo (Sprint 4P)
+-- =====================================================================
+-- Relación persistente entre usuarios y los módulos que tienen
+-- autorizados para el "espacio de trabajo" por módulo (consultar
+-- plantillas oficiales, cargar archivos diligenciados, ver el historial
+-- compartido del módulo). Mismo estilo exacto que usuario_rol (clave
+-- primaria compuesta, mismo patrón de FK en cascada).
+--
+-- Deliberadamente SIN datos iniciales: no se asigna ningún módulo a
+-- ningún usuario existente por esta migración — eso sería inventar una
+-- asignación (ver Sprint 4P, sección 6). Un administrador debe asignar
+-- explícitamente desde la pantalla nueva en Configuración > Módulos.
+--
+-- Esto es independiente de los permisos globales existentes
+-- (modulos.ver/gestionar, plantillas.ver/gestionar, etc.): esta tabla NO
+-- sustituye esos permisos ni los administrativos de /modulos y
+-- /admin/plantillas, que siguen funcionando exactamente igual que antes.
+-- Gobierna únicamente el nuevo espacio de trabajo operativo en /mis-modulos.
+CREATE TABLE usuario_modulo (
+    user_id BIGINT UNSIGNED NOT NULL,
+    modulo_id BIGINT UNSIGNED NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, modulo_id),
+    KEY idx_usuario_modulo_modulo (modulo_id),
+    CONSTRAINT fk_usuario_modulo_user
+        FOREIGN KEY (user_id) REFERENCES users (id)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_usuario_modulo_modulo
+        FOREIGN KEY (modulo_id) REFERENCES modulos (id)
+        ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
 -- periodos
 -- =====================================================================
 CREATE TABLE periodos (

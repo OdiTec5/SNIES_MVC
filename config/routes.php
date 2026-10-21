@@ -11,6 +11,7 @@ use Controlador\DependenciaController;
 use Controlador\HomeController;
 use Controlador\InstitucionController;
 use Controlador\MensajeController;
+use Controlador\MiModuloController;
 use Controlador\ModuloController;
 use Controlador\PeriodoController;
 use Controlador\PerfilController;
@@ -35,6 +36,15 @@ return function (Router $router): void {
 
     $router->get('/dashboard', [DashboardController::class, 'index']);
 
+    // Espacio de trabajo por módulo (Sprint 4P) — uso operativo del día a
+    // día, distinto de /modulos y /admin/plantillas (administración).
+    $router->get('/mis-modulos', [MiModuloController::class, 'index']);
+    $router->get('/mis-modulos/{id}', [MiModuloController::class, 'mostrar']);
+    $router->get('/mis-modulos/{id}/plantillas', [MiModuloController::class, 'plantillas']);
+    $router->get('/mis-modulos/{id}/cargar', [MiModuloController::class, 'cargarForm']);
+    $router->post('/mis-modulos/{id}/cargar', [MiModuloController::class, 'cargar']);
+    $router->get('/mis-modulos/{id}/cargas', [MiModuloController::class, 'cargas']);
+
     // Catálogo de plantillas (agregado, de solo lectura + enlaces de gestión)
     $router->get('/admin/plantillas', [PlantillaCatalogoController::class, 'admin']);
     $router->get('/plantillas', [PlantillaCatalogoController::class, 'publico']);
@@ -46,6 +56,8 @@ return function (Router $router): void {
     $router->get('/modulos/{id}/editar', [ModuloController::class, 'edit']);
     $router->post('/modulos/{id}', [ModuloController::class, 'update']);
     $router->post('/modulos/{id}/estado', [ModuloController::class, 'toggleActivo']);
+    $router->get('/modulos/{id}/usuarios', [ModuloController::class, 'usuarios']);
+    $router->post('/modulos/{id}/usuarios', [ModuloController::class, 'asignarUsuarios']);
 
     // Plantillas
     $router->get('/modulos/{modulo}/plantillas', [PlantillaController::class, 'indexByModulo']);

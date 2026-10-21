@@ -8,7 +8,9 @@ use Nucleo\Controller;
 use Nucleo\Database;
 use PDOException;
 use Servicio\ActivityLogger;
+use Servicio\AuthorizationService;
 use Servicio\AuthService;
+use Servicio\CargaService;
 use Servicio\FileStorageService;
 
 class PlantillaVersionController extends Controller
@@ -332,6 +334,30 @@ class PlantillaVersionController extends Controller
             $this->notFound('Versión no encontrada.');
 
             return;
+        }
+
+        // Sprint 4P.2: quien puede GESTIONAR versiones de plantilla
+        // (típicamente el admin) conserva acceso a cualquier módulo —
+        // es la pantalla administrativa de versiones la que enlaza aquí
+        // para cualquier plantilla que gestione, sin relación con
+        // usuario_modulo. Para cualquier otro usuario (p. ej. operador,
+        // que solo tiene el permiso global 'plantillas.ver' y llega aquí
+        // desde el catálogo público o el espacio de módulo), se exige
+        // además estar autorizado para el módulo dueño de esta versión —
+        // evita descargar la plantilla oficial de un módulo ajeno
+        // manipulando el {id} de la URL.
+        $user = (new AuthService())->user();
+        $authz = new AuthorizationService();
+
+        if (!$authz->hasPermission((int) $user['id'], 'plantillas_versiones.gestionar')) {
+            $moduloId = (new CargaService())->moduloDeVersion((int) $version['id']);
+
+            if ($moduloId === null || !$authz->estaAutorizadoParaModulo((int) $user['id'], $moduloId)) {
+                http_response_code(403);
+                echo 'No tiene autorización para descargar esta plantilla.';
+
+                return;
+            }
         }
 
         $storage = new FileStorageService();

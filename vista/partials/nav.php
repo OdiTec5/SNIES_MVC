@@ -87,6 +87,12 @@ if ($navTiene('plantillas_versiones.gestionar')) {
 // (incluye /mensajeria/{id} y /mensajeria/crear), y cada sub-ítem se marca
 // activo solo en su ruta exacta.
 $navMensajeriaActiva = $navEsActivo('/mensajeria');
+
+// Sprint 4P: "Mis módulos" reemplaza a "Plantillas"/"Cargas" como destino
+// principal del trabajo cotidiano — esas dos rutas siguen existiendo
+// (compatibilidad, catálogo público, vista admin "todas las cargas") pero
+// ya no son enlaces de primer nivel del menú.
+$navMisModulosActiva = $navEsActivo('/mis-modulos');
 ?>
 <?php if ($navUsuario !== null): ?>
     <aside class="app-sidebar">
@@ -96,8 +102,7 @@ $navMensajeriaActiva = $navEsActivo('/mensajeria');
 
         <nav class="app-sidebar__nav">
             <a class="<?= $navEsActivo('/dashboard') ? 'is-active' : '' ?>" href="<?= e(url('dashboard')) ?>">Dashboard</a>
-            <a class="<?= $navEsActivo('/plantillas', true) ? 'is-active' : '' ?>" href="<?= e(url('plantillas')) ?>">Plantillas</a>
-            <a class="<?= $navEsActivo('/cargas') ? 'is-active' : '' ?>" href="<?= e(url('cargas')) ?>">Cargas</a>
+            <a class="<?= $navMisModulosActiva ? 'is-active' : '' ?>" href="<?= e(url('mis-modulos')) ?>">Mis módulos</a>
 
             <details class="app-sidebar__group" <?= $navMensajeriaActiva ? 'open' : '' ?>>
                 <summary>Mensajería</summary>

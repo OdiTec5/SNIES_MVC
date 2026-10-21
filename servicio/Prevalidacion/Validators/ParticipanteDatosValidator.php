@@ -45,6 +45,18 @@ use Servicio\Prevalidacion\ValidationError;
  * Si el documento no existe en el maestro, `ParticipantesValidator` ya
  * reporta `PARTICIPANTE_NO_ENCONTRADO` — este validador no agrega un
  * segundo error redundante para esa misma fila.
+ *
+ * IMPORTANTE — coincidencia CONJUNTA, no por campo aislado (corrección
+ * posterior a la verificación de esta lógica): "cualquiera de esos
+ * registros coincide" significa que debe existir UN ÚNICO registro del
+ * maestro que coincida en TODOS los campos comparados A LA VEZ, no que
+ * cada campo coincida con algún registro distinto. Ejemplo real
+ * reproducido: documento con dos registros en el maestro, uno
+ * "JUAN ZAMBRANO" y otro "DILAN PERTUZ"; un archivo con "JUAN PERTUZ" no
+ * corresponde a NINGUNO de los dos participantes reales, aunque "JUAN"
+ * coincida con el primero y "PERTUZ" con el segundo por separado — debe
+ * rechazarse. Validar cada campo de forma independiente (como hacía una
+ * versión anterior de este método) dejaba pasar exactamente este caso.
  */
 class ParticipanteDatosValidator implements ValidatorInterface
 {
@@ -115,6 +127,11 @@ class ParticipanteDatosValidator implements ValidatorInterface
             return;
         }
 
+        // Solo las columnas comparables que realmente tienen valor en esta
+        // fila (un valor vacío es responsabilidad de CompletenessValidator,
+        // no se compara contra el maestro).
+        $comparaciones = [];
+
         foreach ($columnasComparar as $columnName => $campoParticipante) {
             $valorArchivo = $this->normalizar($fila[$columnName] ?? null);
 
@@ -122,11 +139,40 @@ class ParticipanteDatosValidator implements ValidatorInterface
                 continue;
             }
 
+            $comparaciones[$columnName] = ['campo' => $campoParticipante, 'valor' => $valorArchivo];
+        }
+
+        if ($comparaciones === []) {
+            return;
+        }
+
+        // 1) ¿Existe UN ÚNICO registro del maestro que coincida en TODOS
+        // los campos comparados a la vez? Si sí, la fila es válida —
+        // corresponde de verdad al mismo participante.
+        foreach ($registros as $registro) {
+            if ($this->registroCoincideEnTodo($registro, $comparaciones)) {
+                return;
+            }
+        }
+
+        // 2) Ningún registro coincide en conjunto. Para cada campo
+        // comparado, se determina si coincide con ALGÚN registro de forma
+        // aislada — sirve para distinguir el caso simple ("este campo no
+        // coincide con nada") del caso de documento con varios registros
+        // contradictorios donde cada campo, por separado, SÍ aparece en
+        // algún registro, pero nunca los dos juntos en el mismo
+        // participante real (ver docblock de la clase). En ambos casos el
+        // resultado debe ser negativo; la diferencia es solo qué columnas
+        // se reportan.
+        $coincideAislado = [];
+        $valoresPorColumna = [];
+
+        foreach ($comparaciones as $columnName => $datos) {
             $valoresMaestro = [];
             $coincide = false;
 
             foreach ($registros as $registro) {
-                $valorMaestro = $this->normalizar($registro[$campoParticipante] ?? null);
+                $valorMaestro = $this->normalizar($registro[$datos['campo']] ?? null);
 
                 if ($valorMaestro === null) {
                     continue;
@@ -134,18 +180,55 @@ class ParticipanteDatosValidator implements ValidatorInterface
 
                 $valoresMaestro[$valorMaestro] = true;
 
-                if ($valorMaestro === $valorArchivo) {
+                if ($valorMaestro === $datos['valor']) {
                     $coincide = true;
-                    break;
                 }
             }
 
-            if ($coincide) {
+            $coincideAislado[$columnName] = $coincide;
+            $valoresPorColumna[$columnName] = array_keys($valoresMaestro);
+        }
+
+        $todosCoincidenAislados = !in_array(false, $coincideAislado, true);
+
+        foreach ($comparaciones as $columnName => $datos) {
+            // Si cada campo coincide con ALGÚN registro por separado pero
+            // ninguno coincide en conjunto, se reportan TODOS los campos
+            // comparados: no se puede certificar ninguno como verificado
+            // contra un participante real coherente. Si no es ese caso,
+            // se reporta únicamente el/los campo(s) que de verdad no
+            // coinciden con nada (comportamiento simple ya probado).
+            if (!$todosCoincidenAislados && $coincideAislado[$columnName]) {
                 continue;
             }
 
-            $this->reportarDiferencia($result, $sheetName, $excelRow, $columnName, $fila[$columnName] ?? null, $campoParticipante, array_keys($valoresMaestro));
+            $this->reportarDiferencia(
+                $result,
+                $sheetName,
+                $excelRow,
+                $columnName,
+                $fila[$columnName] ?? null,
+                $datos['campo'],
+                $valoresPorColumna[$columnName]
+            );
         }
+    }
+
+    /**
+     * @param array<string, mixed> $registro
+     * @param array<string, array{campo: string, valor: string}> $comparaciones
+     */
+    private function registroCoincideEnTodo(array $registro, array $comparaciones): bool
+    {
+        foreach ($comparaciones as $datos) {
+            $valorMaestro = $this->normalizar($registro[$datos['campo']] ?? null);
+
+            if ($valorMaestro !== $datos['valor']) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

@@ -63,6 +63,154 @@ class CargaService
         )->fetchAll();
     }
 
+    /**
+     * Historial COMPARTIDO de un módulo (Sprint 4P): todas las cargas de
+     * ese módulo, de cualquier usuario — a diferencia de paraUsuario(),
+     * que solo muestra las propias. El filtrado por módulo autorizado se
+     * hace en el controlador (AuthorizationService::estaAutorizadoParaModulo())
+     * antes de llamar a este método, nunca solo en la vista.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function porModulo(int $moduloId): array
+    {
+        $stmt = Database::getConnection()->prepare(
+            'SELECT c.id, c.nombre_archivo_original, c.created_at, c.user_id,
+                    u.nombre AS usuario_nombre,
+                    pl.nombre AS plantilla_nombre, pv.version,
+                    pe.nombre AS periodo_nombre, e.nombre AS estado_nombre, e.color AS estado_color
+             FROM cargas c
+             INNER JOIN users u ON u.id = c.user_id
+             INNER JOIN plantilla_versiones pv ON pv.id = c.plantilla_version_id
+             INNER JOIN plantillas pl ON pl.id = pv.plantilla_id
+             INNER JOIN periodos pe ON pe.id = c.periodo_id
+             INNER JOIN estados e ON e.id = c.estado_id
+             WHERE pl.modulo_id = :modulo_id
+             ORDER BY c.created_at DESC'
+        );
+        $stmt->execute(['modulo_id' => $moduloId]);
+
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * Igual que versionesDisponibles(), pero acotado a un único módulo —
+     * para el formulario de carga del espacio de trabajo (Sprint 4P), que
+     * solo debe ofrecer plantillas del módulo que se está usando.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function versionesDisponiblesPorModulo(int $moduloId): array
+    {
+        $stmt = Database::getConnection()->prepare(
+            'SELECT pv.id, pv.version, pl.nombre AS plantilla_nombre
+             FROM plantilla_versiones pv
+             INNER JOIN plantillas pl ON pl.id = pv.plantilla_id
+             INNER JOIN modulos m ON m.id = pl.modulo_id
+             WHERE pv.activa = 1 AND pl.activa = 1 AND m.activo = 1 AND m.id = :modulo_id
+             ORDER BY pl.nombre ASC, pv.version ASC'
+        );
+        $stmt->execute(['modulo_id' => $moduloId]);
+
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * Igual que versionesDisponibles(), pero acotado a varios módulos a
+     * la vez (Sprint 4P.2) — para el formulario GENERAL de carga
+     * (`/cargas/crear`) cuando lo usa un usuario ordinario: debe ofrecer
+     * solo las plantillas de los módulos que tiene autorizados, no todas
+     * las del sistema. Una lista vacía de módulos devuelve una lista
+     * vacía de versiones (no se interpreta como "sin filtro").
+     *
+     * @param list<int> $moduloIds
+     * @return list<array<string,mixed>>
+     */
+    public function versionesDisponiblesEnModulos(array $moduloIds): array
+    {
+        if ($moduloIds === []) {
+            return [];
+        }
+
+        $marcadores = implode(',', array_fill(0, count($moduloIds), '?'));
+        $stmt = Database::getConnection()->prepare(
+            "SELECT pv.id, pv.version, pl.nombre AS plantilla_nombre
+             FROM plantilla_versiones pv
+             INNER JOIN plantillas pl ON pl.id = pv.plantilla_id
+             INNER JOIN modulos m ON m.id = pl.modulo_id
+             WHERE pv.activa = 1 AND pl.activa = 1 AND m.activo = 1 AND m.id IN ({$marcadores})
+             ORDER BY pl.nombre ASC, pv.version ASC"
+        );
+        $stmt->execute($moduloIds);
+
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * Resuelve el modulo_id real de una VERSIÓN de plantilla (Sprint
+     * 4P.2) — análogo a moduloDeCarga(), pero a partir de
+     * plantilla_version_id directamente. Lo usan tanto CargaController
+     * (para validar en el servidor, sin confiar en el formulario, que la
+     * versión elegida pertenece a un módulo autorizado) como
+     * PlantillaVersionController (para proteger la descarga de la
+     * plantilla oficial).
+     */
+    public function moduloDeVersion(int $versionId): ?int
+    {
+        $stmt = Database::getConnection()->prepare(
+            'SELECT pl.modulo_id
+             FROM plantilla_versiones pv
+             INNER JOIN plantillas pl ON pl.id = pv.plantilla_id
+             WHERE pv.id = :id'
+        );
+        $stmt->execute(['id' => $versionId]);
+        $moduloId = $stmt->fetchColumn();
+
+        return $moduloId === false ? null : (int) $moduloId;
+    }
+
+    /**
+     * Igual que buscarVersionDisponible(), pero además exige que la
+     * versión pertenezca al módulo indicado — evita que alguien envíe,
+     * manipulando el formulario, el ID de una versión de OTRO módulo al
+     * que no está autorizado (Sprint 4P, independencia entre módulos).
+     */
+    public function buscarVersionDisponibleEnModulo(int $id, int $moduloId): ?array
+    {
+        $stmt = Database::getConnection()->prepare(
+            'SELECT pv.id
+             FROM plantilla_versiones pv
+             INNER JOIN plantillas pl ON pl.id = pv.plantilla_id
+             INNER JOIN modulos m ON m.id = pl.modulo_id
+             WHERE pv.id = :id AND pv.activa = 1 AND pl.activa = 1 AND m.activo = 1 AND m.id = :modulo_id'
+        );
+        $stmt->execute(['id' => $id, 'modulo_id' => $moduloId]);
+        $version = $stmt->fetch();
+
+        return $version === false ? null : $version;
+    }
+
+    /**
+     * Resuelve el modulo_id real de una carga, a partir de su versión de
+     * plantilla — usado por los controles de acceso del espacio de
+     * trabajo (Sprint 4P) para decidir si un usuario puede ver/descargar
+     * una carga de un módulo al que está autorizado, aunque no sea suyo.
+     */
+    public function moduloDeCarga(int $cargaId): ?int
+    {
+        $stmt = Database::getConnection()->prepare(
+            'SELECT pl.modulo_id
+             FROM cargas c
+             INNER JOIN plantilla_versiones pv ON pv.id = c.plantilla_version_id
+             INNER JOIN plantillas pl ON pl.id = pv.plantilla_id
+             WHERE c.id = :id'
+        );
+        $stmt->execute(['id' => $cargaId]);
+        $moduloId = $stmt->fetchColumn();
+
+        return $moduloId === false ? null : (int) $moduloId;
+    }
+
     public function encontrar(int $id): ?array
     {
         $stmt = Database::getConnection()->prepare('SELECT * FROM cargas WHERE id = :id');
