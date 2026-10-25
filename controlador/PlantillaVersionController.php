@@ -27,18 +27,10 @@ class PlantillaVersionController extends Controller
             return;
         }
 
-        $stmt = Database::getConnection()->prepare(
-            'SELECT id, version, nombre_archivo_original, archivo_path, mime_type,
-                    tamano_bytes, hash, fecha_publicacion, activa, notas, created_at
-             FROM plantilla_versiones
-             WHERE plantilla_id = :plantilla_id
-             ORDER BY created_at DESC'
-        );
-        $stmt->execute(['plantilla_id' => $plantilla['id']]);
-
         $this->view('plantilla_versiones.index', [
             'plantilla' => $plantilla,
-            'versiones' => $stmt->fetchAll(),
+            'versiones' => $this->versionesDePlantilla((int) $plantilla['id']),
+            'errorEliminacion' => null,
         ]);
     }
 
@@ -319,6 +311,85 @@ class PlantillaVersionController extends Controller
         redirect('/plantillas/' . $version['plantilla_id'] . '/versiones');
     }
 
+    /**
+     * POST /plantillas/versiones/{id}/eliminar — elimina DEFINITIVAMENTE
+     * una versión concreta (fila de `plantilla_versiones` + su archivo
+     * físico), nunca la plantilla completa ni el módulo.
+     *
+     * Operación admitida según el modelo real (ver informe del sprint):
+     * `cargas.plantilla_version_id` tiene `ON DELETE RESTRICT` hacia
+     * `plantilla_versiones` (database/schema.sql) — MariaDB ya rechaza en
+     * seco cualquier intento de borrar una versión referenciada por
+     * cargas reales. Esta acción comprueba lo mismo a nivel de aplicación
+     * ANTES de intentar el DELETE (para dar un mensaje claro en vez de un
+     * error técnico de base de datos), pero el `catch` de abajo sigue
+     * existiendo como segunda línea de defensa real contra una carga
+     * insertada en la ventana entre la comprobación y el DELETE.
+     *
+     * Si hay cargas asociadas, NO se elimina nada: se reutiliza la acción
+     * ya existente "Desactivar" (toggleActivo) como alternativa segura de
+     * retirada lógica — no se inventa un estado nuevo.
+     */
+    public function destroy(string $id): void
+    {
+        require_permission('plantillas_versiones.gestionar');
+        $this->verifyCsrfOrFail();
+
+        $versionId = (int) $id;
+        $version = $this->buscar($versionId);
+
+        if ($version === null) {
+            $this->notFound('Versión no encontrada.');
+
+            return;
+        }
+
+        $plantilla = $this->buscarPlantilla((int) $version['plantilla_id']);
+
+        if ($this->tieneCargasAsociadas($versionId)) {
+            $this->view('plantilla_versiones.index', [
+                'plantilla' => $plantilla,
+                'versiones' => $this->versionesDePlantilla((int) $version['plantilla_id']),
+                'errorEliminacion' => 'No es posible eliminar la versión "' . $version['version'] . '": tiene '
+                    . 'cargas de usuarios asociadas que deben conservarse para la trazabilidad histórica. '
+                    . 'Puede desactivarla en su lugar con el botón "Desactivar".',
+            ]);
+
+            return;
+        }
+
+        $pdo = Database::getConnection();
+        $pdo->beginTransaction();
+
+        try {
+            $pdo->prepare('DELETE FROM plantilla_versiones WHERE id = :id')->execute(['id' => $versionId]);
+            $pdo->commit();
+        } catch (PDOException $e) {
+            $pdo->rollBack();
+
+            $this->view('plantilla_versiones.index', [
+                'plantilla' => $plantilla,
+                'versiones' => $this->versionesDePlantilla((int) $version['plantilla_id']),
+                'errorEliminacion' => 'No es posible eliminar la versión "' . $version['version'] . '": tiene '
+                    . 'referencias asociadas que deben conservarse. Puede desactivarla en su lugar con el '
+                    . 'botón "Desactivar".',
+            ]);
+
+            return;
+        }
+
+        // El archivo físico solo se borra DESPUÉS de confirmar el commit:
+        // si algo falla antes, nunca queda una fila apuntando a un
+        // archivo ya borrado.
+        if ($version['archivo_path'] !== null) {
+            (new FileStorageService())->delete($version['archivo_path']);
+        }
+
+        $this->registrar('template_version_delete', $versionId);
+
+        redirect('/plantillas/' . $version['plantilla_id'] . '/versiones');
+    }
+
     public function download(string $id): void
     {
         // 'plantillas.ver' (no 'plantillas_versiones.ver'): esta acción también
@@ -412,6 +483,34 @@ class PlantillaVersionController extends Controller
         $version = $stmt->fetch();
 
         return $version === false ? null : $version;
+    }
+
+    /**
+     * @return list<array<string,mixed>>
+     */
+    private function versionesDePlantilla(int $plantillaId): array
+    {
+        $stmt = Database::getConnection()->prepare(
+            'SELECT id, version, nombre_archivo_original, archivo_path, mime_type,
+                    tamano_bytes, hash, fecha_publicacion, activa, notas, created_at
+             FROM plantilla_versiones
+             WHERE plantilla_id = :plantilla_id
+             ORDER BY created_at DESC'
+        );
+        $stmt->execute(['plantilla_id' => $plantillaId]);
+
+        return $stmt->fetchAll();
+    }
+
+    /** ON DELETE RESTRICT en `cargas.plantilla_version_id` ya lo garantiza a nivel de BD; esto es la comprobación de aplicación previa. */
+    private function tieneCargasAsociadas(int $versionId): bool
+    {
+        $stmt = Database::getConnection()->prepare(
+            'SELECT COUNT(*) FROM cargas WHERE plantilla_version_id = :id'
+        );
+        $stmt->execute(['id' => $versionId]);
+
+        return ((int) $stmt->fetchColumn()) > 0;
     }
 
     private function buscarPorHash(int $plantillaId, string $hash): ?array

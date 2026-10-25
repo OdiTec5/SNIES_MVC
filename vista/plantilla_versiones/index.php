@@ -1,6 +1,7 @@
 <?php
 /** @var array<string,mixed> $plantilla */
 /** @var array<int,array<string,mixed>> $versiones */
+/** @var string|null $errorEliminacion */
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -22,6 +23,10 @@
     </p>
 
     <p><a class="btn btn-primary" href="<?= e(url('plantillas/' . (int) $plantilla['id'] . '/versiones/crear')) ?>">+ Nueva versión</a></p>
+
+    <?php if (!empty($errorEliminacion)): ?>
+        <div class="alert alert-error"><?= e($errorEliminacion) ?></div>
+    <?php endif; ?>
 
     <div class="table-wrap">
         <table class="table">
@@ -61,6 +66,13 @@
                                 <?= ((int) $version['activa']) === 1 ? 'Desactivar' : 'Activar' ?>
                             </button>
                         </form>
+
+                        <button type="button" class="btn btn-danger btn-sm" data-delete-trigger
+                                data-delete-plantilla="<?= e($plantilla['nombre']) ?>"
+                                data-delete-version="<?= e($version['version']) ?>"
+                                data-delete-action="<?= e(url('plantillas/versiones/' . (int) $version['id'] . '/eliminar')) ?>">
+                            Eliminar
+                        </button>
                     </td>
                 </tr>
             <?php endforeach; ?>
@@ -71,5 +83,7 @@
         </table>
     </div>
 </main>
+
+<?php require base_path('vista/partials/modal_plantilla.php'); ?>
 </body>
 </html>

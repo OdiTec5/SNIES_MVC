@@ -101,11 +101,34 @@ $navMisModulosActiva = $navEsActivo('/mis-modulos');
         </div>
 
         <nav class="app-sidebar__nav">
-            <a class="<?= $navEsActivo('/dashboard') ? 'is-active' : '' ?>" href="<?= e(url('dashboard')) ?>">Dashboard</a>
-            <a class="<?= $navMisModulosActiva ? 'is-active' : '' ?>" href="<?= e(url('mis-modulos')) ?>">Mis módulos</a>
+            <a class="<?= $navEsActivo('/dashboard') ? 'is-active' : '' ?>" href="<?= e(url('dashboard')) ?>" title="Dashboard">
+                <span class="app-sidebar__icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect>
+                        <rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect>
+                    </svg>
+                </span>
+                <span class="app-sidebar__label">Dashboard</span>
+            </a>
+            <a class="<?= $navMisModulosActiva ? 'is-active' : '' ?>" href="<?= e(url('mis-modulos')) ?>" title="Mis módulos">
+                <span class="app-sidebar__icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+                        <polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline>
+                    </svg>
+                </span>
+                <span class="app-sidebar__label">Mis módulos</span>
+            </a>
 
             <details class="app-sidebar__group" <?= $navMensajeriaActiva ? 'open' : '' ?>>
-                <summary>Mensajería</summary>
+                <summary title="Mensajería">
+                    <span class="app-sidebar__icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="m22 7-10 5L2 7"></path>
+                        </svg>
+                    </span>
+                    <span class="app-sidebar__label">Mensajería</span>
+                </summary>
                 <div class="app-sidebar__subnav">
                     <a class="<?= $navEsActivo('/mensajeria', true) ? 'is-active' : '' ?>" href="<?= e(url('mensajeria')) ?>">Recibidos</a>
                     <a class="<?= $navEsActivo('/mensajeria/enviados', true) ? 'is-active' : '' ?>" href="<?= e(url('mensajeria/enviados')) ?>">Enviados</a>
@@ -114,7 +137,15 @@ $navMisModulosActiva = $navEsActivo('/mis-modulos');
 
             <?php if ($navMostrarConfiguracion): ?>
                 <details class="app-sidebar__group" <?= $navConfiguracionActiva ? 'open' : '' ?>>
-                    <summary>Configuración</summary>
+                    <summary title="Configuración">
+                        <span class="app-sidebar__icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="12" cy="12" r="3"></circle>
+                                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                            </svg>
+                        </span>
+                        <span class="app-sidebar__label">Configuración</span>
+                    </summary>
                     <div class="app-sidebar__subnav">
                         <?php if ($navTiene('plantillas_versiones.gestionar')): ?>
                             <a class="<?= $navPlantillasAdminActiva ? 'is-active' : '' ?>" href="<?= e(url('admin/plantillas')) ?>">Gestión de plantillas</a>
@@ -132,6 +163,12 @@ $navMisModulosActiva = $navEsActivo('/mis-modulos');
     </aside>
 
     <header class="app-header">
+        <button type="button" class="app-header__sidebar-toggle" data-sidebar-toggle aria-label="Contraer o expandir el menú" title="Contraer o expandir el menú">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+        </button>
+
         <details class="app-header__bell">
             <summary aria-label="Notificaciones">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
@@ -190,4 +227,5 @@ $navMisModulosActiva = $navEsActivo('/mis-modulos');
         </details>
     </header>
     <script src="<?= e(url('assets/js/theme.js')) ?>"></script>
+    <script src="<?= e(url('assets/js/sidebar.js')) ?>"></script>
 <?php endif; ?>

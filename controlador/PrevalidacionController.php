@@ -23,6 +23,7 @@ use Servicio\Prevalidacion\Validators\ConsistencyValidator;
 use Servicio\Prevalidacion\Validators\FormatValidator;
 use Servicio\Prevalidacion\Validators\ParticipanteDatosValidator;
 use Servicio\Prevalidacion\Validators\ParticipantesValidator;
+use Servicio\Prevalidacion\Validators\PeriodoValidator;
 use Servicio\Prevalidacion\Validators\StructureValidator;
 
 class PrevalidacionController extends Controller
@@ -81,7 +82,7 @@ class PrevalidacionController extends Controller
             // ignora esta información si la definición no la usa.
             $datos = (new ExcelToDataAdapter())->adapt($hojasCrudas, $definicion);
 
-            $resultado = $this->construirMotor()->validate($datos, $definicion);
+            $resultado = $this->construirMotor($carga)->validate($datos, $definicion);
         } catch (ExcelReadException $e) {
             $estadoPendiente = $cargaService->buscarEstadoPorNombre('Pendiente');
             $cargaService->actualizarEstado($cargaId, $estadoPendiente['id']);
@@ -314,7 +315,12 @@ class PrevalidacionController extends Controller
         return $baseSeguro . '_con_errores.' . ($extension !== '' ? $extension : 'xlsx');
     }
 
-    private function construirMotor(): PrevalidationEngine
+    /**
+     * @param array<string, mixed> $carga resultado de
+     *        `CargaService::encontrarConDetalle()`, ya con `periodo_anio`/
+     *        `periodo_semestre` resueltos (ver ese método).
+     */
+    private function construirMotor(array $carga): PrevalidationEngine
     {
         return (new PrevalidationEngine())
             ->addValidator(new StructureValidator())
@@ -322,7 +328,11 @@ class PrevalidacionController extends Controller
             ->addValidator(new FormatValidator())
             ->addValidator(new ConsistencyValidator())
             ->addValidator(new ParticipantesValidator())
-            ->addValidator(new ParticipanteDatosValidator());
+            ->addValidator(new ParticipanteDatosValidator())
+            ->addValidator(new PeriodoValidator(
+                isset($carga['periodo_anio']) ? (int) $carga['periodo_anio'] : null,
+                isset($carga['periodo_semestre']) ? (int) $carga['periodo_semestre'] : null,
+            ));
     }
 
     /**

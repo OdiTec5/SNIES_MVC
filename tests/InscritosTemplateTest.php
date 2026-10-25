@@ -11,6 +11,7 @@ use Servicio\Prevalidacion\PrevalidationEngine;
 use Servicio\Prevalidacion\PrevalidationResult;
 use Servicio\Prevalidacion\Validators\CompletenessValidator;
 use Servicio\Prevalidacion\Validators\FormatValidator;
+use Servicio\Prevalidacion\Validators\PeriodoValidator;
 use Servicio\Prevalidacion\Validators\StructureValidator;
 
 /**
@@ -29,6 +30,12 @@ class InscritosTemplateTest extends TestCase
             ->addValidator(new StructureValidator())
             ->addValidator(new CompletenessValidator())
             ->addValidator(new FormatValidator());
+    }
+
+    /** Igual que motor(), con PeriodoValidator añadido para las pruebas de periodo. */
+    private function motorConPeriodo(?int $anio, ?int $semestre): PrevalidationEngine
+    {
+        return $this->motor()->addValidator(new PeriodoValidator($anio, $semestre));
     }
 
     private function filaBase(array $sobrescribir = []): array
@@ -98,5 +105,111 @@ class InscritosTemplateTest extends TestCase
         );
 
         self::assertSame(0, $resultado->totalErrors());
+    }
+
+    // ===================== FC-04: NUM_DOCUMENTO (max_length real = 30) =====================
+
+    /**
+     * Usa la configuración REAL de NUM_DOCUMENTO (`max_length: 30` en
+     * InscritosTemplate) — no se impone que el documento sea solo
+     * dígitos, solo se ejercita la longitud. Un valor de exactamente 30
+     * caracteres está en el límite permitido y no debe generar error.
+     */
+    public function test_num_documento_en_el_limite_de_longitud_maxima_no_genera_error(): void
+    {
+        $resultado = $this->motor()->validate(
+            ['INSCRITO' => [$this->filaBase(['NUM_DOCUMENTO' => str_repeat('1', 30)])]],
+            InscritosTemplate::get(),
+            new PrevalidationResult()
+        );
+
+        self::assertSame(0, $resultado->totalErrors());
+    }
+
+    /** Un valor de 31 caracteres supera el límite real de 30 y debe generar FORMAT_MAX_LENGTH. */
+    public function test_num_documento_que_supera_la_longitud_maxima_genera_format_max_length(): void
+    {
+        $resultado = $this->motor()->validate(
+            ['INSCRITO' => [$this->filaBase(['NUM_DOCUMENTO' => str_repeat('1', 31)])]],
+            InscritosTemplate::get(),
+            new PrevalidationResult()
+        );
+
+        self::assertSame(['FORMAT_MAX_LENGTH'], array_map(static fn ($e) => $e->code, $resultado->errors()));
+        self::assertSame('NUM_DOCUMENTO', $resultado->errors()[0]->column);
+    }
+
+    // ===================== FC-12: PRIMER_NOMBRE / PRIMER_APELLIDO obligatorios =====================
+
+    /** PRIMER_NOMBRE vacío, resto de campos obligatorios válidos: solo debe fallar PRIMER_NOMBRE. */
+    public function test_primer_nombre_vacio_genera_completeness_required_empty(): void
+    {
+        $resultado = $this->motor()->validate(
+            ['INSCRITO' => [$this->filaBase(['PRIMER_NOMBRE' => ''])]],
+            InscritosTemplate::get(),
+            new PrevalidationResult()
+        );
+
+        self::assertSame(['COMPLETENESS_REQUIRED_EMPTY'], array_map(static fn ($e) => $e->code, $resultado->errors()));
+        self::assertSame('PRIMER_NOMBRE', $resultado->errors()[0]->column);
+    }
+
+    /** PRIMER_APELLIDO vacío, resto de campos obligatorios válidos: solo debe fallar PRIMER_APELLIDO. */
+    public function test_primer_apellido_vacio_genera_completeness_required_empty(): void
+    {
+        $resultado = $this->motor()->validate(
+            ['INSCRITO' => [$this->filaBase(['PRIMER_APELLIDO' => ''])]],
+            InscritosTemplate::get(),
+            new PrevalidationResult()
+        );
+
+        self::assertSame(['COMPLETENESS_REQUIRED_EMPTY'], array_map(static fn ($e) => $e->code, $resultado->errors()));
+        self::assertSame('PRIMER_APELLIDO', $resultado->errors()[0]->column);
+    }
+
+    // ===================== Periodo (AÑO/SEMESTRE vs. periodo seleccionado) =====================
+
+    /**
+     * Confirma que `PeriodoValidator`, declarado solo con `periodo_ref` en
+     * InscritosTemplate (ver su docblock), realmente se EJECUTA sobre la
+     * plantilla real cuando AÑO y SEMESTRE coinciden con el periodo
+     * seleccionado para la carga.
+     */
+    public function test_anio_y_semestre_coincidentes_con_el_periodo_no_generan_error(): void
+    {
+        $resultado = $this->motorConPeriodo(2026, 1)->validate(
+            ['INSCRITO' => [$this->filaBase()]], // filaBase: AÑO=2026, SEMESTRE=1
+            InscritosTemplate::get(),
+            new PrevalidationResult()
+        );
+
+        self::assertSame(0, $resultado->totalErrors());
+    }
+
+    public function test_anio_incompatible_con_el_periodo_genera_error_sobre_la_plantilla_real(): void
+    {
+        $resultado = $this->motorConPeriodo(2025, 1)->validate(
+            ['INSCRITO' => [$this->filaBase()]], // AÑO=2026 en el archivo, periodo=2025
+            InscritosTemplate::get(),
+            new PrevalidationResult()
+        );
+
+        self::assertSame(['PERIODO_ANIO_NO_CORRESPONDE'], array_map(static fn ($e) => $e->code, $resultado->errors()));
+        self::assertSame('AÑO', $resultado->errors()[0]->column);
+    }
+
+    public function test_semestre_incompatible_con_el_periodo_genera_error_sobre_la_plantilla_real(): void
+    {
+        $resultado = $this->motorConPeriodo(2026, 2)->validate(
+            ['INSCRITO' => [$this->filaBase()]], // SEMESTRE=1 en el archivo, periodo=semestre 2
+            InscritosTemplate::get(),
+            new PrevalidationResult()
+        );
+
+        self::assertSame(
+            ['PERIODO_SEMESTRE_NO_CORRESPONDE'],
+            array_map(static fn ($e) => $e->code, $resultado->errors())
+        );
+        self::assertSame('SEMESTRE', $resultado->errors()[0]->column);
     }
 }

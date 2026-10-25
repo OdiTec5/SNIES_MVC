@@ -15,13 +15,24 @@
 
 :root {
     color-scheme: light;
+
+    /* Colores institucionales (fijos, NO cambian con el tema — igual que
+       --color-primary-contrast ya era un blanco fijo): el azul es el
+       color de marca dominante (sidebar, botones primarios, enlaces); el
+       naranja es un acento secundario deliberadamente limitado a
+       indicadores puntuales (ítem activo del menú, insignia de admin)
+       para que se note sin competir con el azul. */
+    --color-brand-navy: #143163;
+    --color-brand-navy-dark: #0d2347;
+    --color-brand-orange: #d85819;
+
     --color-bg: #f4f6f8;
     --color-surface: #ffffff;
     --color-border: #dbe2ea;
     --color-text: #1f2933;
     --color-text-muted: #5b6b79;
-    --color-primary: #1d4ed8;
-    --color-primary-dark: #1740ad;
+    --color-primary: var(--color-brand-navy);
+    --color-primary-dark: var(--color-brand-navy-dark);
     --color-primary-contrast: #ffffff;
     --color-secondary: #eef2f6;
     --color-secondary-hover: #e3e9ef;
@@ -39,6 +50,19 @@
     --radius: 8px;
     --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
     --shadow-md: 0 4px 10px rgba(16, 24, 40, 0.08);
+    --sidebar-width: 240px;
+    --sidebar-width-collapsed: 64px;
+
+    /* Paleta fija del menú lateral: SIEMPRE azul institucional, en
+       ambos temas — es la franja de marca, no contenido que deba seguir
+       claro/oscuro. */
+    --color-sidebar-bg: var(--color-brand-navy);
+    --color-sidebar-bg-active: rgba(255, 255, 255, 0.1);
+    --color-sidebar-bg-hover: rgba(255, 255, 255, 0.06);
+    --color-sidebar-border: rgba(255, 255, 255, 0.12);
+    --color-sidebar-text: #c3d2ea;
+    --color-sidebar-text-muted: #8da3c4;
+    --color-sidebar-text-active: #ffffff;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -46,11 +70,11 @@
         color-scheme: dark;
         --color-bg: #10161f;
         --color-surface: #182230;
-        --color-border: #2b3a4d;
+        --color-border: #3b4d68;
         --color-text: #e4eaf1;
         --color-text-muted: #93a3b8;
-        --color-primary: #4c7ff0;
-        --color-primary-dark: #7ba7ff;
+        --color-primary: #4d78cc;
+        --color-primary-dark: #74a0ec;
         --color-primary-contrast: #ffffff;
         --color-secondary: #202b3a;
         --color-secondary-hover: #29374a;
@@ -74,11 +98,11 @@
     color-scheme: dark;
     --color-bg: #10161f;
     --color-surface: #182230;
-    --color-border: #2b3a4d;
+    --color-border: #3b4d68;
     --color-text: #e4eaf1;
     --color-text-muted: #93a3b8;
-    --color-primary: #4c7ff0;
-    --color-primary-dark: #7ba7ff;
+    --color-primary: #4d78cc;
+    --color-primary-dark: #74a0ec;
     --color-primary-contrast: #ffffff;
     --color-secondary: #202b3a;
     --color-secondary-hover: #29374a;
@@ -145,29 +169,67 @@ a:hover { text-decoration: underline; }
     top: 0;
     left: 0;
     bottom: 0;
-    width: 240px;
-    background: var(--color-surface);
-    border-right: 1px solid var(--color-border);
+    width: var(--sidebar-width);
+    background: var(--color-sidebar-bg);
+    border-right: 1px solid var(--color-sidebar-border);
+    box-shadow: var(--shadow-md);
     display: flex;
     flex-direction: column;
     padding: 18px 0;
+    overflow-x: hidden;
     overflow-y: auto;
     z-index: 10;
+    transition: width 0.15s ease;
 }
 
 .app-sidebar ~ .container {
-    margin-left: 240px;
+    margin-left: var(--sidebar-width);
+    margin-right: 0;
     margin-top: 56px;
+    width: min(calc(100% - var(--sidebar-width) - 28px), 1500px);
+    max-width: none;
+    transition: margin-left 0.15s ease, width 0.15s ease;
+}
+
+/* Menú "recogido" (sección 6, franja angosta con solo iconos). La clase
+   vive en <html> (ver public/assets/js/sidebar.js, mismo patrón que
+   data-theme en theme.js) para poder aplicarse antes de pintar y evitar
+   un parpadeo del ancho correcto al cargar la página. */
+html.sidebar-collapsed .app-sidebar {
+    width: var(--sidebar-width-collapsed);
+}
+
+html.sidebar-collapsed .app-sidebar ~ .container {
+    margin-left: var(--sidebar-width-collapsed);
+    width: min(calc(100% - var(--sidebar-width-collapsed) - 28px), 1500px);
+}
+
+html.sidebar-collapsed .app-header {
+    left: var(--sidebar-width-collapsed);
+}
+
+html.sidebar-collapsed .app-sidebar__brand,
+html.sidebar-collapsed .app-sidebar__label,
+html.sidebar-collapsed .app-sidebar__subnav,
+html.sidebar-collapsed .app-sidebar__group summary::after {
+    display: none;
+}
+
+html.sidebar-collapsed .app-sidebar__nav a,
+html.sidebar-collapsed .app-sidebar__group summary {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
 }
 
 .app-sidebar__brand {
     padding: 0 18px 16px;
     margin-bottom: 8px;
-    border-bottom: 1px solid var(--color-border);
+    border-bottom: 1px solid var(--color-sidebar-border);
 }
 
 .app-sidebar__brand a {
-    color: var(--color-text);
+    color: var(--color-sidebar-text-active);
     font-weight: 700;
     font-size: 1rem;
     text-decoration: none;
@@ -179,17 +241,38 @@ a:hover { text-decoration: underline; }
 .app-header {
     position: fixed;
     top: 0;
-    left: 240px;
+    left: var(--sidebar-width);
     right: 0;
     height: 56px;
     background: var(--color-surface);
     border-bottom: 1px solid var(--color-border);
+    box-shadow: var(--shadow-sm);
     display: flex;
     align-items: center;
     justify-content: flex-end;
     gap: 6px;
     padding: 0 20px;
     z-index: 15;
+    transition: left 0.15s ease;
+}
+
+.app-header__sidebar-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    margin-right: auto;
+    border: none;
+    border-radius: 999px;
+    background: none;
+    color: var(--color-text-muted);
+    cursor: pointer;
+}
+
+.app-header__sidebar-toggle:hover {
+    background: var(--color-secondary);
+    color: var(--color-text);
 }
 
 .app-header__bell {
@@ -425,7 +508,10 @@ a:hover { text-decoration: underline; }
 }
 
 .app-sidebar__nav a {
-    color: var(--color-secondary-text);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--color-sidebar-text);
     padding: 8px 10px;
     border-radius: 4px;
     border-left: 3px solid transparent;
@@ -433,15 +519,33 @@ a:hover { text-decoration: underline; }
     text-decoration: none;
 }
 
+.app-sidebar__icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 18px;
+}
+
+.app-sidebar__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .app-sidebar__nav a:hover {
-    background: var(--color-secondary);
+    background: var(--color-sidebar-bg-hover);
+    color: var(--color-sidebar-text-active);
     text-decoration: none;
 }
 
+/* Acento naranja institucional: marca el ítem activo del menú — el
+   único lugar del menú donde aparece el naranja, a propósito, para que
+   quede "equilibrado" frente al azul dominante del resto de la franja. */
 .app-sidebar__nav a.is-active {
-    background: var(--color-secondary);
-    border-left-color: var(--color-primary);
-    color: var(--color-primary-dark);
+    background: var(--color-sidebar-bg-active);
+    border-left-color: var(--color-brand-orange);
+    color: var(--color-sidebar-text-active);
     font-weight: 600;
 }
 
@@ -452,12 +556,11 @@ a:hover { text-decoration: underline; }
 .app-sidebar__group summary {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 6px;
+    gap: 10px;
     padding: 8px 10px;
     border-radius: 4px;
     font-size: 0.92rem;
-    color: var(--color-secondary-text);
+    color: var(--color-sidebar-text);
     cursor: pointer;
     list-style: none;
     user-select: none;
@@ -469,8 +572,9 @@ a:hover { text-decoration: underline; }
 
 .app-sidebar__group summary::after {
     content: "\25B8";
+    margin-left: auto;
     font-size: 0.7em;
-    color: var(--color-text-muted);
+    color: var(--color-sidebar-text-muted);
 }
 
 .app-sidebar__group[open] summary::after {
@@ -478,7 +582,8 @@ a:hover { text-decoration: underline; }
 }
 
 .app-sidebar__group summary:hover {
-    background: var(--color-secondary);
+    background: var(--color-sidebar-bg-hover);
+    color: var(--color-sidebar-text-active);
 }
 
 .app-sidebar__subnav {
@@ -494,7 +599,7 @@ a:hover { text-decoration: underline; }
 }
 
 .star-admin {
-    color: var(--color-primary);
+    color: var(--color-brand-orange);
 }
 
 @media (max-width: 768px) {
@@ -503,12 +608,14 @@ a:hover { text-decoration: underline; }
         width: 100%;
         height: auto;
         border-right: none;
-        border-bottom: 1px solid var(--color-border);
+        border-bottom: 1px solid var(--color-sidebar-border);
     }
 
     .app-sidebar ~ .container {
         margin-left: 0;
         margin-top: 0;
+        width: 100%;
+        max-width: 100%;
     }
 
     .app-sidebar__nav {
@@ -534,6 +641,42 @@ a:hover { text-decoration: underline; }
         height: auto;
         justify-content: space-between;
         padding: 10px 14px;
+    }
+
+    /* El menú "recogido" es un concepto de escritorio (franja angosta de
+       solo iconos); en este punto de ruptura el menú ya se apila como
+       barra horizontal completa, así que se anula explícitamente para
+       que una preferencia guardada en un navegador angosto no rompa este
+       layout (misma especificidad que las reglas de recogido de arriba,
+       por eso se repite el prefijo html.sidebar-collapsed). */
+    html.sidebar-collapsed .app-sidebar {
+        width: 100%;
+    }
+
+    html.sidebar-collapsed .app-sidebar ~ .container {
+        margin-left: 0;
+        width: 100%;
+    }
+
+    html.sidebar-collapsed .app-header {
+        left: 0;
+    }
+
+    html.sidebar-collapsed .app-sidebar__brand {
+        display: block;
+    }
+
+    html.sidebar-collapsed .app-sidebar__label,
+    html.sidebar-collapsed .app-sidebar__group summary::after {
+        display: inline;
+    }
+
+    html.sidebar-collapsed .app-sidebar__subnav {
+        display: flex;
+    }
+
+    .app-header__sidebar-toggle {
+        display: none;
     }
 }
 
@@ -680,7 +823,7 @@ a:hover { text-decoration: underline; }
     background: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
-    box-shadow: var(--shadow-sm);
+    box-shadow: var(--shadow-md);
     margin-bottom: 20px;
     overflow: hidden;
 }
@@ -718,6 +861,7 @@ a:hover { text-decoration: underline; }
     border-radius: var(--radius);
     padding: 14px;
     background: var(--color-surface);
+    box-shadow: var(--shadow-md);
 }
 
 .card__title {
@@ -745,7 +889,7 @@ a:hover { text-decoration: underline; }
     background: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
-    box-shadow: var(--shadow-sm);
+    box-shadow: var(--shadow-md);
     padding: 18px 20px;
     flex: 0 1 280px;
 }
@@ -811,7 +955,7 @@ a:hover { text-decoration: underline; }
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
     padding: 16px;
-    box-shadow: var(--shadow-sm);
+    box-shadow: var(--shadow-md);
 }
 
 .stat-card__value {
@@ -833,11 +977,17 @@ a:hover { text-decoration: underline; }
     background: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
-    box-shadow: var(--shadow-sm);
+    box-shadow: var(--shadow-md);
 }
 
 table.table {
     width: 100%;
+    /* Ancho mínimo para que cada columna tenga aire suficiente: sin esto,
+       en pantallas angostas el texto de cada celda se partía letra por
+       letra en vez de por palabra. .table-wrap sigue con overflow-x:
+       auto como respaldo — en pantallas angostas se desplaza horizontal
+       en vez de aplastar las columnas. */
+    min-width: 640px;
     border-collapse: collapse;
     font-size: 0.9rem;
 }
@@ -846,10 +996,22 @@ table.table th, table.table td {
     padding: 10px 14px;
     text-align: left;
     border-bottom: 1px solid var(--color-border);
-    white-space: nowrap;
+}
+
+table.table td {
+    /* Las celdas de datos SÍ se ajustan en varias líneas (p. ej.
+       "Descripción"), pero solo rompiendo en espacios/guiones normales
+       (overflow-wrap), nunca a mitad de palabra salvo que una palabra
+       suelta sea más ancha que la columna. */
+    white-space: normal;
+    overflow-wrap: break-word;
 }
 
 table.table th {
+    /* Los encabezados son palabras cortas ("Orden", "Estado") — permitir
+       que se partan letra por letra se veía peor que dejarlos en una
+       sola línea; min-width de la tabla ya les da espacio suficiente. */
+    white-space: nowrap;
     background: var(--color-secondary);
     color: var(--color-secondary-text);
     font-weight: 600;
@@ -869,7 +1031,7 @@ table.table tbody tr:hover {
     background: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
-    box-shadow: var(--shadow-sm);
+    box-shadow: var(--shadow-md);
     padding: 20px 24px;
     max-width: 560px;
 }
@@ -945,10 +1107,99 @@ table.table tbody tr:hover {
     margin-top: 4px;
 }
 
+/* ---------- Modal (confirmación de eliminación) ---------- */
+
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(8, 12, 18, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 100;
+}
+
+.modal-overlay[hidden] {
+    display: none;
+}
+
+.modal {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-md);
+    width: 100%;
+    max-width: 760px;
+    max-height: calc(100vh - 32px);
+    display: flex;
+    flex-direction: column;
+}
+
+.modal--sm {
+    max-width: 480px;
+}
+
+.modal__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.modal__title {
+    margin: 0;
+    font-size: 1.05rem;
+}
+
+.modal__close {
+    background: none;
+    border: none;
+    color: var(--color-text-muted);
+    font-size: 1.3rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 4px 8px;
+}
+
+.modal__close:hover {
+    color: var(--color-text);
+}
+
+.modal__body {
+    padding: 16px 18px;
+    overflow-y: auto;
+}
+
+.modal__field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 10px 0;
+}
+
+.modal__field label {
+    font-weight: 600;
+    font-size: 0.85rem;
+    white-space: nowrap;
+}
+
+.modal__footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 14px 18px;
+    border-top: 1px solid var(--color-border);
+}
+
 /* ---------- Responsive ---------- */
 
 @media (max-width: 640px) {
     .container { padding: 16px 14px 48px; }
-    table.table th, table.table td { white-space: normal; }
     .app-header { padding: 12px 14px; }
+    .modal__field { flex-direction: column; align-items: flex-start; }
+    .modal__footer { flex-direction: column-reverse; }
+    .modal__footer .btn, .modal__footer form { width: 100%; }
 }

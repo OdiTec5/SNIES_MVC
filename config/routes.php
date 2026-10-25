@@ -75,6 +75,7 @@ return function (Router $router): void {
     $router->post('/plantillas/versiones/{id}', [PlantillaVersionController::class, 'update']);
     $router->post('/plantillas/versiones/{id}/estado', [PlantillaVersionController::class, 'toggleActivo']);
     $router->get('/plantillas/versiones/{id}/descargar', [PlantillaVersionController::class, 'download']);
+    $router->post('/plantillas/versiones/{id}/eliminar', [PlantillaVersionController::class, 'destroy']);
 
     // Cargas
     $router->get('/cargas', [CargaController::class, 'index']);

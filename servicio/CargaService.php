@@ -229,7 +229,8 @@ class CargaService
         $stmt = Database::getConnection()->prepare(
             'SELECT c.*, pl.nombre AS plantilla_nombre, pl.slug AS plantilla_slug,
                     pv.version, pv.archivo_path AS plantilla_archivo_path,
-                    pe.nombre AS periodo_nombre, e.nombre AS estado_nombre
+                    pe.nombre AS periodo_nombre, pe.anio AS periodo_anio,
+                    pe.semestre AS periodo_semestre, e.nombre AS estado_nombre
              FROM cargas c
              INNER JOIN plantilla_versiones pv ON pv.id = c.plantilla_version_id
              INNER JOIN plantillas pl ON pl.id = pv.plantilla_id

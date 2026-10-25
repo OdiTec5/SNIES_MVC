@@ -93,6 +93,15 @@
                                        href="<?= e(url('plantillas/' . (int) $plantilla['id'] . '/versiones/crear')) ?>">
                                         <?= $plantilla['version_activa_id'] !== null ? 'Nueva versión' : 'Subir plantilla' ?>
                                     </a>
+
+                                    <?php if ($plantilla['version_activa_id'] !== null): ?>
+                                        <button type="button" class="btn btn-danger btn-sm" data-delete-trigger
+                                                data-delete-plantilla="<?= e($plantilla['nombre']) ?>"
+                                                data-delete-version="<?= e((string) $plantilla['version_activa']) ?>"
+                                                data-delete-action="<?= e(url('plantillas/versiones/' . (int) $plantilla['version_activa_id'] . '/eliminar')) ?>">
+                                            Eliminar
+                                        </button>
+                                    <?php endif; ?>
                                 <?php endif; ?>
                             </div>
                         </article>
@@ -102,5 +111,9 @@
         </section>
     <?php endforeach; ?>
 </main>
+
+<?php if ($puedeGestionar): ?>
+    <?php require base_path('vista/partials/modal_plantilla.php'); ?>
+<?php endif; ?>
 </body>
 </html>

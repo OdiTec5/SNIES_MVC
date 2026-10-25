@@ -83,6 +83,17 @@ namespace Servicio\Prevalidacion\Definiciones;
  *     `D'ARCY`) que el mecanismo actual no puede autorizar. La
  *     validación de formato alfabético de estos dos campos queda
  *     explícitamente PENDIENTE, no aplicada.
+ *
+ * `AÑO`/`SEMESTRE` (sprint de generalización transversal de reglas de
+ *   formato): ambas columnas declaran `'periodo_ref' => 'anio'`/
+ *   `'periodo_ref' => 'semestre'`, el mecanismo DECLARATIVO que lee
+ *   `Servicio\Prevalidacion\Validators\PeriodoValidator` (ver su docblock)
+ *   para comparar el valor del archivo contra el periodo seleccionado
+ *   para la carga (tabla `periodos`). No se agrega ningún `allowed_values`
+ *   independiente para `SEMESTRE`: `PeriodoController` ya exige que todo
+ *   periodo real tenga `semestre` en `{1, 2}`, así que comparar contra el
+ *   periodo real ya implica esa restricción sin un segundo catálogo que
+ *   pudiera divergir del primero.
  */
 class InscritosTemplate
 {
@@ -98,8 +109,8 @@ class InscritosTemplate
                     'required' => true,
 
                     'columns' => [
-                        ['name' => 'AÑO', 'type' => 'integer', 'required' => false],
-                        ['name' => 'SEMESTRE', 'type' => 'integer', 'required' => false],
+                        ['name' => 'AÑO', 'type' => 'integer', 'required' => false, 'periodo_ref' => 'anio'],
+                        ['name' => 'SEMESTRE', 'type' => 'integer', 'required' => false, 'periodo_ref' => 'semestre'],
                         [
                             'name' => 'ID_TIPO_DOCUMENTO',
                             'type' => 'string',
