@@ -27,6 +27,7 @@
                 <th>Descripción</th>
                 <th>Estado</th>
                 <th>Versiones</th>
+                <th>Versión vigente</th>
                 <th>Preparada para prevalidar</th>
                 <th>Acciones</th>
             </tr>
@@ -47,6 +48,14 @@
                         </a>
                     </td>
                     <td>
+                        <?php if ($plantilla['version_activa'] !== null): ?>
+                            <?= e((string) $plantilla['version_activa']) ?><br>
+                            <small><?= e((string) $plantilla['archivo_activo_nombre']) ?></small>
+                        <?php else: ?>
+                            &mdash;
+                        <?php endif; ?>
+                    </td>
+                    <td>
                         <?php if (!$plantilla['tiene_archivo_activo']): ?>
                             <span class="badge badge-danger" title="No tiene ninguna versión activa con archivo cargado">Sin archivo</span>
                         <?php elseif (!$plantilla['tiene_definicion']): ?>
@@ -56,6 +65,7 @@
                         <?php endif; ?>
                     </td>
                     <td>
+                        <a class="btn btn-primary btn-sm" href="<?= e(url('plantillas/' . (int) $plantilla['id'] . '/versiones')) ?>">Gestionar versiones</a>
                         <a class="btn btn-secondary btn-sm" href="<?= e(url('plantillas/' . (int) $plantilla['id'] . '/editar')) ?>">Editar</a>
 
                         <form method="post" action="<?= e(url('plantillas/' . (int) $plantilla['id'] . '/estado')) ?>" class="btn-form">
@@ -68,7 +78,7 @@
                 </tr>
             <?php endforeach; ?>
             <?php if ($plantillas === []): ?>
-                <tr><td colspan="6">Este módulo todavía no tiene plantillas registradas.</td></tr>
+                <tr><td colspan="7">Este módulo todavía no tiene plantillas registradas.</td></tr>
             <?php endif; ?>
             </tbody>
         </table>

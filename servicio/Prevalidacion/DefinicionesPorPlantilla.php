@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Servicio\Prevalidacion;
 
 use Servicio\Prevalidacion\Definiciones\InscritosTemplate;
+use Servicio\Prevalidacion\Definiciones\ParticipanteIncorporacionDemoTemplate;
 use Servicio\Prevalidacion\Definiciones\ParticipantesRefDemoTemplate;
 
 /**
@@ -31,6 +32,12 @@ class DefinicionesPorPlantilla
         // Sprint 4F: entrada aditiva, solo para demostrar la validación
         // transversal de Participantes con datos reales — no toca 'inscritos'.
         'participantes-ref-demo' => [ParticipantesRefDemoTemplate::class, 'get'],
+        // Sprint "Incorporación acumulativa de participantes": entrada
+        // aditiva, solo para demostrar ParticipanteIncorporacionService
+        // sobre el flujo HTTP real — ver docblock de la clase. NO es la
+        // plantilla oficial «Participante» (esa todavía no tiene archivo
+        // real cargado).
+        'participante-incorporacion-demo' => [ParticipanteIncorporacionDemoTemplate::class, 'get'],
     ];
 
     public static function paraSlug(?string $slug): ?array

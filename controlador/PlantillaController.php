@@ -25,14 +25,24 @@ class PlantillaController extends Controller
             return;
         }
 
+        // Sprint "Unificación del flujo de administración": se agrega
+        // versión/nombre de archivo de la versión ACTIVA (va) junto al
+        // conteo ya existente (v) — mismas columnas reales de
+        // `plantilla_versiones`, sin tocar el esquema. El JOIN con `va` no
+        // altera COUNT(v.id)/SUM(...) porque solo puede matchear como
+        // máximo una fila por plantilla (una sola versión activa a la vez).
         $stmt = Database::getConnection()->prepare(
             "SELECT p.id, p.nombre, p.slug, p.descripcion, p.activa,
                     COUNT(v.id) AS total_versiones,
-                    SUM(CASE WHEN v.activa = 1 AND v.archivo_path IS NOT NULL THEN 1 ELSE 0 END) AS versiones_activas_con_archivo
+                    SUM(CASE WHEN v.activa = 1 AND v.archivo_path IS NOT NULL THEN 1 ELSE 0 END) AS versiones_activas_con_archivo,
+                    va.version AS version_activa,
+                    va.nombre_archivo_original AS archivo_activo_nombre
              FROM plantillas p
              LEFT JOIN plantilla_versiones v ON v.plantilla_id = p.id
+             LEFT JOIN plantilla_versiones va
+                    ON va.plantilla_id = p.id AND va.activa = 1 AND va.archivo_path IS NOT NULL
              WHERE p.modulo_id = :modulo_id
-             GROUP BY p.id, p.nombre, p.slug, p.descripcion, p.activa
+             GROUP BY p.id, p.nombre, p.slug, p.descripcion, p.activa, va.version, va.nombre_archivo_original
              ORDER BY p.nombre ASC"
         );
         $stmt->execute(['modulo_id' => $modulo['id']]);
@@ -112,7 +122,13 @@ class PlantillaController extends Controller
         $plantillaId = (int) $pdo->lastInsertId();
         $this->registrar('plantilla_creada', $plantillaId);
 
-        redirect('/modulos/' . $valores['modulo_id'] . '/plantillas');
+        // Sprint "Unificación del flujo de administración": tras crear la
+        // plantilla, se dirige directamente a su gestión de versiones (no
+        // de vuelta al listado del módulo) para que el usuario pueda
+        // continuar con la carga del archivo oficial sin un paso
+        // intermedio adicional. `creada=1` solo activa un aviso de
+        // confirmación en esa pantalla.
+        redirect('/plantillas/' . $plantillaId . '/versiones?creada=1');
     }
 
     public function edit(string $id): void

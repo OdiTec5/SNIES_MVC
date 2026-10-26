@@ -2,6 +2,7 @@
 /** @var array<string,mixed> $plantilla */
 /** @var array<int,array<string,mixed>> $versiones */
 /** @var string|null $errorEliminacion */
+/** @var string|null $mensajeCreacion */
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -22,7 +23,15 @@
         siempre, aunque se active una versión más reciente.
     </p>
 
-    <p><a class="btn btn-primary" href="<?= e(url('plantillas/' . (int) $plantilla['id'] . '/versiones/crear')) ?>">+ Nueva versión</a></p>
+    <?php if (!empty($mensajeCreacion)): ?>
+        <div class="alert alert-success"><?= e($mensajeCreacion) ?></div>
+    <?php endif; ?>
+
+    <p>
+        <a class="btn btn-primary" href="<?= e(url('plantillas/' . (int) $plantilla['id'] . '/versiones/crear')) ?>">
+            <?= $versiones === [] ? '+ Subir archivo oficial' : '+ Nueva versión' ?>
+        </a>
+    </p>
 
     <?php if (!empty($errorEliminacion)): ?>
         <div class="alert alert-error"><?= e($errorEliminacion) ?></div>

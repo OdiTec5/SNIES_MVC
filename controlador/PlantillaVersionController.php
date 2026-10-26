@@ -31,6 +31,13 @@ class PlantillaVersionController extends Controller
             'plantilla' => $plantilla,
             'versiones' => $this->versionesDePlantilla((int) $plantilla['id']),
             'errorEliminacion' => null,
+            // Sprint "Unificación del flujo de administración": aviso de
+            // confirmación cuando se llega aquí justo después de crear la
+            // plantilla (ver PlantillaController::store()) — puramente
+            // informativo, no se persiste ni se repite en visitas futuras.
+            'mensajeCreacion' => isset($_GET['creada'])
+                ? 'Plantilla creada correctamente. Ya puede subir su archivo oficial.'
+                : null,
         ]);
     }
 

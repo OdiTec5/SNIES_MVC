@@ -11,6 +11,7 @@ use Servicio\AuthService;
 use Servicio\CargaService;
 use Servicio\FileStorageService;
 use Servicio\MensajeService;
+use Servicio\Participantes\ParticipanteIncorporacionService;
 use Servicio\Prevalidacion\DefinicionesPorPlantilla;
 use Servicio\Prevalidacion\Excel\ExcelAnnotator;
 use Servicio\Prevalidacion\Excel\ExcelReadException;
@@ -120,9 +121,73 @@ class PrevalidacionController extends Controller
                 'La prevalidación del archivo "' . $carga['nombre_archivo_original'] . '" encontró '
                 . $resultado->totalErrors() . ' error(es). Ingrese a la carga para ver el detalle y corregirlos.'
             );
+        } else {
+            // Punto mínimo de integración (sprint "Incorporación acumulativa
+            // de participantes"): SOLO se llega aquí cuando la carga real
+            // del usuario (nunca una descarga de plantilla ni la creación
+            // de una versión) ya pasó estructura + reglas + validación
+            // transversal sin errores ($resultado->isValid()). $datos es
+            // exactamente el archivo ya procesado, no una copia aparte. La
+            // aplicabilidad es 100% declarativa (ver
+            // ParticipanteIncorporacionService::incorporar()) — ninguna
+            // plantilla real declara hoy 'incorporar_participantes', así
+            // que esta llamada no tiene ningún efecto todavía sobre
+            // Inscritos ni sobre ninguna otra plantilla existente.
+            $this->incorporarParticipantesSiAplica($datos, $definicion, $carga, $cargaId, (int) $user['id']);
         }
 
         redirect('/cargas/' . $cargaId . '/prevalidacion');
+    }
+
+    /**
+     * @param array<string, mixed> $carga
+     */
+    private function incorporarParticipantesSiAplica(
+        array $datos,
+        array $definicion,
+        array $carga,
+        int $cargaId,
+        int $userId
+    ): void {
+        try {
+            $resumen = (new ParticipanteIncorporacionService())->incorporar($datos, $definicion);
+        } catch (\Throwable $e) {
+            $this->registrarErrorTecnicoEnLog($cargaId, $e);
+
+            (new MensajeService())->enviarDelSistema(
+                (int) $carga['user_id'],
+                'La prevalidación fue correcta, pero no fue posible actualizar el maestro de participantes',
+                'El archivo "' . $carga['nombre_archivo_original'] . '" se prevalidó sin errores, pero ocurrió un '
+                . 'problema técnico al incorporar los participantes al maestro. La prevalidación de la carga no se '
+                . 've afectada; comuníquese con el administrador si el problema persiste.'
+            );
+
+            return;
+        }
+
+        if (!$resumen['aplica']) {
+            return;
+        }
+
+        ActivityLogger::log($userId, 'participantes_incorporados', 'cargas', $cargaId);
+
+        $mensajePartes = [$resumen['nuevos'] . ' participante(s) nuevo(s) incorporado(s).'];
+
+        if ($resumen['ya_existentes'] > 0) {
+            $mensajePartes[] = $resumen['ya_existentes'] . ' ya existían en el maestro y se conservaron sin cambios.';
+        }
+
+        if ($resumen['conflictos'] !== []) {
+            $mensajePartes[] = count($resumen['conflictos']) . ' registro(s) con datos contradictorios dentro del '
+                . 'mismo archivo NO se incorporaron (mismo documento y participante con nombres distintos).';
+        }
+
+        (new MensajeService())->enviarDelSistema(
+            (int) $carga['user_id'],
+            'Maestro de participantes actualizado',
+            'El archivo "' . $carga['nombre_archivo_original'] . '" se incorporó al maestro de participantes. '
+            . implode(' ', $mensajePartes)
+        );
     }
 
     /**

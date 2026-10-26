@@ -97,7 +97,12 @@ $navMisModulosActiva = $navEsActivo('/mis-modulos');
 <?php if ($navUsuario !== null): ?>
     <aside class="app-sidebar">
         <div class="app-sidebar__brand">
-            <a href="<?= e(url('dashboard')) ?>">Prevalidador SNIES/HECAA</a>
+            <a class="app-sidebar__brand-link" href="<?= e(url('dashboard')) ?>">
+                <img class="app-sidebar__brand-logo"
+                     src="<?= e(url('assets/images/logo-universidad-atlantico.png')) ?>"
+                     alt="Universidad del Atlántico">
+                <span class="app-sidebar__brand-text">Prevalidador SNIES/HECAA</span>
+            </a>
         </div>
 
         <nav class="app-sidebar__nav">
