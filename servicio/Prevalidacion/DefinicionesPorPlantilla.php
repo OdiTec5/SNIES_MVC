@@ -48,4 +48,44 @@ class DefinicionesPorPlantilla
 
         return (self::MAPA[$slug])();
     }
+
+    /**
+     * Tarea "Completar la preparación de las 52 plantillas": resuelve la
+     * definición EFECTIVA a usar para ejecutar una prevalidación real.
+     * Prioriza siempre la definición curada a mano (`paraSlug()`, idéntica
+     * a como funcionaba antes de esta tarea); cuando no existe, intenta
+     * derivar una definición GENÉRICA real a partir del archivo oficial
+     * de la plantilla (`AutoDefinicionService`) en vez de bloquear la
+     * prevalidación por completo.
+     *
+     * A diferencia de `paraSlug()` (pura, sin E/S — también la usan los
+     * listados de plantillas en cada carga de página para la insignia
+     * "Lista"/"Sin archivo"), este método SÍ abre y lee el archivo Excel
+     * oficial cuando no hay definición curada. Por eso debe llamarse
+     * únicamente en el momento real de ejecutar una prevalidación
+     * (`PrevalidacionController::ejecutar()`), nunca desde un listado.
+     *
+     * @return array{definicion: ?array, origen: 'curada'|'auto'|'ninguna'}
+     */
+    public static function resolverParaPrevalidar(
+        ?string $slug,
+        string $nombrePlantilla,
+        ?string $archivoOficialPathRelativo
+    ): array {
+        $curada = self::paraSlug($slug);
+
+        if ($curada !== null) {
+            return ['definicion' => $curada, 'origen' => 'curada'];
+        }
+
+        if ($archivoOficialPathRelativo === null) {
+            return ['definicion' => null, 'origen' => 'ninguna'];
+        }
+
+        $auto = (new AutoDefinicionService())->generar(base_path($archivoOficialPathRelativo), $nombrePlantilla);
+
+        return $auto !== null
+            ? ['definicion' => $auto, 'origen' => 'auto']
+            : ['definicion' => null, 'origen' => 'ninguna'];
+    }
 }

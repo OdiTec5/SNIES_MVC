@@ -21,6 +21,7 @@ use Controlador\PlantillaController;
 use Controlador\PlantillaVersionController;
 use Controlador\PrevalidacionController;
 use Controlador\RolController;
+use Controlador\SolicitudRegistroController;
 use Controlador\UsuarioController;
 use Nucleo\Router;
 
@@ -34,6 +35,12 @@ return function (Router $router): void {
     $router->get('/login', [AuthController::class, 'showLogin']);
     $router->post('/login', [AuthController::class, 'login']);
     $router->post('/logout', [AuthController::class, 'logout']);
+
+    // Registro público con aprobación (Sprint "Consolidación de gestión
+    // de usuarios"): únicas rutas de administración de cuentas
+    // accesibles SIN sesión, porque quien solicita todavía no tiene una.
+    $router->get('/registro', [SolicitudRegistroController::class, 'crear']);
+    $router->post('/registro', [SolicitudRegistroController::class, 'store']);
 
     $router->get('/dashboard', [DashboardController::class, 'index']);
 
@@ -102,6 +109,13 @@ return function (Router $router): void {
     $router->post('/admin/usuarios/{id}/activar', [UsuarioController::class, 'activar']);
     $router->post('/admin/usuarios/{id}/desactivar', [UsuarioController::class, 'desactivar']);
     $router->post('/admin/usuarios/{id}/restablecer-password', [UsuarioController::class, 'restablecerPassword']);
+    $router->post('/admin/usuarios/{id}/modulos', [UsuarioController::class, 'sincronizarModulos']);
+    $router->post('/admin/usuarios/{id}/eliminar', [UsuarioController::class, 'eliminar']);
+
+    // Administración — Solicitudes de registro
+    $router->get('/admin/solicitudes-registro', [SolicitudRegistroController::class, 'index']);
+    $router->post('/admin/solicitudes-registro/{id}/aprobar', [SolicitudRegistroController::class, 'aprobar']);
+    $router->post('/admin/solicitudes-registro/{id}/rechazar', [SolicitudRegistroController::class, 'rechazar']);
 
     // Impersonación (Sprint "Gestión integral de usuarios..."): solo el
     // rol admin puede iniciarla; finalizarla está disponible para

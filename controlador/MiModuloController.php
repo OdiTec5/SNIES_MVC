@@ -109,13 +109,16 @@ class MiModuloController extends Controller
         $plantillas = $stmt->fetchAll();
 
         // Mismo indicador y mismo mecanismo real que
-        // PlantillaController::indexByModulo() (Sprint 4O/4P.2): no se crea
-        // un segundo catálogo de "qué plantillas están listas", se reutiliza
-        // DefinicionesPorPlantilla::paraSlug(), la misma fuente que usa
-        // PrevalidacionController::ejecutar().
+        // PlantillaController::indexByModulo() (Sprint 4O/4P.2, actualizado
+        // en la tarea "Completar la preparación de las 52 plantillas"): se
+        // reutiliza DefinicionesPorPlantilla::paraSlug() (pura, sin E/S) solo
+        // para distinguir "curada" de "no curada" en el listado — la
+        // validación general real que SÍ puede ejecutarse sobre una
+        // plantilla no curada (ver AutoDefinicionService) se resuelve en
+        // PrevalidacionController::ejecutar(), nunca aquí.
         foreach ($plantillas as &$plantilla) {
             $plantilla['tiene_archivo_activo'] = $plantilla['version_activa_id'] !== null && $plantilla['version_activa_archivo'] !== null;
-            $plantilla['tiene_definicion'] = DefinicionesPorPlantilla::paraSlug($plantilla['slug']) !== null;
+            $plantilla['tiene_definicion_curada'] = DefinicionesPorPlantilla::paraSlug($plantilla['slug']) !== null;
         }
         unset($plantilla);
 

@@ -1065,6 +1065,16 @@ html.sidebar-collapsed .app-sidebar__group summary {
     color: var(--color-danger);
 }
 
+.badge-warning {
+    background: var(--color-warning-bg);
+    color: var(--color-brand-orange);
+}
+
+.badge-info {
+    background: var(--color-info-bg);
+    color: var(--color-info);
+}
+
 /* ---------- Botones de acción con icono (tabla de usuarios) ----------
    Referencia visual aportada por el usuario (sprint de impersonación):
    acciones por fila como círculos de icono en vez de botones de texto,

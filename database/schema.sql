@@ -172,6 +172,50 @@ CREATE TABLE users (
 ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- =====================================================================
+-- solicitudes_registro (Sprint "Consolidación de gestión de usuarios")
+-- =====================================================================
+-- Solicitud de cuenta hecha por una persona sin sesión, vía el enlace de
+-- "Registro público". NO es una cuenta: hasta que un administrador la
+-- aprueba, no existe ninguna fila en `users` ni es posible iniciar
+-- sesión. La contraseña se guarda ya hasheada desde el momento de la
+-- solicitud (nunca en texto plano) para no tener que volver a pedirla al
+-- aprobar. `usuario_creado_id` queda NULL hasta la aprobación, momento en
+-- el que se enlaza con la fila de `users` recién creada — así queda
+-- trazable qué solicitud originó qué cuenta sin inventar una columna
+-- nueva en `users`.
+CREATE TABLE solicitudes_registro (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    institucion_id BIGINT UNSIGNED NULL,
+    dependencia_id BIGINT UNSIGNED NULL,
+    nombre VARCHAR(150) NOT NULL,
+    email VARCHAR(150) NOT NULL,
+    password VARCHAR(255) NOT NULL,
+    mensaje TEXT NULL,
+    estado VARCHAR(20) NOT NULL DEFAULT 'pendiente',
+    motivo_rechazo TEXT NULL,
+    revisado_por BIGINT UNSIGNED NULL,
+    revisado_at DATETIME NULL,
+    usuario_creado_id BIGINT UNSIGNED NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_solicitudes_estado (estado),
+    KEY idx_solicitudes_email (email),
+    KEY idx_solicitudes_institucion (institucion_id),
+    KEY idx_solicitudes_dependencia (dependencia_id),
+    CONSTRAINT fk_solicitudes_institucion
+        FOREIGN KEY (institucion_id) REFERENCES instituciones (id)
+        ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT fk_solicitudes_dependencia
+        FOREIGN KEY (dependencia_id) REFERENCES dependencias (id)
+        ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT fk_solicitudes_revisor
+        FOREIGN KEY (revisado_por) REFERENCES users (id)
+        ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT fk_solicitudes_usuario_creado
+        FOREIGN KEY (usuario_creado_id) REFERENCES users (id)
+        ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
 -- rol_permiso (pivote)
 -- =====================================================================
 CREATE TABLE rol_permiso (

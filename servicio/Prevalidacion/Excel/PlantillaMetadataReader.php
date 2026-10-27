@@ -30,14 +30,26 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
  * quien construya la definición decida con esa información explícita,
  * en vez de que este lector invente una regla para el caso ausente.
  *
- * Esta clase es de USO OFFLINE/manual (p. ej. desde un script de
- * auditoría), para construir o verificar las definiciones estáticas de
- * `servicio/Prevalidacion/Definiciones/`. NO se invoca en el flujo de
- * prevalidación en tiempo real: las definiciones siguen siendo arrays PHP
- * estáticos (ver DefinicionesPorPlantilla), consistente con la
- * arquitectura "solución temporal" ya documentada ahí. Ligarla al flujo
- * en vivo acoplaría cada prevalidación a la existencia de un archivo
- * físico específico en disco, algo que no se pidió ni se diseñó aquí.
+ * Tarea "Completar la preparación de las 52 plantillas": al auditar la
+ * plantilla oficial real "Cupos proyectados y matrícula esperada" se
+ * encontró una TERCERA redacción real, distinta de las dos ya
+ * documentadas arriba: "Campo obligatario. Código SNIES del programa..."
+ * — la palabra "obligat" no está al INICIO del comentario (hay un
+ * prefijo "Campo " antes). La detección original exigía que apareciera
+ * en la posición 0 exacta, lo que clasificaba esta columna como opcional
+ * por error. Se corrige a una búsqueda de subcadena en cualquier
+ * posición: revisado contra las plantillas reales ya auditadas
+ * (Inscritos, Admitidos, Financiero, Participante, Cupos proyectados),
+ * ningún comentario de columna OPCIONAL contiene la subcadena "obligat"
+ * en ningún lugar, así que este cambio no introduce falsos positivos
+ * conocidos — solo corrige el falso negativo real encontrado.
+ *
+ * Esta clase ya no es solo de uso offline/manual: desde la tarea
+ * "Completar la preparación de las 52 plantillas" también la usa
+ * `AutoDefinicionService` en el flujo real de prevalidación, para
+ * derivar la obligatoriedad de una definición GENÉRICA cuando la
+ * plantilla no tiene una definición curada en `DefinicionesPorPlantilla`
+ * — ver el docblock de esa clase para el detalle de esa decisión.
  */
 class PlantillaMetadataReader
 {
@@ -80,6 +92,10 @@ class PlantillaMetadataReader
         // distintas para la misma palabra ("Obligatorio" y "Obligatario",
         // con A) que solo comparten el prefijo hasta "obligat" — divergen
         // justo después ("-orio" vs "-ario"). Ver docblock de la clase.
-        return stripos($comentario, 'obligat') === 0;
+        //
+        // Subcadena en CUALQUIER posición (no solo al inicio): la
+        // plantilla real "Cupos proyectados" antepone "Campo " antes de
+        // "obligatario" — ver docblock de la clase para la evidencia.
+        return stripos($comentario, 'obligat') !== false;
     }
 }

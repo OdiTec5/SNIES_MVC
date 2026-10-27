@@ -11,6 +11,7 @@ use Servicio\ActivityLogger;
 use Servicio\AuthorizationService;
 use Servicio\AuthService;
 use Servicio\ImpersonacionService;
+use Servicio\SolicitudRegistroService;
 
 class UsuarioController extends Controller
 {
@@ -74,6 +75,7 @@ class UsuarioController extends Controller
 
         $usuarioActual = (new AuthService())->user();
         $esAdminActual = $usuarioActual !== null && $authz->hasRole((int) $usuarioActual['id'], 'admin');
+        $idUsuarioActual = $usuarioActual !== null ? (int) $usuarioActual['id'] : null;
 
         $this->view('usuarios.index', [
             'usuarios' => $usuarios,
@@ -81,7 +83,8 @@ class UsuarioController extends Controller
             'roles' => $this->roles(),
             'filtros' => ['q' => $q, 'estado' => $estadoFiltro, 'rol' => $rolFiltro],
             'esAdminActual' => $esAdminActual,
-            'idUsuarioActual' => $usuarioActual !== null ? (int) $usuarioActual['id'] : null,
+            'idUsuarioActual' => $idUsuarioActual,
+            'totalSolicitudesPendientes' => (new SolicitudRegistroService())->contarPendientes(),
             // Elegible para impersonación = activo y sin rol admin, mismo
             // criterio real que ImpersonacionService::elegible() — se
             // recalcula aquí solo para decidir qué botón mostrar; el
@@ -92,6 +95,17 @@ class UsuarioController extends Controller
                 array_filter(
                     $usuarios,
                     static fn (array $u): bool => ((int) $u['activo']) === 1 && !isset($idsAdmin[(int) $u['id']])
+                )
+            )),
+            // Elegible para eliminación física = no es la propia cuenta y
+            // no tiene rol admin (ver eliminar() — el servidor vuelve a
+            // comprobar ambas cosas de forma independiente; esto solo
+            // decide qué botón mostrar).
+            'idsEliminables' => array_flip(array_map(
+                static fn (array $u): int => (int) $u['id'],
+                array_filter(
+                    $usuarios,
+                    static fn (array $u): bool => (int) $u['id'] !== $idUsuarioActual && !isset($idsAdmin[(int) $u['id']])
                 )
             )),
         ]);
@@ -200,6 +214,15 @@ class UsuarioController extends Controller
             'dependencias' => $this->dependencias(),
             'roles' => $this->roles(),
             'errores' => [],
+            // Fase 4 del sprint: desde la misma ficha se consultan los
+            // permisos EFECTIVOS reales (derivados de los roles guardados,
+            // vía AuthorizationService — nunca una lista aparte que se
+            // pueda desincronizar) y se administran los módulos
+            // autorizados (usuario_modulo), sin salir a otra pantalla.
+            'permisosEfectivos' => (new AuthorizationService())->permissionSlugsFor((int) $usuario['id']),
+            'modulosDisponibles' => $this->modulos(),
+            'modulosUsuario' => $this->modulosDeUsuario((int) $usuario['id']),
+            'mensajeAprobado' => isset($_GET['aprobado']),
         ]);
     }
 
@@ -343,6 +366,140 @@ class UsuarioController extends Controller
 
         // Nunca se registra la contraseña — solo el hecho de que ocurrió.
         $this->registrar('user_password_reset', $usuarioId, 'Contraseña restablecida por un administrador.');
+
+        redirect('/admin/usuarios');
+    }
+
+    /**
+     * Módulos autorizados (usuario_modulo) desde la ficha del usuario —
+     * misma tabla y mismo patrón "borrar todo e insertar lo marcado" que
+     * ya usa ModuloController::asignarUsuarios() para la dirección
+     * inversa (desde el módulo, qué usuarios). Esto NUNCA otorga
+     * permisos globales: solo habilita el espacio de trabajo operativo
+     * del módulo (ver AuthorizationService::estaAutorizadoParaModulo()).
+     */
+    public function sincronizarModulos(string $id): void
+    {
+        require_permission('usuarios.gestionar');
+
+        if ($this->bloquearSiImpersonando()) {
+            return;
+        }
+
+        $this->verifyCsrfOrFail();
+
+        $usuarioId = (int) $id;
+
+        if ($this->buscar($usuarioId) === null) {
+            $this->notFound();
+
+            return;
+        }
+
+        $modulosSeleccionados = array_map('intval', $_POST['modulos'] ?? []);
+
+        $pdo = Database::getConnection();
+        $pdo->beginTransaction();
+
+        try {
+            $pdo->prepare('DELETE FROM usuario_modulo WHERE user_id = :user_id')
+                ->execute(['user_id' => $usuarioId]);
+
+            if ($modulosSeleccionados !== []) {
+                $stmt = $pdo->prepare(
+                    'INSERT INTO usuario_modulo (user_id, modulo_id) VALUES (:user_id, :modulo_id)'
+                );
+
+                foreach (array_unique($modulosSeleccionados) as $moduloId) {
+                    $stmt->execute(['user_id' => $usuarioId, 'modulo_id' => $moduloId]);
+                }
+            }
+
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            $pdo->rollBack();
+
+            throw $e;
+        }
+
+        $this->registrar('user_modulos_actualizados', $usuarioId, count($modulosSeleccionados) . ' módulo(s) autorizado(s).');
+
+        redirect('/admin/usuarios/' . $usuarioId . '/editar');
+    }
+
+    /**
+     * Eliminación física (Fase 3 del sprint). Solo procede cuando es
+     * realmente segura: ni es la propia cuenta, ni tiene rol admin
+     * (única jerarquía de privilegio real del proyecto — ver
+     * ImpersonacionService), y no existen referencias históricas reales
+     * (cargas, mensajes) que se perderían como efecto colateral. Cuando
+     * alguna de esas referencias existe, se informa el motivo y NO se
+     * ejecuta ningún borrado parcial ni se recurre a CASCADE para
+     * forzarlo: la alternativa es desactivar la cuenta (acción ya
+     * existente, claramente distinta de esta).
+     */
+    public function eliminar(string $id): void
+    {
+        require_permission('usuarios.gestionar');
+
+        if ($this->bloquearSiImpersonando()) {
+            return;
+        }
+
+        $this->verifyCsrfOrFail();
+
+        $usuarioId = (int) $id;
+        $usuario = $this->buscar($usuarioId);
+
+        if ($usuario === null) {
+            $this->notFound();
+
+            return;
+        }
+
+        $actual = (new AuthService())->user();
+
+        if ($actual !== null && (int) $actual['id'] === $usuarioId) {
+            http_response_code(403);
+            echo 'No puede eliminar su propia cuenta.';
+
+            return;
+        }
+
+        if ((new AuthorizationService())->hasRole($usuarioId, 'admin')) {
+            http_response_code(403);
+            echo 'No se puede eliminar una cuenta con rol administrador.';
+
+            return;
+        }
+
+        $pdo = Database::getConnection();
+
+        $stmtCargas = $pdo->prepare('SELECT COUNT(*) FROM cargas WHERE user_id = :id');
+        $stmtCargas->execute(['id' => $usuarioId]);
+        $totalCargas = (int) $stmtCargas->fetchColumn();
+
+        $stmtMensajes = $pdo->prepare(
+            'SELECT COUNT(*) FROM mensajes WHERE remitente_id = :id1 OR destinatario_id = :id2'
+        );
+        $stmtMensajes->execute(['id1' => $usuarioId, 'id2' => $usuarioId]);
+        $totalMensajes = (int) $stmtMensajes->fetchColumn();
+
+        if ($totalCargas > 0 || $totalMensajes > 0) {
+            http_response_code(409);
+            echo 'No se puede eliminar: tiene ' . $totalCargas . ' carga(s) y ' . $totalMensajes
+                . ' mensaje(s) asociados que deben conservarse. Use "Desactivar" en su lugar.';
+
+            return;
+        }
+
+        $pdo->prepare('DELETE FROM users WHERE id = :id')->execute(['id' => $usuarioId]);
+
+        $this->registrar(
+            'user_deleted',
+            $usuarioId,
+            'Usuario "' . $usuario['nombre'] . '" (' . $usuario['email'] . ') eliminado permanentemente.'
+        );
 
         redirect('/admin/usuarios');
     }
@@ -527,6 +684,27 @@ class UsuarioController extends Controller
         return Database::getConnection()
             ->query('SELECT id, nombre, slug FROM roles ORDER BY nombre ASC')
             ->fetchAll();
+    }
+
+    /**
+     * @return list<array<string,mixed>>
+     */
+    private function modulos(): array
+    {
+        return Database::getConnection()
+            ->query('SELECT id, nombre, activo FROM modulos ORDER BY orden ASC, nombre ASC')
+            ->fetchAll();
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function modulosDeUsuario(int $usuarioId): array
+    {
+        $stmt = Database::getConnection()->prepare('SELECT modulo_id FROM usuario_modulo WHERE user_id = :user_id');
+        $stmt->execute(['user_id' => $usuarioId]);
+
+        return array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
     }
 
     private function registrar(string $accion, int $usuarioId, ?string $descripcion): void

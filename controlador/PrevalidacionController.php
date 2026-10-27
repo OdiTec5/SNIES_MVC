@@ -54,12 +54,26 @@ class PrevalidacionController extends Controller
             return;
         }
 
-        $definicion = DefinicionesPorPlantilla::paraSlug($carga['plantilla_slug']);
+        // Tarea "Completar la preparación de las 52 plantillas": ya no se
+        // bloquea la prevalidación solo porque falte una definición
+        // CURADA — si la plantilla tiene un archivo oficial real
+        // (`plantilla_archivo_path`, la misma versión que el usuario
+        // descargó para llenar esta carga), se deriva una definición
+        // GENÉRICA real a partir de su estructura (ver
+        // AutoDefinicionService). Solo queda bloqueada la plantilla que
+        // ni siquiera tiene un archivo oficial del que partir.
+        $resolucion = DefinicionesPorPlantilla::resolverParaPrevalidar(
+            $carga['plantilla_slug'],
+            (string) $carga['plantilla_nombre'],
+            $carga['plantilla_archivo_path'] ?? null
+        );
+        $definicion = $resolucion['definicion'];
 
         if ($definicion === null) {
             http_response_code(422);
             echo 'Esta plantilla todavía no tiene una definición de prevalidación configurada '
-                . '(pendiente para una fase posterior).';
+                . 'y tampoco hay un archivo oficial de referencia disponible para derivar reglas '
+                . 'generales (pendiente para una fase posterior).';
 
             return;
         }
@@ -237,10 +251,24 @@ class PrevalidacionController extends Controller
 
         ActivityLogger::log((int) $user['id'], 'prevalidacion_consultada', 'prevalidaciones', (int) $prevalidacion['id']);
 
+        // Informativo únicamente (sección "D" de la tarea: nunca presentar
+        // una regla específica pendiente como si ya estuviera aplicada):
+        // se resuelve de nuevo, igual que en ejecutar(), para que la
+        // pantalla diga con honestidad si este resultado proviene de
+        // reglas curadas completas o de la validación general derivada
+        // del archivo oficial (sin catálogos, sin comparación contra
+        // Participantes, sin periodo).
+        $origenDefinicion = DefinicionesPorPlantilla::resolverParaPrevalidar(
+            $carga['plantilla_slug'],
+            (string) $carga['plantilla_nombre'],
+            $carga['plantilla_archivo_path'] ?? null
+        )['origen'];
+
         $this->view('prevalidacion.resultado', [
             'carga' => $carga,
             'prevalidacion' => $prevalidacion,
             'detalles' => $detalles,
+            'origenDefinicion' => $origenDefinicion,
         ]);
     }
 

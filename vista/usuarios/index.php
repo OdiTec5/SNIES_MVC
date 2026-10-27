@@ -6,6 +6,9 @@
 /** @var bool $esAdminActual */
 /** @var int|null $idUsuarioActual */
 /** @var array<int,bool> $idsElegiblesImpersonar */
+/** @var array<int,bool> $idsEliminables */
+/** @var int $totalSolicitudesPendientes */
+$enlaceRegistro = rtrim((string) config('app.url'), '/') . '/registro';
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -26,7 +29,43 @@
     <p>
         <a class="btn btn-primary" href="<?= e(url('admin/usuarios/crear')) ?>">+ Nuevo usuario</a>
         <a class="btn btn-secondary" href="<?= e(url('admin/roles')) ?>">Roles y permisos</a>
+        <a class="btn btn-secondary" href="<?= e(url('admin/solicitudes-registro')) ?>">
+            Solicitudes de registro
+            <?php if ($totalSolicitudesPendientes > 0): ?>
+                <span class="badge badge-warning"><?= $totalSolicitudesPendientes ?></span>
+            <?php endif; ?>
+        </a>
     </p>
+
+    <div class="form-card" style="max-width:100%">
+        <label for="enlace-registro">Registro público</label>
+        <p class="helper-text">Comparta este enlace con quien deba solicitar una cuenta. No requiere sesión.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <input class="form-control" id="enlace-registro" type="text" readonly
+                   style="flex:1;min-width:240px" value="<?= e($enlaceRegistro) ?>"
+                   onclick="this.select()">
+            <a class="btn btn-secondary btn-sm" href="<?= e($enlaceRegistro) ?>" target="_blank" rel="noopener">Abrir</a>
+            <button type="button" class="btn btn-secondary btn-sm" id="copiar-enlace-registro">Copiar</button>
+        </div>
+    </div>
+    <script>
+    (function () {
+        var boton = document.getElementById('copiar-enlace-registro');
+        var campo = document.getElementById('enlace-registro');
+        if (!boton || !campo) { return; }
+        boton.addEventListener('click', function () {
+            campo.select();
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(campo.value).catch(function () { document.execCommand('copy'); });
+            } else {
+                document.execCommand('copy');
+            }
+            var textoOriginal = boton.textContent;
+            boton.textContent = 'Copiado';
+            setTimeout(function () { boton.textContent = textoOriginal; }, 1500);
+        });
+    })();
+    </script>
 
     <form method="get" action="<?= e(url('admin/usuarios')) ?>" class="form-card" style="max-width:100%">
         <div class="card-grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));padding:0">
@@ -127,6 +166,21 @@
                                     <circle cx="16.5" cy="7.5" r=".5" fill="currentColor"></circle>
                                 </svg>
                             </a>
+
+                            <?php if (isset($idsEliminables[(int) $usuario['id']])): ?>
+                                <form method="post" action="<?= e(url('admin/usuarios/' . (int) $usuario['id'] . '/eliminar')) ?>" class="btn-form"
+                                      onsubmit="return confirm('¿Eliminar definitivamente a <?= e(addslashes($usuario['nombre'])) ?>? Esta acción no se puede deshacer.');">
+                                    <?= csrf_field() ?>
+                                    <button type="submit" class="icon-btn icon-btn--danger" title="Eliminar" aria-label="Eliminar usuario">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <polyline points="3 6 5 6 21 6"></polyline>
+                                            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                                            <path d="M10 11v6"></path><path d="M14 11v6"></path>
+                                            <path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"></path>
+                                        </svg>
+                                    </button>
+                                </form>
+                            <?php endif; ?>
 
                             <?php if ($esAdminActual && (int) $usuario['id'] !== $idUsuarioActual && isset($idsElegiblesImpersonar[(int) $usuario['id']])): ?>
                                 <form method="post" action="<?= e(url('admin/usuarios/' . (int) $usuario['id'] . '/impersonar')) ?>" class="btn-form"

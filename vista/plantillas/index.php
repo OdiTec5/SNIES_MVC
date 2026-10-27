@@ -58,10 +58,10 @@
                     <td>
                         <?php if (!$plantilla['tiene_archivo_activo']): ?>
                             <span class="badge badge-danger" title="No tiene ninguna versión activa con archivo cargado">Sin archivo</span>
-                        <?php elseif (!$plantilla['tiene_definicion']): ?>
-                            <span class="badge badge-muted" title="Tiene archivo, pero el motor de prevalidación todavía no tiene una definición configurada para esta plantilla">Sin definición</span>
+                        <?php elseif (!$plantilla['tiene_definicion_curada']): ?>
+                            <span class="badge badge-info" title="Tiene archivo oficial: puede ejecutar estructura, completitud y formato general derivados de su propio archivo. Catálogos, comparación contra Participantes y periodo quedan pendientes de configuración específica.">Validación general</span>
                         <?php else: ?>
-                            <span class="badge badge-success">Lista</span>
+                            <span class="badge badge-success" title="Tiene definición curada completa: incluye también reglas específicas (catálogos, Participantes, periodo, etc.)">Lista</span>
                         <?php endif; ?>
                     </td>
                     <td>

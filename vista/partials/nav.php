@@ -59,6 +59,7 @@ $navModulosActiva = $navEsActivo('/modulos');
 
 $navItemsConfiguracion = [
     ['usuarios.ver', 'admin/usuarios', 'Usuarios'],
+    ['usuarios.ver', 'admin/solicitudes-registro', 'Solicitudes de registro'],
     ['roles.ver', 'admin/roles', 'Roles y permisos'],
     ['instituciones.ver', 'admin/instituciones', 'Institución'],
     ['dependencias.ver', 'admin/dependencias', 'Dependencias'],
@@ -181,7 +182,16 @@ $navMisModulosActiva = $navEsActivo('/mis-modulos');
                             $navEtiqueta = $navRutaItem === 'admin/usuarios' ? 'Gestión de usuarios' : $navEtiqueta;
                         ?>
                             <?php if ($navTiene($navSlug)): ?>
-                                <a class="<?= $navEsActivo('/' . $navRutaItem) ? 'is-active' : '' ?>" href="<?= e(url($navRutaItem)) ?>"><?= e($navEtiqueta) ?></a>
+                                <a class="<?= $navEsActivo('/' . $navRutaItem) ? 'is-active' : '' ?>" href="<?= e(url($navRutaItem)) ?>">
+                                    <?= e($navEtiqueta) ?>
+                                    <?php if ($navRutaItem === 'admin/solicitudes-registro'):
+                                        $navSolicitudesPendientes = (new \Servicio\SolicitudRegistroService())->contarPendientes();
+                                    ?>
+                                        <?php if ($navSolicitudesPendientes > 0): ?>
+                                            <span class="badge badge-warning"><?= $navSolicitudesPendientes ?></span>
+                                        <?php endif; ?>
+                                    <?php endif; ?>
+                                </a>
                             <?php endif; ?>
                         <?php endforeach; ?>
                     </div>

@@ -51,13 +51,22 @@ class PlantillaController extends Controller
         // Sprint 4O: "identificar plantillas que todavía no tienen un
         // archivo o definición válida" — dos cosas distintas: (1) si
         // existe una versión activa con archivo, ya calculado arriba vía
-        // SQL; (2) si el motor de prevalidación tiene una definición real
-        // para el slug (DefinicionesPorPlantilla::paraSlug(), el mismo
-        // mecanismo que usa PrevalidacionController::ejecutar() — no se
-        // inventa una verificación nueva, se reutiliza la real).
+        // SQL; (2) si el motor de prevalidación tiene una definición
+        // CURADA a mano para el slug (DefinicionesPorPlantilla::paraSlug(),
+        // pura y sin E/S — deliberadamente NO se usa aquí
+        // resolverParaPrevalidar(), que abre el archivo Excel real: hacerlo
+        // en un listado de varias filas en cada carga de página sería
+        // costoso innecesariamente, ver docblock de ese método).
+        //
+        // Tarea "Completar la preparación de las 52 plantillas": una
+        // plantilla CON archivo pero SIN definición curada ya NO se
+        // presenta como "sin preparar" — ahora puede ejecutar la
+        // validación general derivada de su propio archivo oficial (ver
+        // AutoDefinicionService), así que la vista la marca como
+        // "Validación general" en vez de "Sin definición".
         foreach ($plantillas as &$plantilla) {
             $plantilla['tiene_archivo_activo'] = ((int) $plantilla['versiones_activas_con_archivo']) > 0;
-            $plantilla['tiene_definicion'] = DefinicionesPorPlantilla::paraSlug($plantilla['slug']) !== null;
+            $plantilla['tiene_definicion_curada'] = DefinicionesPorPlantilla::paraSlug($plantilla['slug']) !== null;
         }
         unset($plantilla);
 

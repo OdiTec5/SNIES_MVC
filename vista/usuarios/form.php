@@ -5,7 +5,14 @@
 /** @var array<int,array<string,mixed>> $dependencias */
 /** @var array<int,array<string,mixed>> $roles */
 /** @var array<string,string> $errores */
+/** @var list<string> $permisosEfectivos */
+/** @var array<int,array<string,mixed>> $modulosDisponibles */
+/** @var list<int> $modulosUsuario */
 $erroresPassword ??= [];
+$permisosEfectivos ??= [];
+$modulosDisponibles ??= [];
+$modulosUsuario ??= [];
+$mensajeAprobado ??= false;
 $esEdicion = $usuario !== null && isset($usuario['id']);
 $accion = $esEdicion ? url('admin/usuarios/' . (int) $usuario['id']) : url('admin/usuarios');
 ?>
@@ -23,6 +30,13 @@ $accion = $esEdicion ? url('admin/usuarios/' . (int) $usuario['id']) : url('admi
 <main class="container">
     <a class="back-link" href="<?= e(url('admin/usuarios')) ?>">&larr; Usuarios</a>
     <h1 class="page-title"><?= $esEdicion ? 'Editar usuario' : 'Nuevo usuario' ?></h1>
+
+    <?php if ($mensajeAprobado): ?>
+        <p class="alert alert-success">
+            Cuenta creada a partir de una solicitud de registro, sin roles ni módulos asignados.
+            Asígnelos a continuación para activar su acceso.
+        </p>
+    <?php endif; ?>
 
     <form method="post" action="<?= e($accion) ?>" class="form-card">
         <?= csrf_field() ?>
@@ -113,6 +127,48 @@ $accion = $esEdicion ? url('admin/usuarios/' . (int) $usuario['id']) : url('admi
     </form>
 
     <?php if ($esEdicion): ?>
+        <h2 class="section-title">Permisos efectivos</h2>
+        <p class="helper-text">
+            Resultado real de los roles asignados arriba — no se editan aquí directamente;
+            para cambiarlos, modifique los roles y guarde.
+        </p>
+        <p>
+            <?php if ($permisosEfectivos === []): ?>
+                <span class="badge badge-muted">Sin permisos</span>
+            <?php else: ?>
+                <?php foreach ($permisosEfectivos as $permisoSlug): ?>
+                    <span class="badge badge-muted"><?= e($permisoSlug) ?></span>
+                <?php endforeach; ?>
+            <?php endif; ?>
+        </p>
+
+        <h2 class="section-title">Módulos autorizados</h2>
+        <p class="helper-text">
+            Habilita el espacio de trabajo operativo de cada módulo (plantillas, cargas,
+            historial). No otorga permisos administrativos globales.
+        </p>
+        <form method="post" action="<?= e(url('admin/usuarios/' . (int) $usuario['id'] . '/modulos')) ?>" class="form-card">
+            <?= csrf_field() ?>
+            <?php if ($modulosDisponibles === []): ?>
+                <p>No hay módulos registrados.</p>
+            <?php else: ?>
+                <?php foreach ($modulosDisponibles as $modulo): ?>
+                    <div class="form-check">
+                        <input type="checkbox" id="modulo_<?= (int) $modulo['id'] ?>" name="modulos[]"
+                               value="<?= (int) $modulo['id'] ?>"
+                            <?= in_array((int) $modulo['id'], $modulosUsuario, true) ? 'checked' : '' ?>>
+                        <label for="modulo_<?= (int) $modulo['id'] ?>">
+                            <?= e($modulo['nombre']) ?>
+                            <?php if (((int) $modulo['activo']) !== 1): ?>
+                                <span class="badge badge-muted">Inactivo</span>
+                            <?php endif; ?>
+                        </label>
+                    </div>
+                <?php endforeach; ?>
+            <?php endif; ?>
+            <button type="submit" class="btn btn-secondary" style="margin-top:12px">Guardar módulos</button>
+        </form>
+
         <h2 class="section-title" id="restablecer-password">Restablecer contraseña</h2>
         <form method="post" action="<?= e(url('admin/usuarios/' . (int) $usuario['id'] . '/restablecer-password')) ?>" class="form-card">
             <?= csrf_field() ?>
