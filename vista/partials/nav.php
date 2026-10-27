@@ -22,6 +22,9 @@ $navPermisos = [];
 $navEsAdministrador = false;
 $navMensajesRecientes = [];
 $navMensajesNoLeidos = 0;
+$navImpersonacion = new \Servicio\ImpersonacionService();
+$navImpersonando = $navImpersonacion->activa();
+$navObjetivoImpersonado = $navImpersonando ? $navImpersonacion->objetivoActual() : null;
 
 if ($navUsuario !== null) {
     $navAuthz = new \Servicio\AuthorizationService();
@@ -95,6 +98,20 @@ $navMensajeriaActiva = $navEsActivo('/mensajeria');
 $navMisModulosActiva = $navEsActivo('/mis-modulos');
 ?>
 <?php if ($navUsuario !== null): ?>
+    <?php if ($navImpersonando && $navObjetivoImpersonado !== null): ?>
+        <div class="impersonation-banner">
+            <span class="impersonation-banner__texto">
+                Estás accediendo como <strong><?= e($navObjetivoImpersonado['nombre']) ?></strong>
+                (<?= e($navObjetivoImpersonado['email']) ?>) mediante impersonación administrativa.
+            </span>
+            <form method="post" action="<?= e(url('impersonacion/finalizar')) ?>">
+                <?= csrf_field() ?>
+                <button type="submit" class="btn btn-sm impersonation-banner__boton">Volver a mi sesión de administrador</button>
+            </form>
+        </div>
+        <script>document.documentElement.classList.add('is-impersonating');</script>
+    <?php endif; ?>
+
     <aside class="app-sidebar">
         <div class="app-sidebar__brand">
             <a class="app-sidebar__brand-link" href="<?= e(url('dashboard')) ?>">
@@ -156,7 +173,13 @@ $navMisModulosActiva = $navEsActivo('/mis-modulos');
                             <a class="<?= $navPlantillasAdminActiva ? 'is-active' : '' ?>" href="<?= e(url('admin/plantillas')) ?>">Gestión de plantillas</a>
                             <a class="<?= $navModulosActiva ? 'is-active' : '' ?>" href="<?= e(url('modulos')) ?>">Módulos</a>
                         <?php endif; ?>
-                        <?php foreach ($navItemsConfiguracion as [$navSlug, $navRutaItem, $navEtiqueta]): ?>
+                        <?php foreach ($navItemsConfiguracion as [$navSlug, $navRutaItem, $navEtiqueta]):
+                            // "Usuarios" -> "Gestión de usuarios" (Sprint de impersonación):
+                            // mismo permiso, misma ruta, solo cambia la etiqueta visible,
+                            // ahora que /admin/usuarios centraliza roles, contraseñas e
+                            // impersonación además del CRUD de cuentas.
+                            $navEtiqueta = $navRutaItem === 'admin/usuarios' ? 'Gestión de usuarios' : $navEtiqueta;
+                        ?>
                             <?php if ($navTiene($navSlug)): ?>
                                 <a class="<?= $navEsActivo('/' . $navRutaItem) ? 'is-active' : '' ?>" href="<?= e(url($navRutaItem)) ?>"><?= e($navEtiqueta) ?></a>
                             <?php endif; ?>

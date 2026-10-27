@@ -113,7 +113,7 @@ $accion = $esEdicion ? url('admin/usuarios/' . (int) $usuario['id']) : url('admi
     </form>
 
     <?php if ($esEdicion): ?>
-        <h2 class="section-title">Restablecer contraseña</h2>
+        <h2 class="section-title" id="restablecer-password">Restablecer contraseña</h2>
         <form method="post" action="<?= e(url('admin/usuarios/' . (int) $usuario['id'] . '/restablecer-password')) ?>" class="form-card">
             <?= csrf_field() ?>
 

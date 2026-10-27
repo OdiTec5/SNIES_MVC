@@ -13,8 +13,9 @@
 <?php require base_path('vista/partials/nav.php'); ?>
 
 <main class="container">
-    <a class="back-link" href="<?= e(url('dashboard')) ?>">&larr; Panel</a>
+    <a class="back-link" href="<?= e(url('admin/usuarios')) ?>">&larr; Gestión de usuarios</a>
     <h1 class="page-title">Roles y permisos</h1>
+    <p class="page-subtitle">Los permisos de este proyecto se administran por rol (no hay permisos directos por usuario); asigne roles a cada cuenta desde su ficha en Gestión de usuarios.</p>
 
     <p><a class="btn btn-primary" href="<?= e(url('admin/roles/crear')) ?>">+ Nuevo rol</a></p>
 

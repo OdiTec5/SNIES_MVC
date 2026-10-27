@@ -9,6 +9,7 @@ use Nucleo\Database;
 use Servicio\ActivityLogger;
 use Servicio\AuthorizationService;
 use Servicio\AuthService;
+use Servicio\ImpersonacionService;
 
 /**
  * "Mi perfil": datos propios de solo lectura (nombre, correo,
@@ -37,6 +38,19 @@ class PerfilController extends Controller
     public function actualizarPassword(): void
     {
         require_auth();
+
+        // Sprint de impersonación, sección 5: durante una impersonación,
+        // `$_SESSION['auth_user']` ES el usuario objetivo — sin este
+        // bloqueo, el administrador podría cambiar la contraseña del
+        // objetivo a través de "Mi perfil" en vez de la suya propia. Se
+        // bloquea explícitamente, sin importar qué usuario esté activo.
+        if ((new ImpersonacionService())->activa()) {
+            http_response_code(403);
+            echo 'No se puede cambiar la contraseña del usuario objetivo durante una sesión de impersonación.';
+
+            return;
+        }
+
         $this->verifyCsrfOrFail();
 
         $usuario = $this->usuarioActual();

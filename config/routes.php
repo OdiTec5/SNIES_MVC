@@ -9,6 +9,7 @@ use Controlador\ConfiguracionController;
 use Controlador\DashboardController;
 use Controlador\DependenciaController;
 use Controlador\HomeController;
+use Controlador\ImpersonacionController;
 use Controlador\InstitucionController;
 use Controlador\MensajeController;
 use Controlador\MiModuloController;
@@ -101,6 +102,13 @@ return function (Router $router): void {
     $router->post('/admin/usuarios/{id}/activar', [UsuarioController::class, 'activar']);
     $router->post('/admin/usuarios/{id}/desactivar', [UsuarioController::class, 'desactivar']);
     $router->post('/admin/usuarios/{id}/restablecer-password', [UsuarioController::class, 'restablecerPassword']);
+
+    // Impersonación (Sprint "Gestión integral de usuarios..."): solo el
+    // rol admin puede iniciarla; finalizarla está disponible para
+    // cualquier sesión autenticada porque, durante la impersonación, la
+    // sesión activa ES la del usuario objetivo (ver ImpersonacionController).
+    $router->post('/admin/usuarios/{id}/impersonar', [ImpersonacionController::class, 'iniciar']);
+    $router->post('/impersonacion/finalizar', [ImpersonacionController::class, 'finalizar']);
 
     // Administración — Roles y permisos
     $router->get('/admin/roles', [RolController::class, 'index']);

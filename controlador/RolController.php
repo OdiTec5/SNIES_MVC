@@ -9,6 +9,7 @@ use Nucleo\Database;
 use PDOException;
 use Servicio\ActivityLogger;
 use Servicio\AuthService;
+use Servicio\ImpersonacionService;
 
 /**
  * Nota: la tabla `roles` no tiene columna `activo` en el esquema actual,
@@ -48,6 +49,11 @@ class RolController extends Controller
     public function store(): void
     {
         require_permission('roles.gestionar');
+
+        if ($this->bloquearSiImpersonando()) {
+            return;
+        }
+
         $this->verifyCsrfOrFail();
 
         [$valores, $permisosSeleccionados, $errores] = $this->validar($_POST);
@@ -122,6 +128,11 @@ class RolController extends Controller
     public function update(string $id): void
     {
         require_permission('roles.gestionar');
+
+        if ($this->bloquearSiImpersonando()) {
+            return;
+        }
+
         $this->verifyCsrfOrFail();
 
         $rolId = (int) $id;
@@ -293,6 +304,19 @@ class RolController extends Controller
     {
         $user = (new AuthService())->user();
         ActivityLogger::log($user['id'] ?? null, $accion, 'roles', $rolId, $descripcion);
+    }
+
+    /** Ver UsuarioController::bloquearSiImpersonando() — misma garantía, aplicada a roles/permisos. */
+    private function bloquearSiImpersonando(): bool
+    {
+        if (!(new ImpersonacionService())->activa()) {
+            return false;
+        }
+
+        http_response_code(403);
+        echo 'Esta acción no está disponible durante una sesión de impersonación.';
+
+        return true;
     }
 
     private function notFound(): void

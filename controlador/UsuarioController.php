@@ -10,34 +10,90 @@ use PDOException;
 use Servicio\ActivityLogger;
 use Servicio\AuthorizationService;
 use Servicio\AuthService;
+use Servicio\ImpersonacionService;
 
 class UsuarioController extends Controller
 {
     private const PASSWORD_MIN = 8;
 
+    /**
+     * Gestión de usuarios (Sprint "Gestión integral de usuarios..."):
+     * listado con búsqueda (nombre/correo) y filtros (estado, rol) vía
+     * querystring — mismo patrón ya usado por ActividadController::index().
+     * No se inventan columnas nuevas: `total_modulos` es un conteo real
+     * sobre `usuario_modulo` (Sprint 4P), ya existente.
+     */
     public function index(): void
     {
         require_permission('usuarios.ver');
 
+        $q = trim((string) ($_GET['q'] ?? ''));
+        $estadoFiltro = (string) ($_GET['estado'] ?? '');
+        $rolFiltro = ((string) ($_GET['rol'] ?? '')) === '' ? null : (int) $_GET['rol'];
+
+        $condiciones = [];
+        $parametros = [];
+
+        if ($q !== '') {
+            $condiciones[] = '(u.nombre LIKE :q OR u.email LIKE :q)';
+            $parametros['q'] = '%' . $q . '%';
+        }
+
+        if ($estadoFiltro === '1' || $estadoFiltro === '0') {
+            $condiciones[] = 'u.activo = :estado';
+            $parametros['estado'] = (int) $estadoFiltro;
+        }
+
+        if ($rolFiltro !== null) {
+            $condiciones[] = 'u.id IN (SELECT user_id FROM usuario_rol WHERE rol_id = :rol_id)';
+            $parametros['rol_id'] = $rolFiltro;
+        }
+
+        $where = $condiciones === [] ? '' : ('WHERE ' . implode(' AND ', $condiciones));
+
         $pdo = Database::getConnection();
-        $usuarios = $pdo->query(
+        $stmt = $pdo->prepare(
             "SELECT u.id, u.nombre, u.email, u.activo, u.created_at,
                     i.nombre AS institucion_nombre, d.nombre AS dependencia_nombre,
-                    GROUP_CONCAT(r.nombre ORDER BY r.nombre SEPARATOR ', ') AS roles_nombres
+                    GROUP_CONCAT(DISTINCT r.nombre ORDER BY r.nombre SEPARATOR ', ') AS roles_nombres,
+                    (SELECT COUNT(*) FROM usuario_modulo um WHERE um.user_id = u.id) AS total_modulos
              FROM users u
              LEFT JOIN instituciones i ON i.id = u.institucion_id
              LEFT JOIN dependencias d ON d.id = u.dependencia_id
              LEFT JOIN usuario_rol ur ON ur.user_id = u.id
              LEFT JOIN roles r ON r.id = ur.rol_id
+             {$where}
              GROUP BY u.id, u.nombre, u.email, u.activo, u.created_at, i.nombre, d.nombre
              ORDER BY u.nombre ASC"
-        )->fetchAll();
+        );
+        $stmt->execute($parametros);
+        $usuarios = $stmt->fetchAll();
 
-        $idsAdmin = array_flip((new AuthorizationService())->idsConRol('admin'));
+        $authz = new AuthorizationService();
+        $idsAdmin = array_flip($authz->idsConRol('admin'));
+
+        $usuarioActual = (new AuthService())->user();
+        $esAdminActual = $usuarioActual !== null && $authz->hasRole((int) $usuarioActual['id'], 'admin');
 
         $this->view('usuarios.index', [
             'usuarios' => $usuarios,
             'idsAdmin' => $idsAdmin,
+            'roles' => $this->roles(),
+            'filtros' => ['q' => $q, 'estado' => $estadoFiltro, 'rol' => $rolFiltro],
+            'esAdminActual' => $esAdminActual,
+            'idUsuarioActual' => $usuarioActual !== null ? (int) $usuarioActual['id'] : null,
+            // Elegible para impersonación = activo y sin rol admin, mismo
+            // criterio real que ImpersonacionService::elegible() — se
+            // recalcula aquí solo para decidir qué botón mostrar; el
+            // servidor vuelve a verificarlo de forma independiente en
+            // ImpersonacionController::iniciar().
+            'idsElegiblesImpersonar' => array_flip(array_map(
+                static fn (array $u): int => (int) $u['id'],
+                array_filter(
+                    $usuarios,
+                    static fn (array $u): bool => ((int) $u['activo']) === 1 && !isset($idsAdmin[(int) $u['id']])
+                )
+            )),
         ]);
     }
 
@@ -58,6 +114,11 @@ class UsuarioController extends Controller
     public function store(): void
     {
         require_permission('usuarios.gestionar');
+
+        if ($this->bloquearSiImpersonando()) {
+            return;
+        }
+
         $this->verifyCsrfOrFail();
 
         [$valores, $rolesSeleccionados, $errores] = $this->validar($_POST, esCreacion: true);
@@ -145,6 +206,11 @@ class UsuarioController extends Controller
     public function update(string $id): void
     {
         require_permission('usuarios.gestionar');
+
+        if ($this->bloquearSiImpersonando()) {
+            return;
+        }
+
         $this->verifyCsrfOrFail();
 
         $usuarioId = (int) $id;
@@ -230,6 +296,11 @@ class UsuarioController extends Controller
     public function restablecerPassword(string $id): void
     {
         require_permission('usuarios.gestionar');
+
+        if ($this->bloquearSiImpersonando()) {
+            return;
+        }
+
         $this->verifyCsrfOrFail();
 
         $usuarioId = (int) $id;
@@ -279,6 +350,11 @@ class UsuarioController extends Controller
     private function cambiarEstado(string $id, int $activo, string $accion): void
     {
         require_permission('usuarios.gestionar');
+
+        if ($this->bloquearSiImpersonando()) {
+            return;
+        }
+
         $this->verifyCsrfOrFail();
 
         $usuarioId = (int) $id;
@@ -457,6 +533,25 @@ class UsuarioController extends Controller
     {
         $user = (new AuthService())->user();
         ActivityLogger::log($user['id'] ?? null, $accion, 'users', $usuarioId, $descripcion);
+    }
+
+    /**
+     * Guarda de seguridad explícita (sprint de impersonación, sección 4.4):
+     * una sesión impersonada nunca debe poder crear/editar cuentas,
+     * cambiar roles o restablecer contraseñas — ni siquiera si el rol real
+     * del usuario objetivo tuviera por error el permiso
+     * 'usuarios.gestionar'. No se confía solo en el permiso del objetivo.
+     */
+    private function bloquearSiImpersonando(): bool
+    {
+        if (!(new ImpersonacionService())->activa()) {
+            return false;
+        }
+
+        http_response_code(403);
+        echo 'Esta acción no está disponible durante una sesión de impersonación.';
+
+        return true;
     }
 
     private function notFound(): void

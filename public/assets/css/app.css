@@ -43,6 +43,14 @@
     --color-success: #15803d;
     --color-success-bg: #eafaf0;
     --color-success-border: #bfe7cd;
+    /* Pareja info/warning/purple: solo para los botones de acción con
+       icono (tabla de usuarios) — mismo patrón claro-fondo/oscuro-icono
+       que danger/success de arriba, no literales sueltos en los componentes. */
+    --color-info: #1d6fd1;
+    --color-info-bg: #eaf2fd;
+    --color-warning-bg: #fdf1e8;
+    --color-purple: #7c3aed;
+    --color-purple-bg: #f3ecfd;
     --color-muted-bg: #eef1f4;
     --color-muted-text: #55636f;
     --color-highlight-bg: #f7faff;
@@ -95,6 +103,11 @@
         --color-success: #4ade80;
         --color-success-bg: #0f2e1c;
         --color-success-border: #1c4a30;
+        --color-info: #5b9bf2;
+        --color-info-bg: #16263d;
+        --color-warning-bg: #3a2b18;
+        --color-purple: #b79cf5;
+        --color-purple-bg: #2a2140;
         --color-muted-bg: #232e3d;
         --color-muted-text: #9fb0c3;
         --color-highlight-bg: #17293f;
@@ -123,6 +136,11 @@
     --color-success: #4ade80;
     --color-success-bg: #0f2e1c;
     --color-success-border: #1c4a30;
+    --color-info: #5b9bf2;
+    --color-info-bg: #16263d;
+    --color-warning-bg: #3a2b18;
+    --color-purple: #b79cf5;
+    --color-purple-bg: #2a2140;
     --color-muted-bg: #232e3d;
     --color-muted-text: #9fb0c3;
     --color-highlight-bg: #17293f;
@@ -199,6 +217,55 @@ a:hover { text-decoration: underline; }
     width: min(calc(100% - var(--sidebar-width) - 28px), 1500px);
     max-width: none;
     transition: margin-left 0.15s ease, width 0.15s ease;
+}
+
+/* ---------- Banda de impersonación (Sprint "Gestión integral de usuarios...") ----------
+   Franja fija de 36px en la parte superior, visible en toda la aplicación
+   mientras dure la impersonación. La clase `is-impersonating` la fija
+   nav.php en <html> de forma síncrona (mismo patrón que
+   html.sidebar-collapsed / public/assets/js/sidebar.js) ANTES de que el
+   navegador pinte el sidebar/cabecera fijos de abajo, para desplazarlos
+   36px y que no queden tapados por la banda. */
+.impersonation-banner {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 2000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    min-height: 36px;
+    padding: 6px 16px;
+    background: var(--color-brand-orange);
+    color: #fff;
+    font-size: 0.85rem;
+    text-align: center;
+}
+
+.impersonation-banner__boton {
+    background: rgba(255, 255, 255, 0.18);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    white-space: nowrap;
+}
+
+.impersonation-banner__boton:hover {
+    background: rgba(255, 255, 255, 0.3);
+}
+
+html.is-impersonating .app-sidebar {
+    top: 36px;
+}
+
+html.is-impersonating .app-header {
+    top: 36px;
+}
+
+html.is-impersonating .app-sidebar ~ .container {
+    margin-top: 92px;
 }
 
 /* Menú "recogido" (sección 6, franja angosta con solo iconos). La clase
@@ -711,6 +778,18 @@ html.sidebar-collapsed .app-sidebar__group summary {
         height: 56px;
     }
 
+    /* En este punto de ruptura el sidebar/cabecera ya son estáticos (ver
+       reglas de arriba): la banda de impersonación, en flujo normal
+       (position: static), ya los desplaza por sí sola sin necesidad de
+       ningún margen/top adicional. */
+    .impersonation-banner {
+        position: static;
+    }
+
+    html.is-impersonating .app-sidebar ~ .container {
+        margin-top: 0;
+    }
+
     html.sidebar-collapsed .app-sidebar__label,
     html.sidebar-collapsed .app-sidebar__group summary::after {
         display: inline;
@@ -984,6 +1063,101 @@ html.sidebar-collapsed .app-sidebar__group summary {
 .badge-danger {
     background: var(--color-danger-bg);
     color: var(--color-danger);
+}
+
+/* ---------- Botones de acción con icono (tabla de usuarios) ----------
+   Referencia visual aportada por el usuario (sprint de impersonación):
+   acciones por fila como círculos de icono en vez de botones de texto,
+   para una tabla densa y más legible. Cada acción POST sigue siendo un
+   <form> real con CSRF — solo cambia la presentación del botón/enlace. */
+.icon-btn-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: none;
+    cursor: pointer;
+    text-decoration: none;
+    transition: filter 0.12s ease, transform 0.12s ease;
+}
+
+.icon-btn:hover {
+    filter: brightness(0.93);
+    transform: translateY(-1px);
+}
+
+.icon-btn svg {
+    width: 15px;
+    height: 15px;
+}
+
+.icon-btn--edit {
+    background: var(--color-info-bg);
+    color: var(--color-info);
+}
+
+.icon-btn--success {
+    background: var(--color-success-bg);
+    color: var(--color-success);
+}
+
+.icon-btn--danger {
+    background: var(--color-danger-bg);
+    color: var(--color-danger);
+}
+
+.icon-btn--warning {
+    background: var(--color-warning-bg);
+    color: var(--color-brand-orange);
+}
+
+.icon-btn--impersonate {
+    background: var(--color-purple-bg);
+    color: var(--color-purple);
+}
+
+/* Interruptor de estado (activo/inactivo), mismo look que la referencia
+   visual: sigue siendo un <button type="submit"> real dentro de un
+   <form> POST con CSRF — el estilo de "switch" es puramente visual. */
+.state-switch {
+    position: relative;
+    width: 42px;
+    height: 24px;
+    border-radius: 999px;
+    border: none;
+    cursor: pointer;
+    background: var(--color-muted-bg);
+    padding: 0;
+    transition: background 0.15s ease;
+}
+
+.state-switch--on {
+    background: var(--color-success);
+}
+
+.state-switch__knob {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: var(--shadow-sm);
+    transition: left 0.15s ease;
+}
+
+.state-switch--on .state-switch__knob {
+    left: 21px;
 }
 
 /* ---------- Métricas del dashboard ---------- */
