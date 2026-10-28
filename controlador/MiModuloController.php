@@ -66,24 +66,18 @@ class MiModuloController extends Controller
         $this->view('mi_modulo.index', ['modulos' => $modulos]);
     }
 
+    /**
+     * Sprint "Simplificación de plantillas...": la pantalla intermedia de
+     * estadísticas + 3 botones genéricos (resumen.php, ya eliminada) se
+     * retira — entrar a un módulo lleva DIRECTAMENTE a las tarjetas de sus
+     * plantillas oficiales, que ahora incluyen sus propias acciones de
+     * carga/historial por plantilla. `mostrar()` delega en `plantillas()`
+     * en vez de duplicar su consulta — misma ruta/permiso de siempre
+     * (`/mis-modulos/{id}`), solo cambia qué vista renderiza.
+     */
     public function mostrar(string $id): void
     {
-        require_permission('cargas.ver');
-
-        $modulo = $this->moduloAutorizado((int) $id);
-
-        if ($modulo === null) {
-            return;
-        }
-
-        $cargaService = new CargaService();
-        $cargas = $cargaService->porModulo($modulo['id']);
-
-        $this->view('mi_modulo.resumen', [
-            'modulo' => $modulo,
-            'totalPlantillas' => $this->contarPlantillasActivas($modulo['id']),
-            'totalCargas' => count($cargas),
-        ]);
+        $this->plantillas($id);
     }
 
     public function plantillas(string $id): void
@@ -154,13 +148,39 @@ class MiModuloController extends Controller
 
         $cargaService = new CargaService();
 
+        // Sprint "Simplificación de plantillas...": cuando el formulario se
+        // abre desde la acción "Cargar archivo" de UNA tarjeta concreta
+        // (?plantilla_id=), el <select> de plantilla/versión se acota a esa
+        // plantilla — nunca a las demás del mismo módulo. Un plantilla_id
+        // inválido o de otro módulo se ignora en silencio y se cae de
+        // vuelta al formulario general del módulo (mismo comportamiento de
+        // siempre), nunca se bloquea la carga por eso.
+        [$plantilla, $versiones] = $this->resolverPlantillaFiltro($_GET['plantilla_id'] ?? null, $modulo['id'], $cargaService);
+
+        // Sin ?plantilla_id= (enlace general "Cargar archivo"), resolverPlantillaFiltro()
+        // devuelve [] a propósito — aquí se completa con TODAS las versiones
+        // disponibles del módulo, igual que ya hace cargar() en su
+        // re-render de errores. Antes de este fix, el formulario general
+        // quedaba siempre vacío aunque el módulo sí tuviera plantillas con
+        // versión activa.
+        if ($plantilla === null) {
+            $versiones = $cargaService->versionesDisponiblesPorModulo($modulo['id']);
+        }
+
+        $valores = [];
+
+        if ($plantilla !== null && count($versiones) === 1) {
+            $valores['plantilla_version_id'] = (string) $versiones[0]['id'];
+        }
+
         $this->view('mi_modulo.cargar', [
             'modulo' => $modulo,
-            'versiones' => $cargaService->versionesDisponiblesPorModulo($modulo['id']),
+            'plantillaFiltro' => $plantilla,
+            'versiones' => $versiones,
             'periodos' => $cargaService->periodosActivos(),
             'dependencias' => $cargaService->dependenciasDeInstitucion((int) $usuario['institucion_id']),
             'dependenciaUsuario' => (int) $usuario['dependencia_id'],
-            'valores' => [],
+            'valores' => $valores,
             'errores' => [],
         ]);
     }
@@ -191,6 +211,8 @@ class MiModuloController extends Controller
         }
 
         $cargaService = new CargaService();
+
+        [$plantillaFiltro, $versionesFiltro] = $this->resolverPlantillaFiltro($_POST['plantilla_id'] ?? null, $modulo['id'], $cargaService);
 
         $errores = [];
         $plantillaVersionId = (int) ($_POST['plantilla_version_id'] ?? 0);
@@ -230,7 +252,8 @@ class MiModuloController extends Controller
 
             $this->view('mi_modulo.cargar', [
                 'modulo' => $modulo,
-                'versiones' => $cargaService->versionesDisponiblesPorModulo($modulo['id']),
+                'plantillaFiltro' => $plantillaFiltro,
+                'versiones' => $versionesFiltro !== [] ? $versionesFiltro : $cargaService->versionesDisponiblesPorModulo($modulo['id']),
                 'periodos' => $cargaService->periodosActivos(),
                 'dependencias' => $cargaService->dependenciasDeInstitucion((int) $usuario['institucion_id']),
                 'dependenciaUsuario' => (int) $usuario['dependencia_id'],
@@ -267,7 +290,8 @@ class MiModuloController extends Controller
 
         ActivityLogger::log((int) $usuario['id'], 'carga_creada', 'cargas', $cargaId);
 
-        redirect('/mis-modulos/' . $modulo['id'] . '/cargas');
+        $destino = '/mis-modulos/' . $modulo['id'] . '/cargas';
+        redirect($plantillaFiltro !== null ? $destino . '?plantilla_id=' . $plantillaFiltro['id'] : $destino);
     }
 
     public function cargas(string $id): void
@@ -280,10 +304,58 @@ class MiModuloController extends Controller
             return;
         }
 
+        $cargaService = new CargaService();
+
+        // Igual criterio que cargarForm(): ?plantilla_id= acota el
+        // historial a UNA tarjeta concreta; inválido o de otro módulo se
+        // ignora y se cae de vuelta al historial completo del módulo.
+        [$plantilla, ] = $this->resolverPlantillaFiltro($_GET['plantilla_id'] ?? null, $modulo['id'], $cargaService);
+
         $this->view('mi_modulo.cargas', [
             'modulo' => $modulo,
-            'cargas' => (new CargaService())->porModulo($modulo['id']),
+            'plantillaFiltro' => $plantilla,
+            'cargas' => $plantilla !== null ? $cargaService->porPlantilla($plantilla['id']) : $cargaService->porModulo($modulo['id']),
         ]);
+    }
+
+    /**
+     * Resuelve de forma segura el parámetro opcional plantilla_id (GET o
+     * POST, según la acción) contra el módulo ya autorizado: nunca confía
+     * en el valor crudo. Un valor ausente, no numérico, o de una plantilla
+     * que no pertenece a este módulo, se trata igual — "sin filtro" — en
+     * vez de bloquear la pantalla.
+     *
+     * @return array{0: ?array<string,mixed>, 1: list<array<string,mixed>>}
+     */
+    private function resolverPlantillaFiltro(mixed $plantillaIdCrudo, int $moduloId, CargaService $cargaService): array
+    {
+        $plantillaId = $plantillaIdCrudo === null || $plantillaIdCrudo === '' ? null : (int) $plantillaIdCrudo;
+
+        if ($plantillaId === null) {
+            return [null, []];
+        }
+
+        $plantilla = $this->plantillaDelModulo($plantillaId, $moduloId);
+
+        if ($plantilla === null) {
+            return [null, []];
+        }
+
+        return [$plantilla, $cargaService->versionesDisponiblesPorPlantilla($plantillaId)];
+    }
+
+    /**
+     * @return array<string,mixed>|null
+     */
+    private function plantillaDelModulo(int $plantillaId, int $moduloId): ?array
+    {
+        $stmt = Database::getConnection()->prepare(
+            'SELECT id, nombre FROM plantillas WHERE id = :id AND modulo_id = :modulo_id'
+        );
+        $stmt->execute(['id' => $plantillaId, 'modulo_id' => $moduloId]);
+        $plantilla = $stmt->fetch();
+
+        return $plantilla === false ? null : $plantilla;
     }
 
     /**
@@ -315,16 +387,6 @@ class MiModuloController extends Controller
         }
 
         return $modulo;
-    }
-
-    private function contarPlantillasActivas(int $moduloId): int
-    {
-        $stmt = Database::getConnection()->prepare(
-            'SELECT COUNT(*) FROM plantillas WHERE modulo_id = :modulo_id AND activa = 1'
-        );
-        $stmt->execute(['modulo_id' => $moduloId]);
-
-        return (int) $stmt->fetchColumn();
     }
 
     /**

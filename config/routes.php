@@ -11,9 +11,12 @@ use Controlador\DependenciaController;
 use Controlador\HomeController;
 use Controlador\ImpersonacionController;
 use Controlador\InstitucionController;
+use Controlador\ManualAdminController;
+use Controlador\ManualController;
 use Controlador\MensajeController;
 use Controlador\MiModuloController;
 use Controlador\ModuloController;
+use Controlador\ParticipanteController;
 use Controlador\PeriodoController;
 use Controlador\PerfilController;
 use Controlador\PlantillaCatalogoController;
@@ -43,6 +46,20 @@ return function (Router $router): void {
     $router->post('/registro', [SolicitudRegistroController::class, 'store']);
 
     $router->get('/dashboard', [DashboardController::class, 'index']);
+
+    // Manuales: descarga directa, sin permisos administrativos
+    // adicionales — ver docblock de ManualController. La administración
+    // (cargar/reemplazar) vive aparte, bajo /admin/manuales.
+    $router->get('/manuales/prevalidador', [ManualController::class, 'descargarPrevalidador']);
+    $router->get('/manuales/validacion/descargar', [ManualController::class, 'descargarValidacion']);
+    $router->get('/manuales/conceptos/descargar', [ManualController::class, 'descargarConceptos']);
+
+    // Administración — Manuales SNIES (sprint "Gestión administrativa de
+    // los dos manuales SNIES"): cargar/reemplazar, gated por
+    // 'configuraciones.ver'/'configuraciones.gestionar' — ver docblock de
+    // ManualAdminController.
+    $router->get('/admin/manuales', [ManualAdminController::class, 'index']);
+    $router->post('/admin/manuales/{tipo}/subir', [ManualAdminController::class, 'subir']);
 
     // Espacio de trabajo por módulo (Sprint 4P) — uso operativo del día a
     // día, distinto de /modulos y /admin/plantillas (administración).
@@ -176,4 +193,14 @@ return function (Router $router): void {
     // Mi perfil
     $router->get('/perfil', [PerfilController::class, 'mostrar']);
     $router->post('/perfil/password', [PerfilController::class, 'actualizarPassword']);
+
+    // Participantes (sprint "...acceso universal a participantes"):
+    // consulta/creación/actualización directa del maestro — accesible para
+    // cualquier usuario autenticado con el permiso 'participantes.ver'/
+    // 'participantes.gestionar', asignado a todos los roles existentes.
+    $router->get('/participantes', [ParticipanteController::class, 'index']);
+    $router->get('/participantes/crear', [ParticipanteController::class, 'create']);
+    $router->post('/participantes', [ParticipanteController::class, 'store']);
+    $router->get('/participantes/{id}/editar', [ParticipanteController::class, 'edit']);
+    $router->post('/participantes/{id}', [ParticipanteController::class, 'update']);
 };

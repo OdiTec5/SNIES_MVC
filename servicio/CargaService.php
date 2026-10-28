@@ -94,6 +94,59 @@ class CargaService
     }
 
     /**
+     * Igual que porModulo(), pero acotado a una única plantilla — para que
+     * cada tarjeta del espacio de trabajo (sprint "Simplificación de
+     * plantillas...") pueda ofrecer su propio historial, sin mostrar las
+     * cargas de las demás plantillas del módulo. El filtrado por módulo
+     * autorizado sigue haciéndose en el controlador, igual que porModulo().
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function porPlantilla(int $plantillaId): array
+    {
+        $stmt = Database::getConnection()->prepare(
+            'SELECT c.id, c.nombre_archivo_original, c.created_at, c.user_id,
+                    u.nombre AS usuario_nombre,
+                    pl.nombre AS plantilla_nombre, pv.version,
+                    pe.nombre AS periodo_nombre, e.nombre AS estado_nombre, e.color AS estado_color
+             FROM cargas c
+             INNER JOIN users u ON u.id = c.user_id
+             INNER JOIN plantilla_versiones pv ON pv.id = c.plantilla_version_id
+             INNER JOIN plantillas pl ON pl.id = pv.plantilla_id
+             INNER JOIN periodos pe ON pe.id = c.periodo_id
+             INNER JOIN estados e ON e.id = c.estado_id
+             WHERE pl.id = :plantilla_id
+             ORDER BY c.created_at DESC'
+        );
+        $stmt->execute(['plantilla_id' => $plantillaId]);
+
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * Igual que versionesDisponiblesPorModulo(), pero acotado a una única
+     * plantilla — para que el formulario de carga abierto desde una
+     * tarjeta específica solo ofrezca las versiones de ESA plantilla,
+     * nunca las de otra plantilla del mismo módulo.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function versionesDisponiblesPorPlantilla(int $plantillaId): array
+    {
+        $stmt = Database::getConnection()->prepare(
+            'SELECT pv.id, pv.version, pl.nombre AS plantilla_nombre
+             FROM plantilla_versiones pv
+             INNER JOIN plantillas pl ON pl.id = pv.plantilla_id
+             INNER JOIN modulos m ON m.id = pl.modulo_id
+             WHERE pv.activa = 1 AND pl.activa = 1 AND m.activo = 1 AND pl.id = :plantilla_id
+             ORDER BY pv.version ASC'
+        );
+        $stmt->execute(['plantilla_id' => $plantillaId]);
+
+        return $stmt->fetchAll();
+    }
+
+    /**
      * Igual que versionesDisponibles(), pero acotado a un único módulo —
      * para el formulario de carga del espacio de trabajo (Sprint 4P), que
      * solo debe ofrecer plantillas del módulo que se está usando.

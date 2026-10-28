@@ -56,19 +56,27 @@ $navEsActivo = static function (string $ruta, bool $exacta = false) use ($navRut
 $navPlantillasAdminActiva = $navEsActivo('/admin/plantillas')
     || str_starts_with($navRutaActual, '/plantillas/');
 $navModulosActiva = $navEsActivo('/modulos');
+$navManualesAdminActiva = $navEsActivo('/admin/manuales');
 
+// "AJUSTE ADMINISTRATIVO — Simplificar navegación": Solicitudes de
+// registro y Roles y permisos dejan de ser enlaces independientes del
+// menú — siguen existiendo como rutas y permisos propios sin ningún
+// cambio (RolController/SolicitudRegistroController, 'roles.ver'/
+// 'usuarios.ver'), pero ahora solo se llega a ellos desde los botones ya
+// existentes dentro de "Gestión de usuarios" (ver vista/usuarios/index.php).
+// Quitarlos de aquí es puramente visual: ocultar un enlace nunca
+// sustituye la autorización real de cada ruta.
 $navItemsConfiguracion = [
     ['usuarios.ver', 'admin/usuarios', 'Usuarios'],
-    ['usuarios.ver', 'admin/solicitudes-registro', 'Solicitudes de registro'],
-    ['roles.ver', 'admin/roles', 'Roles y permisos'],
     ['instituciones.ver', 'admin/instituciones', 'Institución'],
     ['dependencias.ver', 'admin/dependencias', 'Dependencias'],
     ['periodos.ver', 'admin/periodos', 'Periodos'],
     ['configuraciones.ver', 'admin/configuracion', 'Configuración del sistema'],
+    ['configuraciones.ver', 'admin/manuales', 'Manuales SNIES'],
     ['actividad.ver', 'admin/actividad', 'Actividad'],
 ];
 $navMostrarConfiguracion = false;
-$navConfiguracionActiva = $navPlantillasAdminActiva || $navModulosActiva;
+$navConfiguracionActiva = $navPlantillasAdminActiva || $navModulosActiva || $navManualesAdminActiva;
 foreach ($navItemsConfiguracion as [$navSlug, $navRutaItem, ]) {
     if ($navTiene($navSlug)) {
         $navMostrarConfiguracion = true;
@@ -77,6 +85,18 @@ foreach ($navItemsConfiguracion as [$navSlug, $navRutaItem, ]) {
             $navConfiguracionActiva = true;
         }
     }
+}
+
+// "Usuarios" (etiqueta visible "Gestión de usuarios") también se marca
+// activo en /admin/roles y /admin/solicitudes-registro: aunque ya no
+// tienen su propio enlace en el menú, siguen siendo, conceptualmente,
+// parte de la gestión de usuarios — se accede a ellos desde sus botones.
+$navUsuariosAdminActiva = $navEsActivo('/admin/usuarios')
+    || $navEsActivo('/admin/roles')
+    || $navEsActivo('/admin/solicitudes-registro');
+
+if ($navUsuariosAdminActiva && $navTiene('usuarios.ver')) {
+    $navConfiguracionActiva = true;
 }
 
 // "Gestión de plantillas"/"Módulos" también exigen `plantillas_versiones.gestionar`
@@ -143,6 +163,18 @@ $navMisModulosActiva = $navEsActivo('/mis-modulos');
                 <span class="app-sidebar__label">Mis módulos</span>
             </a>
 
+            <?php if ($navTiene('participantes.ver')): ?>
+                <a class="<?= $navEsActivo('/participantes') ? 'is-active' : '' ?>" href="<?= e(url('participantes')) ?>" title="Participantes">
+                    <span class="app-sidebar__icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle>
+                            <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                        </svg>
+                    </span>
+                    <span class="app-sidebar__label">Participantes</span>
+                </a>
+            <?php endif; ?>
+
             <details class="app-sidebar__group" <?= $navMensajeriaActiva ? 'open' : '' ?>>
                 <summary title="Mensajería">
                     <span class="app-sidebar__icon" aria-hidden="true">
@@ -182,9 +214,14 @@ $navMisModulosActiva = $navEsActivo('/mis-modulos');
                             $navEtiqueta = $navRutaItem === 'admin/usuarios' ? 'Gestión de usuarios' : $navEtiqueta;
                         ?>
                             <?php if ($navTiene($navSlug)): ?>
-                                <a class="<?= $navEsActivo('/' . $navRutaItem) ? 'is-active' : '' ?>" href="<?= e(url($navRutaItem)) ?>">
+                                <a class="<?= ($navRutaItem === 'admin/usuarios' ? $navUsuariosAdminActiva : $navEsActivo('/' . $navRutaItem)) ? 'is-active' : '' ?>" href="<?= e(url($navRutaItem)) ?>">
                                     <?= e($navEtiqueta) ?>
-                                    <?php if ($navRutaItem === 'admin/solicitudes-registro'):
+                                    <?php if ($navRutaItem === 'admin/usuarios'):
+                                        // La insignia de solicitudes pendientes (antes en su
+                                        // propio enlace de menú, ya retirado) se conserva aquí
+                                        // para no perder la señal de "algo requiere atención" —
+                                        // el conteo real sigue viniendo de SolicitudRegistroService,
+                                        // sin inventar ningún dato nuevo.
                                         $navSolicitudesPendientes = (new \Servicio\SolicitudRegistroService())->contarPendientes();
                                     ?>
                                         <?php if ($navSolicitudesPendientes > 0): ?>

@@ -90,11 +90,16 @@ class AuthorizationService
 
     /**
      * IDs de los módulos que el usuario tiene autorizados en el espacio de
-     * trabajo operativo (Sprint 4P — tabla `usuario_modulo`). El rol admin
-     * NO se resuelve aquí: un administrador ve todos los módulos por regla
-     * aparte (ver `estaAutorizadoParaModulo()`), no porque tenga filas en
-     * esta tabla — así se evita mezclar "para qué módulos tengo una
-     * asignación operativa" con "qué puedo hacer por ser admin".
+     * trabajo operativo: los asignados explícitamente (Sprint 4P — tabla
+     * `usuario_modulo`) MÁS los declarados universales (ver
+     * MODULOS_UNIVERSALES) — sin esto, "Participante" no aparecería
+     * listado en "Mis módulos" para quien no tenga una fila propia, aunque
+     * `estaAutorizadoParaModulo()` ya le permitiera entrar por URL directa.
+     * El rol admin NO se resuelve aquí: un administrador ve todos los
+     * módulos por regla aparte (ver `estaAutorizadoParaModulo()`), no
+     * porque tenga filas en esta tabla — así se evita mezclar "para qué
+     * módulos tengo una asignación operativa" con "qué puedo hacer por ser
+     * admin".
      *
      * @return list<int>
      */
@@ -104,16 +109,47 @@ class AuthorizationService
             'SELECT modulo_id FROM usuario_modulo WHERE user_id = :user_id'
         );
         $stmt->execute(['user_id' => $userId]);
+        $propios = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+
+        return array_values(array_unique(array_merge($propios, $this->idsModulosUniversales())));
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function idsModulosUniversales(): array
+    {
+        if (self::MODULOS_UNIVERSALES === []) {
+            return [];
+        }
+
+        $marcadores = implode(',', array_fill(0, count(self::MODULOS_UNIVERSALES), '?'));
+        $stmt = Database::getConnection()->prepare("SELECT id FROM modulos WHERE slug IN ({$marcadores})");
+        $stmt->execute(self::MODULOS_UNIVERSALES);
 
         return array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
     }
 
     /**
+     * Slugs de módulo accesibles por CUALQUIER usuario autenticado, sin
+     * necesitar una fila en `usuario_modulo` — Sprint "Simplificación de
+     * plantillas, documentación y acceso universal a participantes",
+     * sección C: el módulo "Participante" (slug real `participante`) deja
+     * de requerir autorización explícita por módulo, igual que ya ocurre
+     * para el rol admin. Deliberadamente una lista explícita de UN solo
+     * slug, no una regla general para "todos los módulos": los demás
+     * módulos siguen exigiendo `usuario_modulo` sin ningún cambio.
+     */
+    private const MODULOS_UNIVERSALES = ['participante'];
+
+    /**
      * ¿Puede este usuario usar el espacio de trabajo del módulo indicado?
      * Verdadero si tiene el rol admin (los administradores pueden operar
      * cualquier módulo, igual que ya pueden saltarse el horario o acceder
-     * a cualquier carga — mismo patrón ya establecido en el proyecto) o si
-     * tiene una fila en `usuario_modulo` para ese módulo específico.
+     * a cualquier carga — mismo patrón ya establecido en el proyecto), si
+     * el módulo es uno de los declarados universales (ver
+     * MODULOS_UNIVERSALES), o si tiene una fila en `usuario_modulo` para
+     * ese módulo específico.
      *
      * Esto es INDEPENDIENTE de los permisos globales existentes
      * (modulos.ver, plantillas.ver, etc.): esta comprobación NO sustituye
@@ -125,12 +161,25 @@ class AuthorizationService
             return true;
         }
 
+        if ($this->esModuloUniversal($moduloId)) {
+            return true;
+        }
+
         $stmt = Database::getConnection()->prepare(
             'SELECT 1 FROM usuario_modulo WHERE user_id = :user_id AND modulo_id = :modulo_id LIMIT 1'
         );
         $stmt->execute(['user_id' => $userId, 'modulo_id' => $moduloId]);
 
         return $stmt->fetchColumn() !== false;
+    }
+
+    private function esModuloUniversal(int $moduloId): bool
+    {
+        $stmt = Database::getConnection()->prepare('SELECT slug FROM modulos WHERE id = :id');
+        $stmt->execute(['id' => $moduloId]);
+        $slug = $stmt->fetchColumn();
+
+        return $slug !== false && in_array($slug, self::MODULOS_UNIVERSALES, true);
     }
 
     /**

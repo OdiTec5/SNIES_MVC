@@ -1,5 +1,6 @@
 <?php
 /** @var array<string,mixed> $modulo */
+/** @var array<string,mixed>|null $plantillaFiltro */
 /** @var array<int,array<string,mixed>> $versiones */
 /** @var array<int,array<string,mixed>> $periodos */
 /** @var array<int,array<string,mixed>> $dependencias */
@@ -20,16 +21,32 @@
 
 <main class="container">
     <a class="back-link" href="<?= e(url('mis-modulos/' . (int) $modulo['id'])) ?>">&larr; <?= e($modulo['nombre']) ?></a>
-    <h1 class="page-title">Cargar archivo diligenciado: <?= e($modulo['nombre']) ?></h1>
+    <h1 class="page-title">
+        Cargar archivo diligenciado: <?= e($modulo['nombre']) ?>
+        <?php if ($plantillaFiltro !== null): ?>
+            — <?= e((string) $plantillaFiltro['nombre']) ?>
+        <?php endif; ?>
+    </h1>
+    <?php if ($plantillaFiltro !== null): ?>
+        <p class="page-subtitle">
+            Plantilla preseleccionada desde la tarjeta.
+            <a href="<?= e(url('mis-modulos/' . (int) $modulo['id'] . '/cargar')) ?>">Ver todas las plantillas del módulo</a>.
+        </p>
+    <?php endif; ?>
 
     <?php if ($versiones === []): ?>
         <p class="alert alert-error">
-            Este módulo todavía no tiene ninguna plantilla con una versión activa disponible
-            para cargar. Contacte a un administrador.
+            <?= $plantillaFiltro !== null
+                ? 'Esta plantilla todavía no tiene una versión activa disponible para cargar.'
+                : 'Este módulo todavía no tiene ninguna plantilla con una versión activa disponible para cargar.' ?>
+            Contacte a un administrador.
         </p>
     <?php else: ?>
         <form method="post" action="<?= e(url('mis-modulos/' . (int) $modulo['id'] . '/cargar')) ?>" enctype="multipart/form-data" class="form-card">
             <?= csrf_field() ?>
+            <?php if ($plantillaFiltro !== null): ?>
+                <input type="hidden" name="plantilla_id" value="<?= (int) $plantillaFiltro['id'] ?>">
+            <?php endif; ?>
 
             <div class="form-group">
                 <label for="plantilla_version_id">Plantilla y versión</label>

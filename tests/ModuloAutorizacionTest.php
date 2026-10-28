@@ -138,11 +138,21 @@ class ModuloAutorizacionTest extends TestCase
         self::assertTrue($authz->estaAutorizadoParaModulo($adminId, $this->moduloB));
     }
 
-    public function test_modulosAutorizados_devuelve_solo_los_modulos_asignados(): void
+    /**
+     * Sprint "...acceso universal a participantes": modulosAutorizados()
+     * ahora también incluye el módulo "Participante" (universal para
+     * cualquier usuario autenticado, ver AuthorizationService::MODULOS_UNIVERSALES)
+     * además de los asignados explícitamente — no es una regresión, es el
+     * comportamiento correcto nuevo.
+     */
+    public function test_modulosAutorizados_devuelve_los_modulos_asignados_mas_los_universales(): void
     {
         $authz = new AuthorizationService();
 
-        self::assertSame([$this->moduloA], $authz->modulosAutorizados($this->usuarioA));
+        $idModuloParticipante = $this->columnaUnica("SELECT id FROM modulos WHERE slug = 'participante'");
+        $esperados = $idModuloParticipante !== null ? [$this->moduloA, $idModuloParticipante] : [$this->moduloA];
+
+        self::assertEqualsCanonicalizing($esperados, $authz->modulosAutorizados($this->usuarioA));
     }
 
     /** MiModuloController deniega, en el servidor, el acceso a un módulo no autorizado. */

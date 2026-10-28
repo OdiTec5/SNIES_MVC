@@ -3,6 +3,8 @@
 /** @var array<int,array{nombre:string,slug:string}> $roles */
 /** @var array{total_modulos_activos:int,total_plantillas:int,plantillas_con_version_activa:int,plantillas_pendientes:int} $estadisticas */
 /** @var array{usuarios:int,usuarios_activos:int,cargas:int,prevalidaciones:int} $metricasSistema */
+/** @var bool $manualValidacionDisponible */
+/** @var bool $manualConceptosDisponible */
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -77,6 +79,49 @@
             <div class="card__actions">
                 <a class="btn btn-primary btn-sm" href="<?= e(url('mis-modulos')) ?>">Entrar a mis módulos</a>
             </div>
+        </article>
+    </div>
+
+    <h2 class="section-title">Manuales</h2>
+    <div class="card-grid">
+        <article class="card">
+            <h3 class="card__title">Manual de usuario del Prevalidador</h3>
+            <p class="card__meta">
+                <span class="badge badge-success">Disponible</span>
+            </p>
+            <p class="card__meta">
+                Guía de uso de esta aplicación: acceso, módulos, carga de archivos, prevalidación,
+                participantes y mensajería.
+            </p>
+            <div class="card__actions">
+                <a class="btn btn-primary btn-sm" href="<?= e(url('manuales/prevalidador')) ?>">Descargar</a>
+            </div>
+        </article>
+
+        <article class="card">
+            <h3 class="card__title">Manual de validación SNIES</h3>
+            <?php if ($manualValidacionDisponible): ?>
+                <p class="card__meta"><span class="badge badge-success">Disponible</span></p>
+                <div class="card__actions">
+                    <a class="btn btn-primary btn-sm" href="<?= e(url('manuales/validacion/descargar')) ?>">Descargar</a>
+                </div>
+            <?php else: ?>
+                <p class="card__meta"><span class="badge badge-muted">No disponible</span></p>
+                <p class="helper-text">Todavía no se ha cargado este documento.</p>
+            <?php endif; ?>
+        </article>
+
+        <article class="card">
+            <h3 class="card__title">Manual de conceptos SNIES</h3>
+            <?php if ($manualConceptosDisponible): ?>
+                <p class="card__meta"><span class="badge badge-success">Disponible</span></p>
+                <div class="card__actions">
+                    <a class="btn btn-primary btn-sm" href="<?= e(url('manuales/conceptos/descargar')) ?>">Descargar</a>
+                </div>
+            <?php else: ?>
+                <p class="card__meta"><span class="badge badge-muted">No disponible</span></p>
+                <p class="helper-text">Todavía no se ha cargado este documento.</p>
+            <?php endif; ?>
         </article>
     </div>
 </main>

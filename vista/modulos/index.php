@@ -25,6 +25,7 @@
             <tr>
                 <th>Nombre</th>
                 <th>Descripción</th>
+                <th>Dependencia</th>
                 <th>Orden</th>
                 <th>Estado</th>
                 <th>Plantillas</th>
@@ -36,6 +37,13 @@
                 <tr>
                     <td><?= e($modulo['nombre']) ?></td>
                     <td><?= e((string) ($modulo['descripcion'] ?? '')) ?></td>
+                    <td>
+                        <?php if ($modulo['dependencia_nombre'] !== null): ?>
+                            <?= e((string) $modulo['institucion_nombre']) ?> — <?= e((string) $modulo['dependencia_nombre']) ?>
+                        <?php else: ?>
+                            &mdash;
+                        <?php endif; ?>
+                    </td>
                     <td><?= (int) $modulo['orden'] ?></td>
                     <td>
                         <span class="badge <?= ((int) $modulo['activo']) === 1 ? 'badge-success' : 'badge-muted' ?>">
@@ -62,7 +70,7 @@
                 </tr>
             <?php endforeach; ?>
             <?php if ($modulos === []): ?>
-                <tr><td colspan="6">Todavía no hay módulos registrados.</td></tr>
+                <tr><td colspan="7">Todavía no hay módulos registrados.</td></tr>
             <?php endif; ?>
             </tbody>
         </table>

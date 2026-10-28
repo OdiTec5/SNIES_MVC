@@ -179,7 +179,18 @@ class SolicitudRegistroTest extends TestCase
         $usuario = $this->buscarUsuario($usuarioId);
         self::assertSame(1, (int) $usuario['activo']);
         self::assertSame([], (new AuthorizationService())->rolesFor($usuarioId));
-        self::assertSame([], (new AuthorizationService())->modulosAutorizados($usuarioId));
+
+        // modulosAutorizados() ya no sirve para comprobar "sin ninguna
+        // asignación explícita": desde el sprint "...acceso universal a
+        // participantes" también incluye los módulos universales (ver
+        // AuthorizationService::MODULOS_UNIVERSALES), que no dependen de
+        // ninguna fila propia. Lo que este caso realmente exige — cero
+        // filas en usuario_modulo para la cuenta recién aprobada — se
+        // comprueba contra la tabla directamente.
+        $totalModulosAsignados = $this->columnaUnica(
+            'SELECT COUNT(*) FROM usuario_modulo WHERE user_id = ' . $usuarioId
+        );
+        self::assertSame(0, $totalModulosAsignados);
 
         $solicitud = $this->pdo->prepare('SELECT estado, usuario_creado_id, revisado_por FROM solicitudes_registro WHERE id = :id');
         $solicitud->execute(['id' => $solicitudId]);

@@ -17,12 +17,16 @@ class ModuloController extends Controller
         require_permission('modulos.ver');
 
         $modulos = Database::getConnection()->query(
-            'SELECT m.id, m.nombre, m.slug, m.descripcion, m.icono, m.orden, m.activo,
-                    COUNT(p.id) AS total_plantillas
+            "SELECT m.id, m.nombre, m.slug, m.descripcion, m.icono, m.orden, m.activo,
+                    COUNT(p.id) AS total_plantillas,
+                    d.nombre AS dependencia_nombre, i.nombre AS institucion_nombre
              FROM modulos m
              LEFT JOIN plantillas p ON p.modulo_id = m.id
-             GROUP BY m.id, m.nombre, m.slug, m.descripcion, m.icono, m.orden, m.activo
-             ORDER BY m.orden ASC, m.nombre ASC'
+             LEFT JOIN dependencias d ON d.id = m.dependencia_id
+             LEFT JOIN instituciones i ON i.id = d.institucion_id
+             GROUP BY m.id, m.nombre, m.slug, m.descripcion, m.icono, m.orden, m.activo,
+                      d.nombre, i.nombre
+             ORDER BY m.orden ASC, m.nombre ASC"
         )->fetchAll();
 
         $this->view('modulos.index', ['modulos' => $modulos]);
@@ -32,7 +36,13 @@ class ModuloController extends Controller
     {
         require_permission('modulos.gestionar');
 
-        $this->view('modulos.form', ['modulo' => null, 'errores' => []]);
+        $this->view('modulos.form', [
+            'modulo' => null,
+            'institucionSeleccionada' => null,
+            'instituciones' => $this->instituciones(),
+            'dependencias' => $this->dependencias(),
+            'errores' => [],
+        ]);
     }
 
     public function store(): void
@@ -43,7 +53,13 @@ class ModuloController extends Controller
         [$valores, $errores] = $this->validar($_POST);
 
         if ($errores !== []) {
-            $this->view('modulos.form', ['modulo' => $_POST, 'errores' => $errores]);
+            $this->view('modulos.form', [
+                'modulo' => $_POST,
+                'institucionSeleccionada' => $this->institucionSeleccionadaDesdeInput($_POST),
+                'instituciones' => $this->instituciones(),
+                'dependencias' => $this->dependencias(),
+                'errores' => $errores,
+            ]);
 
             return;
         }
@@ -52,14 +68,17 @@ class ModuloController extends Controller
 
         try {
             $stmt = $pdo->prepare(
-                'INSERT INTO modulos (nombre, slug, descripcion, icono, orden, activo)
-                 VALUES (:nombre, :slug, :descripcion, :icono, :orden, :activo)'
+                'INSERT INTO modulos (nombre, slug, descripcion, icono, orden, activo, dependencia_id)
+                 VALUES (:nombre, :slug, :descripcion, :icono, :orden, :activo, :dependencia_id)'
             );
             $stmt->execute($valores);
         } catch (PDOException $e) {
             if (Database::isDuplicateEntry($e)) {
                 $this->view('modulos.form', [
                     'modulo' => $_POST,
+                    'institucionSeleccionada' => $this->institucionSeleccionadaDesdeInput($_POST),
+                    'instituciones' => $this->instituciones(),
+                    'dependencias' => $this->dependencias(),
                     'errores' => ['nombre' => 'Ya existe un módulo con ese nombre o slug.'],
                 ]);
 
@@ -87,7 +106,13 @@ class ModuloController extends Controller
             return;
         }
 
-        $this->view('modulos.form', ['modulo' => $modulo, 'errores' => []]);
+        $this->view('modulos.form', [
+            'modulo' => $modulo,
+            'institucionSeleccionada' => $this->institucionDeDependencia($modulo['dependencia_id']),
+            'instituciones' => $this->instituciones(),
+            'dependencias' => $this->dependencias(),
+            'errores' => [],
+        ]);
     }
 
     public function update(string $id): void
@@ -106,7 +131,13 @@ class ModuloController extends Controller
         [$valores, $errores] = $this->validar($_POST);
 
         if ($errores !== []) {
-            $this->view('modulos.form', ['modulo' => $_POST + ['id' => $moduloId], 'errores' => $errores]);
+            $this->view('modulos.form', [
+                'modulo' => $_POST + ['id' => $moduloId],
+                'institucionSeleccionada' => $this->institucionSeleccionadaDesdeInput($_POST),
+                'instituciones' => $this->instituciones(),
+                'dependencias' => $this->dependencias(),
+                'errores' => $errores,
+            ]);
 
             return;
         }
@@ -117,7 +148,7 @@ class ModuloController extends Controller
             $stmt = $pdo->prepare(
                 'UPDATE modulos
                  SET nombre = :nombre, slug = :slug, descripcion = :descripcion,
-                     icono = :icono, orden = :orden, activo = :activo
+                     icono = :icono, orden = :orden, activo = :activo, dependencia_id = :dependencia_id
                  WHERE id = :id'
             );
             $stmt->execute($valores + ['id' => $moduloId]);
@@ -125,6 +156,9 @@ class ModuloController extends Controller
             if (Database::isDuplicateEntry($e)) {
                 $this->view('modulos.form', [
                     'modulo' => $_POST + ['id' => $moduloId],
+                    'institucionSeleccionada' => $this->institucionSeleccionadaDesdeInput($_POST),
+                    'instituciones' => $this->instituciones(),
+                    'dependencias' => $this->dependencias(),
                     'errores' => ['nombre' => 'Ya existe un módulo con ese nombre o slug.'],
                 ]);
 
@@ -280,6 +314,26 @@ class ModuloController extends Controller
             $errores['slug'] = 'El slug es obligatorio: minúsculas, números y guiones únicamente.';
         }
 
+        // "AJUSTE ADMINISTRATIVO — Asociar módulos con dependencias":
+        // dependencia_id es OPCIONAL (un módulo puede no tener ninguna
+        // dependencia administrativa asociada — nunca se obliga a elegir
+        // una). institucion_id NO se persiste en `modulos` (el catálogo
+        // sigue siendo global, sin vínculo institucional — ver schema.sql);
+        // solo se usa aquí, igual que en el formulario, para comprobar en
+        // el SERVIDOR que la dependencia enviada de verdad pertenece a la
+        // institución que el formulario dice haber usado para filtrarla
+        // (mismo criterio exacto que
+        // UsuarioController::dependenciaPerteneceAInstitucion() — el
+        // filtrado visual en el navegador nunca sustituye esta comprobación).
+        $institucionId = ((string) ($input['institucion_id'] ?? '')) === '' ? null : (int) $input['institucion_id'];
+        $dependenciaId = ((string) ($input['dependencia_id'] ?? '')) === '' ? null : (int) $input['dependencia_id'];
+
+        if ($dependenciaId !== null) {
+            if ($institucionId === null || !$this->dependenciaPerteneceAInstitucion($dependenciaId, $institucionId)) {
+                $errores['dependencia_id'] = 'Seleccione una dependencia válida de la institución elegida.';
+            }
+        }
+
         return [
             [
                 'nombre' => $nombre,
@@ -288,9 +342,72 @@ class ModuloController extends Controller
                 'icono' => $icono === '' ? null : $icono,
                 'orden' => $orden,
                 'activo' => $activo,
+                'dependencia_id' => $dependenciaId,
             ],
             $errores,
         ];
+    }
+
+    private function dependenciaPerteneceAInstitucion(int $dependenciaId, int $institucionId): bool
+    {
+        $stmt = Database::getConnection()->prepare(
+            'SELECT 1 FROM dependencias WHERE id = :id AND institucion_id = :institucion_id'
+        );
+        $stmt->execute(['id' => $dependenciaId, 'institucion_id' => $institucionId]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /**
+     * Resuelve qué institución corresponde a la dependencia YA GUARDADA de
+     * un módulo (p. ej. al abrir el formulario de edición), para preseleccionar
+     * el filtro visual de institución — sin esto, el <select> de dependencia
+     * se mostraría vacío de opciones hasta que el usuario tocara el de
+     * institución, aunque el módulo ya tuviera una dependencia asignada.
+     */
+    private function institucionDeDependencia(?int $dependenciaId): ?int
+    {
+        if ($dependenciaId === null) {
+            return null;
+        }
+
+        $stmt = Database::getConnection()->prepare('SELECT institucion_id FROM dependencias WHERE id = :id');
+        $stmt->execute(['id' => $dependenciaId]);
+        $institucionId = $stmt->fetchColumn();
+
+        return $institucionId === false ? null : (int) $institucionId;
+    }
+
+    /**
+     * @param array<string,mixed> $input
+     */
+    private function institucionSeleccionadaDesdeInput(array $input): ?int
+    {
+        $valor = (string) ($input['institucion_id'] ?? '');
+
+        return $valor === '' ? null : (int) $valor;
+    }
+
+    /**
+     * @return list<array<string,mixed>>
+     */
+    private function instituciones(): array
+    {
+        return Database::getConnection()
+            ->query('SELECT id, nombre FROM instituciones ORDER BY nombre ASC')
+            ->fetchAll();
+    }
+
+    /**
+     * @return list<array<string,mixed>>
+     */
+    private function dependencias(): array
+    {
+        return Database::getConnection()->query(
+            'SELECT d.id, d.institucion_id, d.nombre
+             FROM dependencias d
+             ORDER BY d.institucion_id ASC, d.nombre ASC'
+        )->fetchAll();
     }
 
     private function registrar(string $accion, int $moduloId): void

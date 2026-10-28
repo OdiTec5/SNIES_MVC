@@ -1,5 +1,6 @@
 <?php
 /** @var array<string,mixed> $modulo */
+/** @var array<string,mixed>|null $plantillaFiltro */
 /** @var array<int,array<string,mixed>> $cargas */
 $badgePorEstado = static function (string $estado): string {
     return match ($estado) {
@@ -22,12 +23,25 @@ $badgePorEstado = static function (string $estado): string {
 
 <main class="container">
     <a class="back-link" href="<?= e(url('mis-modulos/' . (int) $modulo['id'])) ?>">&larr; <?= e($modulo['nombre']) ?></a>
-    <h1 class="page-title">Historial de cargas: <?= e($modulo['nombre']) ?></h1>
+    <h1 class="page-title">
+        Historial de cargas: <?= e($modulo['nombre']) ?>
+        <?php if ($plantillaFiltro !== null): ?>
+            — <?= e((string) $plantillaFiltro['nombre']) ?>
+        <?php endif; ?>
+    </h1>
     <p class="page-subtitle">
-        Cargas de todos los usuarios autorizados para este módulo, no solo las propias.
+        Cargas de todos los usuarios autorizados para <?= $plantillaFiltro !== null ? 'esta plantilla' : 'este módulo' ?>, no solo las propias.
+        <?php if ($plantillaFiltro !== null): ?>
+            <a href="<?= e(url('mis-modulos/' . (int) $modulo['id'] . '/cargas')) ?>">Ver historial completo del módulo</a>.
+        <?php endif; ?>
     </p>
 
-    <p><a class="btn btn-primary" href="<?= e(url('mis-modulos/' . (int) $modulo['id'] . '/cargar')) ?>">+ Cargar archivo</a></p>
+    <p>
+        <a class="btn btn-primary" href="<?= e(url(
+            'mis-modulos/' . (int) $modulo['id'] . '/cargar'
+            . ($plantillaFiltro !== null ? '?plantilla_id=' . (int) $plantillaFiltro['id'] : '')
+        )) ?>">+ Cargar archivo</a>
+    </p>
 
     <div class="table-wrap">
         <table class="table">

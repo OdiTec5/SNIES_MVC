@@ -8,6 +8,7 @@ use Nucleo\Controller;
 use Nucleo\Database;
 use Servicio\AuthorizationService;
 use Servicio\AuthService;
+use Servicio\DocumentoAyudaService;
 use Servicio\PlantillaCatalogoService;
 
 class DashboardController extends Controller
@@ -19,12 +20,15 @@ class DashboardController extends Controller
         $user = (new AuthService())->user();
         $roles = (new AuthorizationService())->rolesFor((int) $user['id']);
         $estadisticas = (new PlantillaCatalogoService())->estadisticasGlobales();
+        $documentoAyudaService = new DocumentoAyudaService();
 
         $this->view('dashboard.index', [
             'user' => $user,
             'roles' => $roles,
             'estadisticas' => $estadisticas,
             'metricasSistema' => $this->metricasSistema(),
+            'manualValidacionDisponible' => $documentoAyudaService->disponible(DocumentoAyudaService::TIPO_VALIDACION),
+            'manualConceptosDisponible' => $documentoAyudaService->disponible(DocumentoAyudaService::TIPO_CONCEPTOS),
         ]);
     }
 

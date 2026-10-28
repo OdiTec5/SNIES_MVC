@@ -75,6 +75,13 @@ CREATE TABLE permisos (
 -- =====================================================================
 -- modulos (catálogo global de plataforma, sin vínculo institucional)
 -- =====================================================================
+-- "AJUSTE ADMINISTRATIVO — Asociar módulos con dependencias": dependencia_id
+-- es una etiqueta ADMINISTRATIVA opcional (p. ej. qué oficina coordina ese
+-- módulo de reporte) — NUNCA restringe qué instituciones pueden usar el
+-- módulo. El catálogo sigue siendo global/compartido (usuario_modulo sigue
+-- siendo el único mecanismo real de autorización por institución/usuario,
+-- sin ningún cambio); por eso la columna es NULL por defecto y NULLABLE:
+-- un módulo puede no tener ninguna dependencia administrativa asociada.
 CREATE TABLE modulos (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     nombre VARCHAR(100) NOT NULL,
@@ -83,11 +90,16 @@ CREATE TABLE modulos (
     icono VARCHAR(50) NULL,
     orden INT NOT NULL DEFAULT 0,
     activo TINYINT(1) NOT NULL DEFAULT 1,
+    dependencia_id BIGINT UNSIGNED NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY uq_modulos_nombre (nombre),
     UNIQUE KEY uq_modulos_slug (slug),
-    KEY idx_modulos_activo_orden (activo, orden)
+    KEY idx_modulos_activo_orden (activo, orden),
+    KEY idx_modulos_dependencia (dependencia_id),
+    CONSTRAINT fk_modulos_dependencia
+        FOREIGN KEY (dependencia_id) REFERENCES dependencias (id)
+        ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- =====================================================================
