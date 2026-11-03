@@ -214,6 +214,109 @@ class AutoDefinicionServiceTest extends TestCase
         self::assertNull($resolucion['definicion']);
     }
 
+    /**
+     * Sprint "Corrección de configuración transversal y definiciones de
+     * plantillas" — 'inscritos' y 'relacion' deben resolver cada uno su
+     * propia definición real, sin ninguna asociación cruzada: 'inscritos'
+     * -> 6 columnas de "Actualizar documento inscritos" (hoja
+     * ACTUALIZAR_DOCUMENTO_INSCRITO), 'relacion' -> 9 columnas de
+     * "Inscritos - relación de inscritos" (hoja INSCRITO).
+     */
+    public function test_slug_inscritos_resuelve_la_definicion_de_actualizar_documento_inscritos(): void
+    {
+        $resolucion = DefinicionesPorPlantilla::resolverParaPrevalidar('inscritos', 'Actualizar documento inscritos', null);
+
+        self::assertSame('curada', $resolucion['origen']);
+        self::assertSame('ACTUALIZAR_DOCUMENTO_INSCRITO', $resolucion['definicion']['sheets'][0]['name']);
+        self::assertCount(6, $resolucion['definicion']['sheets'][0]['columns']);
+    }
+
+    public function test_slug_relacion_resuelve_la_definicion_de_inscritos_relacion_de_inscritos(): void
+    {
+        $resolucion = DefinicionesPorPlantilla::resolverParaPrevalidar('relacion', 'Inscritos - relación de inscritos', null);
+
+        self::assertSame('curada', $resolucion['origen']);
+        self::assertSame('INSCRITO', $resolucion['definicion']['sheets'][0]['name']);
+        self::assertCount(9, $resolucion['definicion']['sheets'][0]['columns']);
+    }
+
+    /** No debe existir ninguna asociación cruzada: las columnas de cada slug deben ser las suyas, no las del otro. */
+    public function test_inscritos_y_relacion_no_tienen_asociacion_cruzada(): void
+    {
+        $inscritos = DefinicionesPorPlantilla::resolverParaPrevalidar('inscritos', 'Actualizar documento inscritos', null)['definicion'];
+        $relacion = DefinicionesPorPlantilla::resolverParaPrevalidar('relacion', 'Inscritos - relación de inscritos', null)['definicion'];
+
+        $columnasInscritos = array_map(static fn (array $c) => $c['name'], $inscritos['sheets'][0]['columns']);
+        $columnasRelacion = array_map(static fn (array $c) => $c['name'], $relacion['sheets'][0]['columns']);
+
+        self::assertContains('NUM_DOCUMENTO_NUEVO', $columnasInscritos);
+        self::assertNotContains('NUM_DOCUMENTO_NUEVO', $columnasRelacion);
+        self::assertContains('PRIMER_APELLIDO', $columnasRelacion);
+        self::assertNotContains('PRIMER_APELLIDO', $columnasInscritos);
+    }
+
+    /**
+     * 'relacion' está en la lista de exclusión aprobada: aunque su
+     * definición real declara `participante_ref`/`comparar_con_participante`
+     * (se conservan por fidelidad histórica, ver docblock de
+     * `RelacionInscritosTemplate`), el saneador central debe neutralizarlas
+     * antes de que `resolverParaPrevalidar()` las devuelva.
+     */
+    public function test_relacion_no_activa_la_validacion_transversal_tras_resolver(): void
+    {
+        $resolucion = DefinicionesPorPlantilla::resolverParaPrevalidar('relacion', 'Inscritos - relación de inscritos', null);
+
+        foreach ($resolucion['definicion']['sheets'][0]['columns'] as $columna) {
+            self::assertArrayNotHasKey('participante_ref', $columna);
+            self::assertArrayNotHasKey('comparar_con_participante', $columna);
+        }
+    }
+
+    // ===================== Sprint "Corrección de estado visual de validación transversal" =====================
+
+    /** Caso 1 del encargo: 'inscritos' (definición curada nueva, 6 columnas) aparece sin validación transversal activa. */
+    public function test_inscritos_no_tiene_validacion_transversal_activa(): void
+    {
+        self::assertFalse(DefinicionesPorPlantilla::tieneValidacionTransversalActiva('inscritos'));
+    }
+
+    /** Caso 2: 'relacion' (declara los 3 campos en su código, pero está excluida) aparece sin validación transversal activa. */
+    public function test_relacion_no_tiene_validacion_transversal_activa(): void
+    {
+        self::assertFalse(DefinicionesPorPlantilla::tieneValidacionTransversalActiva('relacion'));
+    }
+
+    /** Caso 3: las 6 exclusiones aprobadas aparecen sin validación transversal activa. */
+    public function test_las_seis_exclusiones_no_tienen_validacion_transversal_activa(): void
+    {
+        foreach ([
+            'relacion',
+            'programa',
+            'complementaria',
+            'convenios int',
+            'derechos pecuniarios hasta 2017',
+            'valor matrícula por programa hasta 2017',
+        ] as $slug) {
+            self::assertFalse(
+                DefinicionesPorPlantilla::tieneValidacionTransversalActiva($slug),
+                "El slug '$slug' no debería tener la validación transversal activa."
+            );
+        }
+    }
+
+    /** Caso 4: una definición AUTOMÁTICA real (sin configuración transversal, porque AutoDefinicionService nunca la asigna) aparece sin validación transversal activa. */
+    public function test_definicion_automatica_real_no_tiene_validacion_transversal_activa(): void
+    {
+        self::assertFalse(DefinicionesPorPlantilla::tieneValidacionTransversalActiva('admitidos-no-curada-en-prueba'));
+    }
+
+    /** Un slug sin ninguna entrada (ni curada ni real) nunca debe considerarse activo. */
+    public function test_slug_desconocido_no_tiene_validacion_transversal_activa(): void
+    {
+        self::assertFalse(DefinicionesPorPlantilla::tieneValidacionTransversalActiva('plantilla-sin-nada-en-prueba'));
+        self::assertFalse(DefinicionesPorPlantilla::tieneValidacionTransversalActiva(null));
+    }
+
     // ===================== Motor completo con la definición auto-generada (archivo real) =====================
 
     /**

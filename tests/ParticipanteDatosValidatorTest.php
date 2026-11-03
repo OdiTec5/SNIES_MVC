@@ -327,11 +327,164 @@ class ParticipanteDatosValidatorTest extends TestCase
         self::assertSame(['PARTICIPANTE_NO_ENCONTRADO'], array_map(static fn ($e) => $e->code, $resultadoInexistente->errors()));
     }
 
+    // ===================== Casos B/C del sprint "Ajuste funcional — validación transversal según los campos disponibles en cada plantilla" =====================
+    // A diferencia de definicion() (siempre declara PRIMER_NOMBRE y
+    // PRIMER_APELLIDO a la vez, caso D), estas pruebas usan definiciones
+    // que SOLO declaran uno de los dos — exactamente lo que el saneador ya
+    // deja pasar desde este sprint (antes los habría eliminado por "todo o
+    // nada"). El validador no cambió: ya soportaba esto de forma genérica.
+
+    private function definicionSoloNombre(): array
+    {
+        return [
+            'sheets' => [[
+                'name' => 'HOJA',
+                'columns' => [
+                    ['name' => 'NUM_DOCUMENTO', 'participante_ref' => 'num_documento'],
+                    ['name' => 'PRIMER_NOMBRE', 'comparar_con_participante' => 'primer_nombre'],
+                ],
+            ]],
+        ];
+    }
+
+    private function definicionSoloApellido(): array
+    {
+        return [
+            'sheets' => [[
+                'name' => 'HOJA',
+                'columns' => [
+                    ['name' => 'NUM_DOCUMENTO', 'participante_ref' => 'num_documento'],
+                    ['name' => 'PRIMER_APELLIDO', 'comparar_con_participante' => 'primer_apellido'],
+                ],
+            ]],
+        ];
+    }
+
+    private function validarCon(array $definicion, array $filas): PrevalidationResult
+    {
+        $resultado = new PrevalidationResult();
+        (new ParticipanteDatosValidator())->validate(['HOJA' => $filas], $definicion, $resultado);
+
+        return $resultado;
+    }
+
+    /** Caso B, escenario 3: documento y primer nombre coincidentes, sin columna de apellido en la definición: positivo. */
+    public function test_caso_b_documento_y_primer_nombre_coincidentes_es_positivo(): void
+    {
+        $doc = $this->crearParticipante('JUAN', 'PEREZ');
+
+        $resultado = $this->validarCon($this->definicionSoloNombre(), [
+            ['NUM_DOCUMENTO' => $doc, 'PRIMER_NOMBRE' => 'JUAN'],
+        ]);
+
+        self::assertSame([], $this->codigos($resultado));
+    }
+
+    /** Caso B, escenario 4: documento coincidente y primer nombre diferente: error, sin exigir apellido. */
+    public function test_caso_b_documento_coincidente_y_primer_nombre_diferente_es_error(): void
+    {
+        $doc = $this->crearParticipante('JUAN', 'PEREZ');
+
+        $resultado = $this->validarCon($this->definicionSoloNombre(), [
+            ['NUM_DOCUMENTO' => $doc, 'PRIMER_NOMBRE' => 'PEDRO'],
+        ]);
+
+        self::assertSame(['PARTICIPANTE_NOMBRE_DIFERENTE'], $this->codigos($resultado));
+    }
+
+    /** Caso C, escenario 5: documento y primer apellido coincidentes, sin columna de nombre en la definición: positivo. */
+    public function test_caso_c_documento_y_primer_apellido_coincidentes_es_positivo(): void
+    {
+        $doc = $this->crearParticipante('JUAN', 'PEREZ');
+
+        $resultado = $this->validarCon($this->definicionSoloApellido(), [
+            ['NUM_DOCUMENTO' => $doc, 'PRIMER_APELLIDO' => 'PEREZ'],
+        ]);
+
+        self::assertSame([], $this->codigos($resultado));
+    }
+
+    /** Caso C, escenario 6: documento coincidente y primer apellido diferente: error, sin exigir nombre. */
+    public function test_caso_c_documento_coincidente_y_primer_apellido_diferente_es_error(): void
+    {
+        $doc = $this->crearParticipante('JUAN', 'PEREZ');
+
+        $resultado = $this->validarCon($this->definicionSoloApellido(), [
+            ['NUM_DOCUMENTO' => $doc, 'PRIMER_APELLIDO' => 'GOMEZ'],
+        ]);
+
+        self::assertSame(['PARTICIPANTE_APELLIDO_DIFERENTE'], $this->codigos($resultado));
+    }
+
+    /**
+     * Escenarios 8-9 del sprint "Activación y cobertura real de la
+     * validación transversal de participantes": segundo_nombre/
+     * segundo_apellido DIFERENTES entre el maestro y el archivo no deben
+     * afectar el resultado — la regla solo compara los 3 campos
+     * autorizados. No se convierte en regla de validación nueva: solo se
+     * confirma que el mecanismo actual (que ya no lee estas dos columnas
+     * en absoluto, ver `columnasComparar()`) se comporta así con datos
+     * reales poblados en ambos lados.
+     */
+    public function test_segundo_nombre_diferente_no_afecta_la_coincidencia_si_los_tres_autorizados_coinciden(): void
+    {
+        $doc = $this->crearParticipanteConSegundos('JUAN', 'CARLOS', 'PEREZ', 'GOMEZ');
+
+        $resultado = $this->validar([
+            [
+                'NUM_DOCUMENTO' => $doc,
+                'PRIMER_NOMBRE' => 'JUAN',
+                'SEGUNDO_NOMBRE' => 'UN_SEGUNDO_NOMBRE_TOTALMENTE_DISTINTO',
+                'PRIMER_APELLIDO' => 'PEREZ',
+            ],
+        ]);
+
+        self::assertSame([], $this->codigos($resultado));
+    }
+
+    public function test_segundo_apellido_diferente_no_afecta_la_coincidencia_si_los_tres_autorizados_coinciden(): void
+    {
+        $doc = $this->crearParticipanteConSegundos('JUAN', 'CARLOS', 'PEREZ', 'GOMEZ');
+
+        $resultado = $this->validar([
+            [
+                'NUM_DOCUMENTO' => $doc,
+                'PRIMER_NOMBRE' => 'JUAN',
+                'PRIMER_APELLIDO' => 'PEREZ',
+                'SEGUNDO_APELLIDO' => 'UN_SEGUNDO_APELLIDO_TOTALMENTE_DISTINTO',
+            ],
+        ]);
+
+        self::assertSame([], $this->codigos($resultado));
+    }
+
     private function crearParticipante(string $nombre, string $apellido): string
     {
         $id = 'phpunit-4n-' . bin2hex(random_bytes(3));
         $doc = 'doc-' . bin2hex(random_bytes(4));
         $this->crearParticipanteConId($id, $doc, $nombre, $apellido);
+
+        return $doc;
+    }
+
+    private function crearParticipanteConSegundos(string $nombre, string $segundoNombre, string $apellido, string $segundoApellido): string
+    {
+        $id = 'phpunit-4n-segundos-' . bin2hex(random_bytes(3));
+        $doc = 'doc-' . bin2hex(random_bytes(4));
+
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO participantes (institucion_id, id_participante, num_documento, primer_nombre, segundo_nombre, primer_apellido, segundo_apellido)
+             VALUES (NULL, :id_participante, :num_documento, :primer_nombre, :segundo_nombre, :primer_apellido, :segundo_apellido)'
+        );
+        $stmt->execute([
+            'id_participante' => $id,
+            'num_documento' => $doc,
+            'primer_nombre' => $nombre,
+            'segundo_nombre' => $segundoNombre,
+            'primer_apellido' => $apellido,
+            'segundo_apellido' => $segundoApellido,
+        ]);
+        $this->participantesCreados[] = (int) $this->pdo->lastInsertId();
 
         return $doc;
     }

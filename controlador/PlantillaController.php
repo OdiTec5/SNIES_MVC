@@ -64,9 +64,17 @@ class PlantillaController extends Controller
         // validación general derivada de su propio archivo oficial (ver
         // AutoDefinicionService), así que la vista la marca como
         // "Validación general" en vez de "Sin definición".
+        //
+        // Sprint "Corrección de estado visual de validación transversal":
+        // el indicador de "Participantes" ya NO se infiere de
+        // `paraSlug() !== null` (eso solo confirma que existe definición
+        // curada, no que declare ni conserve los tres campos tras el
+        // saneador) — se usa `tieneValidacionTransversalActiva()`, la
+        // misma fuente de verdad que `MiModuloController::plantillas()`,
+        // también pura y sin E/S.
         foreach ($plantillas as &$plantilla) {
             $plantilla['tiene_archivo_activo'] = ((int) $plantilla['versiones_activas_con_archivo']) > 0;
-            $plantilla['tiene_definicion_curada'] = DefinicionesPorPlantilla::paraSlug($plantilla['slug']) !== null;
+            $plantilla['tiene_validacion_transversal_activa'] = DefinicionesPorPlantilla::tieneValidacionTransversalActiva($plantilla['slug']);
         }
         unset($plantilla);
 

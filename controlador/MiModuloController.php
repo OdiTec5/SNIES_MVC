@@ -110,9 +110,16 @@ class MiModuloController extends Controller
         // validación general real que SÍ puede ejecutarse sobre una
         // plantilla no curada (ver AutoDefinicionService) se resuelve en
         // PrevalidacionController::ejecutar(), nunca aquí.
+        //
+        // Sprint "Corrección de estado visual de validación transversal":
+        // el indicador de "Participantes" ya NO se infiere de
+        // `paraSlug() !== null` — se usa
+        // `DefinicionesPorPlantilla::tieneValidacionTransversalActiva()`
+        // (misma fuente de verdad que `PlantillaController`, también pura
+        // y sin E/S), que refleja el estado real tras el saneador.
         foreach ($plantillas as &$plantilla) {
             $plantilla['tiene_archivo_activo'] = $plantilla['version_activa_id'] !== null && $plantilla['version_activa_archivo'] !== null;
-            $plantilla['tiene_definicion_curada'] = DefinicionesPorPlantilla::paraSlug($plantilla['slug']) !== null;
+            $plantilla['tiene_validacion_transversal_activa'] = DefinicionesPorPlantilla::tieneValidacionTransversalActiva($plantilla['slug']);
         }
         unset($plantilla);
 

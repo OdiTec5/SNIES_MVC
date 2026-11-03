@@ -19,6 +19,7 @@ use Servicio\Prevalidacion\Excel\ExcelReader;
 use Servicio\Prevalidacion\Excel\ExcelToDataAdapter;
 use Servicio\Prevalidacion\PrevalidationEngine;
 use Servicio\Prevalidacion\PrevalidationResultService;
+use Servicio\Prevalidacion\TransversalParticipantesSaneador;
 use Servicio\Prevalidacion\Validators\CompletenessValidator;
 use Servicio\Prevalidacion\Validators\ConsistencyValidator;
 use Servicio\Prevalidacion\Validators\FormatValidator;
@@ -251,24 +252,36 @@ class PrevalidacionController extends Controller
 
         ActivityLogger::log((int) $user['id'], 'prevalidacion_consultada', 'prevalidaciones', (int) $prevalidacion['id']);
 
-        // Informativo únicamente (sección "D" de la tarea: nunca presentar
-        // una regla específica pendiente como si ya estuviera aplicada):
-        // se resuelve de nuevo, igual que en ejecutar(), para que la
-        // pantalla diga con honestidad si este resultado proviene de
-        // reglas curadas completas o de la validación general derivada
-        // del archivo oficial (sin catálogos, sin comparación contra
-        // Participantes, sin periodo).
-        $origenDefinicion = DefinicionesPorPlantilla::resolverParaPrevalidar(
+        // Informativo únicamente (sección "D" de la tarea original: nunca
+        // presentar una regla específica pendiente como si ya estuviera
+        // aplicada): se resuelve de nuevo, igual que en ejecutar(), para
+        // que la pantalla diga con honestidad si este resultado proviene
+        // de reglas curadas completas o de la validación general derivada
+        // del archivo oficial.
+        //
+        // Sprint "Corrección de estado visual de validación transversal":
+        // el aviso de "sin reglas de Participantes" ya NO depende de si
+        // el origen es 'auto' (antes, las 2 plantillas con definición
+        // curada nunca lo veían, aunque ninguna tenga hoy la transversal
+        // realmente activa tras el saneador) — se calcula directamente
+        // sobre la definición YA SANEADA que devuelve
+        // resolverParaPrevalidar(), con la misma fuente de verdad que usan
+        // los listados (`TransversalParticipantesSaneador::tieneValidacionActiva()`).
+        $resolucion = DefinicionesPorPlantilla::resolverParaPrevalidar(
             $carga['plantilla_slug'],
             (string) $carga['plantilla_nombre'],
             $carga['plantilla_archivo_path'] ?? null
-        )['origen'];
+        );
+        $origenDefinicion = $resolucion['origen'];
+        $tieneValidacionTransversalActiva = $resolucion['definicion'] !== null
+            && TransversalParticipantesSaneador::tieneValidacionActiva($resolucion['definicion']);
 
         $this->view('prevalidacion.resultado', [
             'carga' => $carga,
             'prevalidacion' => $prevalidacion,
             'detalles' => $detalles,
             'origenDefinicion' => $origenDefinicion,
+            'tieneValidacionTransversalActiva' => $tieneValidacionTransversalActiva,
         ]);
     }
 

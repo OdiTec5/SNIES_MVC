@@ -40,10 +40,10 @@
                     <p class="card__meta">
                         <?php if (!$plantilla['tiene_archivo_activo']): ?>
                             <span class="badge badge-danger" title="No tiene ninguna versión activa con archivo cargado">Sin archivo</span>
-                        <?php elseif (!$plantilla['tiene_definicion_curada']): ?>
-                            <span class="badge badge-info" title="Tiene archivo oficial: puede ejecutar estructura, completitud y formato general derivados de su propio archivo. Catálogos, comparación contra Participantes y periodo quedan pendientes de configuración específica.">Validación general</span>
+                        <?php elseif (!$plantilla['tiene_validacion_transversal_activa']): ?>
+                            <span class="badge badge-info" title="Ejecuta las validaciones generales (estructura, completitud, formato y consistencia). La comparación contra el maestro de Participantes no está activa para esta plantilla (no configurada, no aplicable, o excluida).">Validación general</span>
                         <?php else: ?>
-                            <span class="badge badge-success" title="Tiene definición curada completa: incluye también reglas específicas (catálogos, Participantes, periodo, etc.)">Lista</span>
+                            <span class="badge badge-success" title="Ejecuta las validaciones generales y, además, la validación transversal de Participantes (NUM_DOCUMENTO + PRIMER_NOMBRE + PRIMER_APELLIDO contra el maestro de Participantes).">Validación general + Participantes</span>
                         <?php endif; ?>
                     </p>
 

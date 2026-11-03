@@ -5,143 +5,128 @@ declare(strict_types=1);
 namespace Servicio\Prevalidacion\Definiciones;
 
 /**
- * Definición REAL de la plantilla oficial SNIES "Inscritos" (Sprint 4H —
- * corrección crítica: reemplaza la asociación errónea a DemoTemplate).
+ * Definición REAL de la plantilla oficial SNIES "Actualizar documento
+ * inscritos" (slug `inscritos`).
+ *
+ * Creada en el sprint "Corrección de configuración transversal y
+ * definiciones de plantillas", para sustituir la asociación anterior
+ * (errónea) de este slug a lo que en realidad era la definición de
+ * "Inscritos - relación de inscritos" — ver `RelacionInscritosTemplate`,
+ * a donde se trasladó esa definición.
  *
  * Construida a partir de la inspección directa del archivo oficial real
- * (cargas #105/#106, "Inscritos.xlsx", 15.651 filas de datos), NO de
- * ninguna suposición. Hallazgos que sustentan cada regla:
+ * vigente en `plantillas` id 1 (`storage/templates/ebeb11fcbe3fffa7345292503e4b38f4.xlsx`,
+ * copia temporal inspeccionada, NUNCA el original). Hallazgos que
+ * sustentan cada regla:
  *
- * - El archivo real tiene las hojas `INSCRITO` (datos, 9 columnas) e
- *   `INFO` (control/metadatos, "No editar, mover o eliminar esta hoja").
- *   Solo `INSCRITO` se declara aquí: `INFO` no es una hoja de datos
- *   tabulares y no debe pasar por StructureValidator/CompletenessValidator
- *   fila por fila — no incluirla en `sheets` es suficiente para que el
- *   motor la ignore por completo (no genera error).
- * - `required` (Sprint 4H.2 — corrige un criterio anterior): la propia
- *   plantilla oficial declara la obligatoriedad de cada columna en el
- *   COMENTARIO de Excel de su celda de encabezado (fila 1), verificado con
- *   `Servicio\Prevalidacion\Excel\PlantillaMetadataReader` sobre el
- *   archivo real. Cuando la columna es obligatoria, el comentario empieza
- *   con "Obligatorio"/"Obligatario" (el archivo real usa las dos
- *   ortografías); cuando es opcional, el comentario solo describe el tipo
- *   y la longitud, sin esa palabra. Textos reales observados:
- *     ID_TIPO_DOCUMENTO: "Obligatario, alfabético (2)..."      -> true
- *     NUM_DOCUMENTO:      "Obligatario, alfanumérico (30)..."   -> true
- *     PRIMER_NOMBRE:      "Obligatario, alfabético (50)..."     -> true
- *     PRIMER_APELLIDO:    "Obligatario, alfabético (50)..."     -> true
- *     ID_SEXO_BIOLOGICO:  "Obligatorio, numérico (1)..."        -> true
- *     SEGUNDO_NOMBRE:     "Alfabético (150)..."                 -> false
- *     SEGUNDO_APELLIDO:   "Alfabético (50)..."                  -> false
- *     AÑO:                "Año del reporte de información"      -> false
- *     SEMESTRE:           "SEMESTRE del reporte de información"  -> false
- *   Un criterio anterior (Sprint 4H) había marcado AÑO y SEMESTRE como
- *   `required=true` por INFERENCIA (nunca estaban vacíos en los datos
- *   reales) — no por la metadata real de la plantilla, que es la fuente
- *   correcta según este sprint. Se corrige aquí a `false`: no cambia el
- *   resultado sobre el archivo real ya auditado (nunca vienen vacíos),
- *   pero ya no asume una regla que la plantilla oficial no declara.
- * - AÑO y SEMESTRE son válidos como entero en el 100% de las filas reales
- *   → type=integer. ID_TIPO_DOCUMENTO e ID_SEXO_BIOLOGICO son códigos de
- *   catálogo (p. ej. "CC", "1"), no cantidades → type=string, sin inventar
- *   una lista de valores permitidos que no está confirmada en el proyecto.
- * - NUM_DOCUMENTO: en este archivo ya llega como string (100% de las
- *   filas), pero se declara igualmente `read_as: text` (Sprint 4D) para no
- *   depender de que el formato numérico del archivo siga siendo
- *   "afortunado" en una futura carga — y `participante_ref: num_documento`
- *   (Sprint 4F) para la validación transversal contra el maestro de
- *   Participantes.
- * - max_length de `NUM_DOCUMENTO`: 30, el límite de `participantes` (ver
- *   database/schema.sql). `SEGUNDO_NOMBRE`/`SEGUNDO_APELLIDO` siguen en
- *   100 como marcador de espera (sus comentarios reales dicen 150 y 50
- *   respectivamente — pendiente, fuera del alcance de Sprint 4N).
+ * - El archivo real tiene las hojas `ACTUALIZAR_DOCUMENTO_INSCRITO`
+ *   (datos, 6 columnas) e `INFO` (control/metadatos, "No editar, mover ni
+ *   eliminar esta hoja"). Solo `ACTUALIZAR_DOCUMENTO_INSCRITO` se declara
+ *   aquí — mismo criterio que el resto de definiciones curadas del
+ *   proyecto.
+ * - El archivo oficial está vacío de datos (es la plantilla en blanco, sin
+ *   ninguna fila diligenciada todavía), así que — a diferencia de
+ *   `RelacionInscritosTemplate` — no hay estadísticas reales de
+ *   completitud/longitud observada sobre filas propias; toda regla de
+ *   `required`/`type`/`max_length`/`allowed_values` de esta clase proviene
+ *   EXCLUSIVAMENTE del comentario de Excel real de cada encabezado (fila
+ *   1), leído con `Servicio\Prevalidacion\Excel\PlantillaMetadataReader`,
+ *   nunca de una inferencia sobre datos.
+ * - Textos reales observados en los comentarios de encabezado:
+ *     AÑO:                        "Año del reporte de información"            -> sin "obligat..." -> required=false
+ *     SEMESTRE:                   "SEMESTRE del reporte de información"       -> sin "obligat..." -> required=false
+ *     ID_TIPO_DOCUMENTO_ANTERIOR: "Obligatario, alfabético (2). Tipo de
+ *                                  Documento. Los valores válidos son: CC,
+ *                                  DE, CE, TI, PS, CA, CO, NP, NU, RC, SE,
+ *                                  SNP, TP, VA, PT"                           -> required=true, max_length=2
+ *     NUM_DOCUMENTO_ANTERIOR:     "Obligatario, alfanumérico (30). Número
+ *                                  del documento anterior del
+ *                                  participante."                            -> required=true, max_length=30
+ *     ID_TIPO_DOCUMENTO_NUEVO:    (mismo texto que ID_TIPO_DOCUMENTO_ANTERIOR) -> required=true, max_length=2
+ *     NUM_DOCUMENTO_NUEVO:        "Obligatario, alfanumérico (30). Número
+ *                                  del documento nuevo del inscrito."         -> required=true, max_length=30
+ * - `type`: AÑO/SEMESTRE como `integer` (mismo criterio ya usado para estas
+ *   dos columnas en el resto de definiciones del proyecto, p. ej.
+ *   `RelacionInscritosTemplate`). Las cuatro columnas de tipo/número de
+ *   documento son códigos/identificadores alfanuméricos, no cantidades →
+ *   `type=string` (mismo criterio ya usado para `ID_TIPO_DOCUMENTO` en
+ *   `RelacionInscritosTemplate`: no se usa `alphabetic` para un campo que
+ *   en realidad es un código de catálogo).
+ * - `allowed_values` en `ID_TIPO_DOCUMENTO_ANTERIOR`/`ID_TIPO_DOCUMENTO_NUEVO`:
+ *   el catálogo completo transcrito literalmente del comentario real de
+ *   esas columnas (15 códigos: CC, DE, CE, TI, PS, CA, CO, NP, NU, RC, SE,
+ *   SNP, TP, VA, PT) — no es el mismo catálogo (más corto, 7 códigos) que
+ *   usa `RelacionInscritosTemplate` para su propio `ID_TIPO_DOCUMENTO`: son
+ *   columnas y comentarios reales distintos, cada uno con su propio
+ *   catálogo documentado, y aquí se transcribe el de ESTE archivo.
+ * - `read_as => 'text'` en los dos campos `NUM_DOCUMENTO_*`: mismo criterio
+ *   ya aprobado y usado en el proyecto para toda columna de número de
+ *   documento (ver `RelacionInscritosTemplate::NUM_DOCUMENTO`), para no
+ *   depender de que Excel entregue el valor como texto en una futura carga
+ *   real diligenciada.
  *
- * `ID_TIPO_DOCUMENTO` (Sprint 4N — FC-03): `allowed_values` con el
- *   catálogo transcrito del comentario real de esa columna (`CC, DE, CE,
- *   TI, PS, CA, PT`) — ver auditoría Sprint 4M. Las 15.651 filas reales
- *   solo usan 5 de los 7 códigos (`CC, TI, PT, CE, PS`); `DE`/`CA` no
- *   aparecen pero están documentados, se mantienen en la lista.
- *
- * `ID_SEXO_BIOLOGICO` sigue SIN `allowed_values`: aunque su comentario
- *   real también enumera un catálogo (`1,2,3,4`), no era el alcance de
- *   Sprint 4N (específicamente sobre FC-03). Hallazgo documentado, no
- *   aplicado aquí.
- *
- * `PRIMER_NOMBRE`/`PRIMER_APELLIDO` (Sprint 4N):
- *   - `max_length` pasa de 100 (marcador de espera) a 50 (el límite real
- *     de su comentario oficial) — sin riesgo: el máximo observado en las
- *     15.651 filas reales es 20.
- *   - `comparar_con_participante` (nuevo, ver ParticipanteDatosValidator):
- *     compara el valor del archivo contra `participantes.primer_nombre`/
- *     `primer_apellido` del documento de la misma fila.
- *   - `type` se mantiene en `'string'`, NO se cambia a `'alphabetic'`
- *     (disponible desde Sprint 4L): decisión explícita del usuario en
- *     Sprint 4N porque aplicar `'alphabetic'` (aun con
- *     `allow_spaces: true`, necesario para apellidos compuestos reales
- *     como "DE LA HOZ", confirmados en 364 filas) rechazaría 3 filas
- *     reales legítimas con apóstrofe (`D'ANDREIS`, `ARIANNY'S`,
- *     `D'ARCY`) que el mecanismo actual no puede autorizar. La
- *     validación de formato alfabético de estos dos campos queda
- *     explícitamente PENDIENTE, no aplicada.
- *
- * `AÑO`/`SEMESTRE` (sprint de generalización transversal de reglas de
- *   formato): ambas columnas declaran `'periodo_ref' => 'anio'`/
- *   `'periodo_ref' => 'semestre'`, el mecanismo DECLARATIVO que lee
- *   `Servicio\Prevalidacion\Validators\PeriodoValidator` (ver su docblock)
- *   para comparar el valor del archivo contra el periodo seleccionado
- *   para la carga (tabla `periodos`). No se agrega ningún `allowed_values`
- *   independiente para `SEMESTRE`: `PeriodoController` ya exige que todo
- *   periodo real tenga `semestre` en `{1, 2}`, así que comparar contra el
- *   periodo real ya implica esa restricción sin un segundo catálogo que
- *   pudiera divergir del primero.
+ * Deliberadamente SIN incluir (alcance explícito de este sprint, sección 2
+ * del encargo):
+ * - `participante_ref`/`comparar_con_participante`: esta plantilla NO debe
+ *   incorporar la validación transversal de participantes — ninguna de
+ *   sus 6 columnas representa un documento/nombre/apellido de participante
+ *   final (son documentos ANTERIOR/NUEVO de un trámite de actualización,
+ *   no identidad de una persona a validar contra el maestro).
+ * - `periodo_ref` en AÑO/SEMESTRE: no solicitado por este sprint; aunque es
+ *   un mecanismo ya aprobado en el proyecto (`PeriodoValidator`), no se
+ *   agrega aquí sin una decisión explícita, para no exceder el alcance
+ *   aprobado.
  */
 class InscritosTemplate
 {
     public static function get(): array
     {
         return [
-            'name' => 'Inscritos',
+            'name' => 'Actualizar documento inscritos',
             'version' => '1.0',
 
             'sheets' => [
                 [
-                    'name' => 'INSCRITO',
+                    'name' => 'ACTUALIZAR_DOCUMENTO_INSCRITO',
                     'required' => true,
 
                     'columns' => [
-                        ['name' => 'AÑO', 'type' => 'integer', 'required' => false, 'periodo_ref' => 'anio'],
-                        ['name' => 'SEMESTRE', 'type' => 'integer', 'required' => false, 'periodo_ref' => 'semestre'],
+                        ['name' => 'AÑO', 'type' => 'integer', 'required' => false],
+                        ['name' => 'SEMESTRE', 'type' => 'integer', 'required' => false],
                         [
-                            'name' => 'ID_TIPO_DOCUMENTO',
+                            'name' => 'ID_TIPO_DOCUMENTO_ANTERIOR',
                             'type' => 'string',
                             'required' => true,
-                            'allowed_values' => ['CC', 'DE', 'CE', 'TI', 'PS', 'CA', 'PT'],
+                            'max_length' => 2,
+                            'allowed_values' => [
+                                'CC', 'DE', 'CE', 'TI', 'PS', 'CA', 'CO', 'NP',
+                                'NU', 'RC', 'SE', 'SNP', 'TP', 'VA', 'PT',
+                            ],
                         ],
                         [
-                            'name' => 'NUM_DOCUMENTO',
+                            'name' => 'NUM_DOCUMENTO_ANTERIOR',
                             'type' => 'string',
                             'required' => true,
                             'max_length' => 30,
                             'read_as' => 'text',
-                            'participante_ref' => 'num_documento',
                         ],
                         [
-                            'name' => 'PRIMER_NOMBRE',
+                            'name' => 'ID_TIPO_DOCUMENTO_NUEVO',
                             'type' => 'string',
                             'required' => true,
-                            'max_length' => 50,
-                            'comparar_con_participante' => 'primer_nombre',
+                            'max_length' => 2,
+                            'allowed_values' => [
+                                'CC', 'DE', 'CE', 'TI', 'PS', 'CA', 'CO', 'NP',
+                                'NU', 'RC', 'SE', 'SNP', 'TP', 'VA', 'PT',
+                            ],
                         ],
-                        ['name' => 'SEGUNDO_NOMBRE', 'type' => 'string', 'required' => false, 'max_length' => 100],
                         [
-                            'name' => 'PRIMER_APELLIDO',
+                            'name' => 'NUM_DOCUMENTO_NUEVO',
                             'type' => 'string',
                             'required' => true,
-                            'max_length' => 50,
-                            'comparar_con_participante' => 'primer_apellido',
+                            'max_length' => 30,
+                            'read_as' => 'text',
                         ],
-                        ['name' => 'SEGUNDO_APELLIDO', 'type' => 'string', 'required' => false, 'max_length' => 100],
-                        ['name' => 'ID_SEXO_BIOLOGICO', 'type' => 'string', 'required' => true],
                     ],
                 ],
             ],

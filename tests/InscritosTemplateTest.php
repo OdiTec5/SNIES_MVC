@@ -4,38 +4,32 @@ declare(strict_types=1);
 
 namespace Tests;
 
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Servicio\Prevalidacion\Definiciones\InscritosTemplate;
-use Servicio\Prevalidacion\PrevalidationEngine;
 use Servicio\Prevalidacion\PrevalidationResult;
 use Servicio\Prevalidacion\Validators\CompletenessValidator;
 use Servicio\Prevalidacion\Validators\FormatValidator;
-use Servicio\Prevalidacion\Validators\PeriodoValidator;
 use Servicio\Prevalidacion\Validators\StructureValidator;
 
 /**
- * Sprint 4N — confirma que FC-03 (ID_TIPO_DOCUMENTO) realmente se EJECUTA
- * durante la prevalidación real usando `InscritosTemplate::get()` tal
- * cual, no una definición de prueba aparte — es la diferencia entre
- * "se declaró `allowed_values`" y "se comprobó que el motor la aplica".
- * No requiere MariaDB: no se incluye ParticipantesValidator/
- * ParticipanteDatosValidator (que sí la necesitan).
+ * Sprint "Corrección de configuración transversal y definiciones de
+ * plantillas" — confirma que la definición curada de "Actualizar
+ * documento inscritos" (slug `inscritos`) representa EXACTAMENTE los 6
+ * campos oficiales reales, en la hoja real `ACTUALIZAR_DOCUMENTO_INSCRITO`,
+ * y que NO incorpora la validación transversal de participantes (alcance
+ * explícito del encargo: esta plantilla no debe tenerla).
+ *
+ * No requiere MariaDB: no se incluyen ParticipantesValidator/
+ * ParticipanteDatosValidator.
  */
 class InscritosTemplateTest extends TestCase
 {
-    private function motor(): PrevalidationEngine
+    private function motor(): \Servicio\Prevalidacion\PrevalidationEngine
     {
-        return (new PrevalidationEngine())
+        return (new \Servicio\Prevalidacion\PrevalidationEngine())
             ->addValidator(new StructureValidator())
             ->addValidator(new CompletenessValidator())
             ->addValidator(new FormatValidator());
-    }
-
-    /** Igual que motor(), con PeriodoValidator añadido para las pruebas de periodo. */
-    private function motorConPeriodo(?int $anio, ?int $semestre): PrevalidationEngine
-    {
-        return $this->motor()->addValidator(new PeriodoValidator($anio, $semestre));
     }
 
     private function filaBase(array $sobrescribir = []): array
@@ -43,173 +37,123 @@ class InscritosTemplateTest extends TestCase
         return array_merge([
             'AÑO' => 2026,
             'SEMESTRE' => 1,
-            'ID_TIPO_DOCUMENTO' => 'CC',
-            'NUM_DOCUMENTO' => '12345678',
-            'PRIMER_NOMBRE' => 'JUAN',
-            'SEGUNDO_NOMBRE' => '',
-            'PRIMER_APELLIDO' => 'PEREZ',
-            'SEGUNDO_APELLIDO' => '',
-            'ID_SEXO_BIOLOGICO' => '1',
+            'ID_TIPO_DOCUMENTO_ANTERIOR' => 'CC',
+            'NUM_DOCUMENTO_ANTERIOR' => '12345678',
+            'ID_TIPO_DOCUMENTO_NUEVO' => 'TI',
+            'NUM_DOCUMENTO_NUEVO' => '87654321',
         ], $sobrescribir);
     }
 
-    private function validarTipoDocumento(string $valor): PrevalidationResult
+    public function test_declara_exactamente_los_seis_campos_oficiales_en_el_orden_real(): void
     {
-        return $this->motor()->validate(
-            ['INSCRITO' => [$this->filaBase(['ID_TIPO_DOCUMENTO' => $valor])]],
+        $definicion = InscritosTemplate::get();
+
+        self::assertCount(1, $definicion['sheets']);
+        self::assertSame('ACTUALIZAR_DOCUMENTO_INSCRITO', $definicion['sheets'][0]['name']);
+
+        $nombres = array_map(static fn (array $c) => $c['name'], $definicion['sheets'][0]['columns']);
+
+        self::assertSame([
+            'AÑO',
+            'SEMESTRE',
+            'ID_TIPO_DOCUMENTO_ANTERIOR',
+            'NUM_DOCUMENTO_ANTERIOR',
+            'ID_TIPO_DOCUMENTO_NUEVO',
+            'NUM_DOCUMENTO_NUEVO',
+        ], $nombres);
+    }
+
+    public function test_ninguna_columna_declara_validacion_transversal_de_participantes(): void
+    {
+        $definicion = InscritosTemplate::get();
+
+        foreach ($definicion['sheets'][0]['columns'] as $columna) {
+            self::assertArrayNotHasKey('participante_ref', $columna);
+            self::assertArrayNotHasKey('comparar_con_participante', $columna);
+        }
+    }
+
+    public function test_fila_completamente_valida_no_genera_errores(): void
+    {
+        $resultado = $this->motor()->validate(
+            ['ACTUALIZAR_DOCUMENTO_INSCRITO' => [$this->filaBase()]],
             InscritosTemplate::get(),
             new PrevalidationResult()
         );
+
+        self::assertSame(0, $resultado->totalErrors());
     }
 
-    #[DataProvider('codigosValidos')]
-    public function test_cada_codigo_del_catalogo_oficial_es_valido(string $codigo): void
-    {
-        $resultado = $this->validarTipoDocumento($codigo);
-
-        self::assertSame(0, $resultado->totalErrors(), "El código $codigo debería ser válido");
-    }
-
-    public static function codigosValidos(): array
-    {
-        return array_map(static fn (string $c) => [$c], ['CC', 'DE', 'CE', 'TI', 'PS', 'CA', 'PT']);
-    }
-
-    public function test_codigo_no_permitido_genera_format_invalid_value(): void
-    {
-        $resultado = $this->validarTipoDocumento('XX');
-
-        self::assertSame(1, $resultado->totalErrors());
-        self::assertSame('FORMAT_INVALID_VALUE', $resultado->errors()[0]->code);
-        self::assertSame('ID_TIPO_DOCUMENTO', $resultado->errors()[0]->column);
-    }
-
-    public function test_valor_vacio_respeta_obligatoriedad_sin_duplicar_con_allowed_values(): void
+    public function test_anio_y_semestre_son_opcionales_segun_el_comentario_real(): void
     {
         $resultado = $this->motor()->validate(
-            ['INSCRITO' => [$this->filaBase(['ID_TIPO_DOCUMENTO' => ''])]],
+            ['ACTUALIZAR_DOCUMENTO_INSCRITO' => [$this->filaBase(['AÑO' => '', 'SEMESTRE' => ''])]],
+            InscritosTemplate::get(),
+            new PrevalidationResult()
+        );
+
+        self::assertSame(0, $resultado->totalErrors());
+    }
+
+    public function test_tipo_documento_anterior_vacio_genera_completeness_required_empty(): void
+    {
+        $resultado = $this->motor()->validate(
+            ['ACTUALIZAR_DOCUMENTO_INSCRITO' => [$this->filaBase(['ID_TIPO_DOCUMENTO_ANTERIOR' => ''])]],
             InscritosTemplate::get(),
             new PrevalidationResult()
         );
 
         self::assertSame(['COMPLETENESS_REQUIRED_EMPTY'], array_map(static fn ($e) => $e->code, $resultado->errors()));
+        self::assertSame('ID_TIPO_DOCUMENTO_ANTERIOR', $resultado->errors()[0]->column);
     }
 
-    /** Regresión: una fila completamente válida sigue sin errores tras los cambios de Sprint 4N. */
-    public function test_fila_completamente_valida_no_genera_errores(): void
+    public function test_num_documento_nuevo_vacio_genera_completeness_required_empty(): void
     {
         $resultado = $this->motor()->validate(
-            ['INSCRITO' => [$this->filaBase()]],
+            ['ACTUALIZAR_DOCUMENTO_INSCRITO' => [$this->filaBase(['NUM_DOCUMENTO_NUEVO' => ''])]],
             InscritosTemplate::get(),
             new PrevalidationResult()
         );
 
-        self::assertSame(0, $resultado->totalErrors());
+        self::assertSame(['COMPLETENESS_REQUIRED_EMPTY'], array_map(static fn ($e) => $e->code, $resultado->errors()));
+        self::assertSame('NUM_DOCUMENTO_NUEVO', $resultado->errors()[0]->column);
     }
 
-    // ===================== FC-04: NUM_DOCUMENTO (max_length real = 30) =====================
-
-    /**
-     * Usa la configuración REAL de NUM_DOCUMENTO (`max_length: 30` en
-     * InscritosTemplate) — no se impone que el documento sea solo
-     * dígitos, solo se ejercita la longitud. Un valor de exactamente 30
-     * caracteres está en el límite permitido y no debe generar error.
-     */
-    public function test_num_documento_en_el_limite_de_longitud_maxima_no_genera_error(): void
+    public function test_codigo_de_tipo_documento_no_permitido_genera_format_invalid_value(): void
     {
         $resultado = $this->motor()->validate(
-            ['INSCRITO' => [$this->filaBase(['NUM_DOCUMENTO' => str_repeat('1', 30)])]],
+            ['ACTUALIZAR_DOCUMENTO_INSCRITO' => [$this->filaBase(['ID_TIPO_DOCUMENTO_NUEVO' => 'XX'])]],
             InscritosTemplate::get(),
             new PrevalidationResult()
         );
 
-        self::assertSame(0, $resultado->totalErrors());
+        self::assertSame(1, $resultado->totalErrors());
+        self::assertSame('FORMAT_INVALID_VALUE', $resultado->errors()[0]->code);
+        self::assertSame('ID_TIPO_DOCUMENTO_NUEVO', $resultado->errors()[0]->column);
     }
 
-    /** Un valor de 31 caracteres supera el límite real de 30 y debe generar FORMAT_MAX_LENGTH. */
-    public function test_num_documento_que_supera_la_longitud_maxima_genera_format_max_length(): void
+    public function test_num_documento_anterior_que_supera_la_longitud_maxima_genera_format_max_length(): void
     {
         $resultado = $this->motor()->validate(
-            ['INSCRITO' => [$this->filaBase(['NUM_DOCUMENTO' => str_repeat('1', 31)])]],
+            ['ACTUALIZAR_DOCUMENTO_INSCRITO' => [$this->filaBase(['NUM_DOCUMENTO_ANTERIOR' => str_repeat('1', 31)])]],
             InscritosTemplate::get(),
             new PrevalidationResult()
         );
 
         self::assertSame(['FORMAT_MAX_LENGTH'], array_map(static fn ($e) => $e->code, $resultado->errors()));
-        self::assertSame('NUM_DOCUMENTO', $resultado->errors()[0]->column);
+        self::assertSame('NUM_DOCUMENTO_ANTERIOR', $resultado->errors()[0]->column);
     }
 
-    // ===================== FC-12: PRIMER_NOMBRE / PRIMER_APELLIDO obligatorios =====================
-
-    /** PRIMER_NOMBRE vacío, resto de campos obligatorios válidos: solo debe fallar PRIMER_NOMBRE. */
-    public function test_primer_nombre_vacio_genera_completeness_required_empty(): void
+    public function test_hoja_info_no_declarada_no_genera_error_de_estructura(): void
     {
+        // La definición no declara la hoja INFO (igual que el resto de
+        // definiciones del proyecto): el motor nunca la exige.
         $resultado = $this->motor()->validate(
-            ['INSCRITO' => [$this->filaBase(['PRIMER_NOMBRE' => ''])]],
-            InscritosTemplate::get(),
-            new PrevalidationResult()
-        );
-
-        self::assertSame(['COMPLETENESS_REQUIRED_EMPTY'], array_map(static fn ($e) => $e->code, $resultado->errors()));
-        self::assertSame('PRIMER_NOMBRE', $resultado->errors()[0]->column);
-    }
-
-    /** PRIMER_APELLIDO vacío, resto de campos obligatorios válidos: solo debe fallar PRIMER_APELLIDO. */
-    public function test_primer_apellido_vacio_genera_completeness_required_empty(): void
-    {
-        $resultado = $this->motor()->validate(
-            ['INSCRITO' => [$this->filaBase(['PRIMER_APELLIDO' => ''])]],
-            InscritosTemplate::get(),
-            new PrevalidationResult()
-        );
-
-        self::assertSame(['COMPLETENESS_REQUIRED_EMPTY'], array_map(static fn ($e) => $e->code, $resultado->errors()));
-        self::assertSame('PRIMER_APELLIDO', $resultado->errors()[0]->column);
-    }
-
-    // ===================== Periodo (AÑO/SEMESTRE vs. periodo seleccionado) =====================
-
-    /**
-     * Confirma que `PeriodoValidator`, declarado solo con `periodo_ref` en
-     * InscritosTemplate (ver su docblock), realmente se EJECUTA sobre la
-     * plantilla real cuando AÑO y SEMESTRE coinciden con el periodo
-     * seleccionado para la carga.
-     */
-    public function test_anio_y_semestre_coincidentes_con_el_periodo_no_generan_error(): void
-    {
-        $resultado = $this->motorConPeriodo(2026, 1)->validate(
-            ['INSCRITO' => [$this->filaBase()]], // filaBase: AÑO=2026, SEMESTRE=1
+            ['ACTUALIZAR_DOCUMENTO_INSCRITO' => [$this->filaBase()]],
             InscritosTemplate::get(),
             new PrevalidationResult()
         );
 
         self::assertSame(0, $resultado->totalErrors());
-    }
-
-    public function test_anio_incompatible_con_el_periodo_genera_error_sobre_la_plantilla_real(): void
-    {
-        $resultado = $this->motorConPeriodo(2025, 1)->validate(
-            ['INSCRITO' => [$this->filaBase()]], // AÑO=2026 en el archivo, periodo=2025
-            InscritosTemplate::get(),
-            new PrevalidationResult()
-        );
-
-        self::assertSame(['PERIODO_ANIO_NO_CORRESPONDE'], array_map(static fn ($e) => $e->code, $resultado->errors()));
-        self::assertSame('AÑO', $resultado->errors()[0]->column);
-    }
-
-    public function test_semestre_incompatible_con_el_periodo_genera_error_sobre_la_plantilla_real(): void
-    {
-        $resultado = $this->motorConPeriodo(2026, 2)->validate(
-            ['INSCRITO' => [$this->filaBase()]], // SEMESTRE=1 en el archivo, periodo=semestre 2
-            InscritosTemplate::get(),
-            new PrevalidationResult()
-        );
-
-        self::assertSame(
-            ['PERIODO_SEMESTRE_NO_CORRESPONDE'],
-            array_map(static fn ($e) => $e->code, $resultado->errors())
-        );
-        self::assertSame('SEMESTRE', $resultado->errors()[0]->column);
     }
 }

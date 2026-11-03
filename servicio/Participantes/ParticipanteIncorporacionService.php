@@ -61,6 +61,24 @@ use Nucleo\Database;
  * reporta. Si el par ya existe en el maestro (sea cual sea el nombre
  * registrado), es el caso 3 ("ya existente"): se omite en silencio, sin
  * sobrescribir — nunca se modifica un registro ya persistido.
+ *
+ * ID_PARTICIPANTE generado internamente (Sprint "Ajuste funcional —
+ * validación transversal según los campos disponibles en cada
+ * plantilla", sección 5): la auditoría de esa tarea encontró que el
+ * archivo oficial real de "Participante" (la plantilla maestra real) NO
+ * tiene columna ID_PARTICIPANTE, mientras que `participantes.id_participante`
+ * es NOT NULL. En vez de exigir esa columna en el Excel (que no existe) o
+ * inventar una regla de identidad no autorizada, esta clase genera el
+ * identificador ELLA MISMA, únicamente cuando la definición de la
+ * plantilla NO mapea ninguna columna a `incorporar_participante =>
+ * 'id_participante'`: usa `'web-' . num_documento`. El prefijo `web-` es
+ * deliberado y permanente: distingue estos registros de los importados
+ * por la fuente nacional autoritativa (`ParticipanteImportService`, que
+ * usa el prefijo real `snies-`), para que nunca puedan confundirse ni
+ * colisionar. Si la definición SÍ mapea una columna a `id_participante`
+ * (como ya hace `ParticipanteIncorporacionDemoTemplate`), ese valor del
+ * archivo se respeta sin cambios — este mecanismo es un *fallback*, nunca
+ * sobrescribe un valor real presente en el archivo.
  */
 class ParticipanteIncorporacionService
 {
@@ -178,12 +196,21 @@ class ParticipanteIncorporacionService
                 continue;
             }
 
+            // Fallback declarativo (no por slug): si esta hoja no mapea
+            // ninguna columna a 'id_participante', se genera a partir de
+            // num_documento — ver docblock de la clase.
+            $generarIdDesdeDocumento = !isset($columnasPorCampo['id_participante']);
+
             foreach ($datos[$sheetName] as $fila) {
                 $extraida = [];
 
                 foreach (self::CAMPOS_VALIDOS as $campo) {
                     $columnName = $columnasPorCampo[$campo] ?? null;
                     $extraida[$campo] = $columnName === null ? null : $this->normalizar($fila[$columnName] ?? null);
+                }
+
+                if ($generarIdDesdeDocumento && $extraida['num_documento'] !== null) {
+                    $extraida['id_participante'] = 'web-' . $extraida['num_documento'];
                 }
 
                 $filas[] = $extraida;

@@ -301,6 +301,93 @@ class ParticipanteIncorporacionServiceTest extends TestCase
         }
     }
 
+    // ===================== Fallback: ID_PARTICIPANTE generado internamente =====================
+    // Sprint "Ajuste funcional — validación transversal según los campos
+    // disponibles en cada plantilla", sección 5: el archivo oficial real
+    // de la plantilla maestra "Participante" no tiene columna
+    // ID_PARTICIPANTE. Estas pruebas usan una definición SINTÉTICA que
+    // reproduce exactamente esa ausencia (nunca el archivo real, nunca
+    // datos reales) para confirmar que el servicio genera el identificador
+    // internamente con el prefijo 'web-', sin tocar el esquema.
+
+    /** @return array<string, mixed> */
+    private function definicionSinIdParticipante(): array
+    {
+        return [
+            'incorporar_participantes' => true,
+            'sheets' => [[
+                'name' => 'PARTICIPANTE',
+                'columns' => [
+                    ['name' => 'NUM_DOCUMENTO', 'incorporar_participante' => 'num_documento'],
+                    ['name' => 'PRIMER_NOMBRE', 'incorporar_participante' => 'primer_nombre'],
+                    ['name' => 'PRIMER_APELLIDO', 'incorporar_participante' => 'primer_apellido'],
+                ],
+            ]],
+        ];
+    }
+
+    public function test_sin_columna_id_participante_el_servicio_lo_genera_desde_num_documento(): void
+    {
+        $sufijo = $this->sufijo();
+        $doc = 'doc-' . $sufijo;
+        $this->creados[] = ['id_participante' => 'web-' . $doc, 'num_documento' => $doc];
+
+        $resumen = (new ParticipanteIncorporacionService())->incorporar(
+            ['PARTICIPANTE' => [['NUM_DOCUMENTO' => $doc, 'PRIMER_NOMBRE' => 'LUIS', 'PRIMER_APELLIDO' => 'MARTINEZ']]],
+            $this->definicionSinIdParticipante()
+        );
+
+        self::assertTrue($resumen['aplica']);
+        self::assertSame(1, $resumen['nuevos']);
+        self::assertTrue($this->existe('web-' . $doc, $doc), "Debe existir con id_participante generado 'web-$doc'.");
+    }
+
+    /** El prefijo 'web-' nunca debe confundirse con los id_participante reales de la fuente nacional ('snies-'). */
+    public function test_el_id_generado_usa_el_prefijo_web_distinto_de_la_fuente_nacional(): void
+    {
+        $sufijo = $this->sufijo();
+        $doc = 'doc-' . $sufijo;
+        $this->creados[] = ['id_participante' => 'web-' . $doc, 'num_documento' => $doc];
+
+        (new ParticipanteIncorporacionService())->incorporar(
+            ['PARTICIPANTE' => [['NUM_DOCUMENTO' => $doc, 'PRIMER_NOMBRE' => 'LUIS', 'PRIMER_APELLIDO' => 'MARTINEZ']]],
+            $this->definicionSinIdParticipante()
+        );
+
+        $stmt = $this->pdo->prepare('SELECT id_participante FROM participantes WHERE num_documento = :doc');
+        $stmt->execute(['doc' => $doc]);
+
+        self::assertStringStartsWith('web-', (string) $stmt->fetchColumn());
+    }
+
+    /** Si la definición SÍ mapea una columna a id_participante, el fallback nunca se aplica — el valor del archivo se respeta. */
+    public function test_con_columna_id_participante_mapeada_el_fallback_no_se_aplica(): void
+    {
+        $sufijo = $this->sufijo();
+        $doc = 'doc-' . $sufijo;
+        $this->creados[] = ['id_participante' => $sufijo, 'num_documento' => $doc];
+
+        (new ParticipanteIncorporacionService())->incorporar(
+            ['HOJA' => [$this->fila($sufijo, $doc, 'JUAN', 'PEREZ')]],
+            $this->definicion()
+        );
+
+        self::assertTrue($this->existe($sufijo, $doc));
+        self::assertFalse($this->existe('web-' . $doc, $doc), 'No debe generarse un id_participante alterno cuando el archivo ya trae uno.');
+    }
+
+    /** Sin NUM_DOCUMENTO tampoco hay nada que generar: la fila se omite como incompleta, igual que antes de este sprint. */
+    public function test_sin_num_documento_no_se_genera_nada_y_la_fila_se_omite(): void
+    {
+        $resumen = (new ParticipanteIncorporacionService())->incorporar(
+            ['PARTICIPANTE' => [['NUM_DOCUMENTO' => '', 'PRIMER_NOMBRE' => 'LUIS', 'PRIMER_APELLIDO' => 'MARTINEZ']]],
+            $this->definicionSinIdParticipante()
+        );
+
+        self::assertSame(0, $resumen['nuevos']);
+        self::assertSame(1, $resumen['omitidos_incompletos']);
+    }
+
     // ===================== Helpers =====================
 
     /**

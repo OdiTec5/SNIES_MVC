@@ -3,6 +3,7 @@
 /** @var array<string,mixed> $prevalidacion */
 /** @var array<int,array<string,mixed>> $detalles */
 /** @var string $origenDefinicion 'curada'|'auto'|'ninguna' */
+/** @var bool $tieneValidacionTransversalActiva */
 $estado = (string) $prevalidacion['estado'];
 $badgeEstado = match ($estado) {
     'COMPLETADA' => ((int) $prevalidacion['total_errores']) === 0 ? 'badge-success' : 'badge-danger',
@@ -50,12 +51,12 @@ $valorLegible = static function (?string $valor): string {
         aprobación ante SNIES/HECAA.
     </p>
 
-    <?php if ($origenDefinicion === 'auto'): ?>
+    <?php if (!$tieneValidacionTransversalActiva): ?>
         <p class="alert" style="background:var(--color-info-bg);color:var(--color-info)">
-            Esta plantilla todavía no tiene reglas específicas configuradas (catálogos de valores,
-            comparación contra el maestro de Participantes, verificación de periodo). Este resultado
-            solo cubre estructura, completitud y formato general, derivados del archivo oficial real
-            de la plantilla — no valida esas reglas adicionales porque aún no están configuradas.
+            La prevalidación ejecutó las reglas generales aplicables a esta plantilla (estructura,
+            completitud, formato y consistencia entre hojas), pero no contó con validación transversal
+            de participantes: la comparación conjunta contra el maestro de Participantes no está
+            activa para esta plantilla (no configurada, no aplicable, o excluida).
         </p>
     <?php endif; ?>
 
