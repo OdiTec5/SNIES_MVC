@@ -475,23 +475,36 @@ class UsuarioController extends Controller
 
         $pdo = Database::getConnection();
 
+        // Única razón real que impide eliminar: `cargas.user_id` tiene
+        // ON DELETE RESTRICT (ver database/schema.sql) — borrar perdería
+        // la trazabilidad de reportes SNIES ya presentados, así que el
+        // DELETE de abajo fallaría de todas formas. Se comprueba antes
+        // para dar un mensaje claro en vez de un error técnico de BD.
         $stmtCargas = $pdo->prepare('SELECT COUNT(*) FROM cargas WHERE user_id = :id');
         $stmtCargas->execute(['id' => $usuarioId]);
         $totalCargas = (int) $stmtCargas->fetchColumn();
 
+        if ($totalCargas > 0) {
+            http_response_code(409);
+            echo 'No se puede eliminar: tiene ' . $totalCargas . ' carga(s) asociada(s) que deben '
+                . 'conservarse para la trazabilidad de reportes SNIES. Use "Desactivar" en su lugar.';
+
+            return;
+        }
+
+        // Los mensajes YA NO bloquean la eliminación: a diferencia de
+        // `cargas`, `mensajes` no tiene ON DELETE RESTRICT — el esquema
+        // ya define qué hacer con ellos (fk_mensajes_destinatario: ON
+        // DELETE CASCADE; fk_mensajes_remitente: ON DELETE SET NULL), así
+        // que eliminar al usuario es una operación segura y reversible
+        // solo mediante el respaldo, no un error de integridad. Solo se
+        // cuentan aquí (ANTES del DELETE) para informar en el registro de
+        // actividad cuántos se vieron afectados.
         $stmtMensajes = $pdo->prepare(
             'SELECT COUNT(*) FROM mensajes WHERE remitente_id = :id1 OR destinatario_id = :id2'
         );
         $stmtMensajes->execute(['id1' => $usuarioId, 'id2' => $usuarioId]);
         $totalMensajes = (int) $stmtMensajes->fetchColumn();
-
-        if ($totalCargas > 0 || $totalMensajes > 0) {
-            http_response_code(409);
-            echo 'No se puede eliminar: tiene ' . $totalCargas . ' carga(s) y ' . $totalMensajes
-                . ' mensaje(s) asociados que deben conservarse. Use "Desactivar" en su lugar.';
-
-            return;
-        }
 
         $pdo->prepare('DELETE FROM users WHERE id = :id')->execute(['id' => $usuarioId]);
 
@@ -499,6 +512,9 @@ class UsuarioController extends Controller
             'user_deleted',
             $usuarioId,
             'Usuario "' . $usuario['nombre'] . '" (' . $usuario['email'] . ') eliminado permanentemente.'
+                . ($totalMensajes > 0
+                    ? ' ' . $totalMensajes . ' mensaje(s) asociado(s) se vieron afectados (eliminados o sin remitente) por cascada de la base de datos.'
+                    : '')
         );
 
         redirect('/admin/usuarios');

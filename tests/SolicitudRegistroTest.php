@@ -384,20 +384,96 @@ class SolicitudRegistroTest extends TestCase
         self::assertNotNull($this->buscarUsuario($otroAdminId));
     }
 
-    /** Caso 12/13: con cargas o mensajes asociados, NO se elimina físicamente ni se pierde esa información. */
-    public function test_eliminar_bloqueado_por_mensajes_asociados(): void
+    /**
+     * Petición explícita del usuario ("si doy eliminar debe dejarme"):
+     * tener SOLO mensajes asociados (sin cargas) ya NO bloquea la
+     * eliminación — a diferencia de `cargas` (ON DELETE RESTRICT real en
+     * el esquema), `mensajes` ya define qué hacer con sus filas
+     * (fk_mensajes_destinatario: CASCADE; fk_mensajes_remitente: SET
+     * NULL), así que el DELETE es seguro. El mensaje donde era
+     * DESTINATARIO debe desaparecer en cascada; uno donde era REMITENTE
+     * debe sobrevivir con remitente_id NULL.
+     */
+    public function test_eliminar_permite_cuando_solo_tiene_mensajes_asociados(): void
     {
         $objetivoId = $this->crearUsuarioOperador();
-        $this->pdo->prepare(
-            'INSERT INTO mensajes (remitente_id, destinatario_id, asunto, cuerpo) VALUES (:remitente, :destinatario, :asunto, :cuerpo)'
-        )->execute([
-            'remitente' => $this->idUsuarioAdmin(),
-            'destinatario' => $objetivoId,
-            'asunto' => 'Prueba',
-            'cuerpo' => 'Cuerpo de prueba.',
-        ]);
-        $mensajeId = (int) $this->pdo->lastInsertId();
-        $this->creados[] = ['tabla' => 'mensajes', 'id' => $mensajeId];
+
+        $mensajeRecibidoId = $this->crear('mensajes',
+            'INSERT INTO mensajes (remitente_id, destinatario_id, asunto, cuerpo) VALUES (:remitente, :destinatario, :asunto, :cuerpo)',
+            ['remitente' => $this->idUsuarioAdmin(), 'destinatario' => $objetivoId, 'asunto' => 'Prueba', 'cuerpo' => 'Cuerpo de prueba.']
+        );
+        $mensajeEnviadoId = $this->crear('mensajes',
+            'INSERT INTO mensajes (remitente_id, destinatario_id, asunto, cuerpo) VALUES (:remitente, :destinatario, :asunto, :cuerpo)',
+            ['remitente' => $objetivoId, 'destinatario' => $this->idUsuarioAdmin(), 'asunto' => 'Prueba 2', 'cuerpo' => 'Cuerpo de prueba 2.']
+        );
+
+        // El camino de éxito de eliminar() termina en redirect()/exit():
+        // invocarlo directamente en este mismo proceso mataría PHPUnit a
+        // mitad de la suite (ver test_subproceso_elimina_usuario_elegible_realmente,
+        // mismo patrón ya establecido para este caso) — se ejecuta en un
+        // subproceso real y se verifica el resultado contra la BD después.
+        $resultado = $this->ejecutarEnSubproceso(
+            '(new \Controlador\UsuarioController())->eliminar(' . var_export((string) $objetivoId, true) . ');',
+            $this->idUsuarioAdmin()
+        );
+
+        self::assertSame(0, $resultado['codigo'], 'El subproceso debió terminar sin errores: ' . $resultado['salida']);
+        self::assertNull($this->buscarUsuario($objetivoId), 'Debió eliminarse: solo tenía mensajes, ninguna carga.');
+
+        // Ya no existe: que tearDown() no intente borrarlo otra vez por user_id en usuario_rol.
+        $this->creados = array_values(array_filter(
+            $this->creados,
+            static fn (array $fila): bool => !($fila['tabla'] === 'usuario_rol' && $fila['id'] === $objetivoId)
+        ));
+
+        $recibido = $this->pdo->prepare('SELECT 1 FROM mensajes WHERE id = :id');
+        $recibido->execute(['id' => $mensajeRecibidoId]);
+        self::assertFalse($recibido->fetchColumn(), 'El mensaje donde era destinatario debió eliminarse en cascada (ON DELETE CASCADE).');
+
+        $enviado = $this->pdo->prepare('SELECT remitente_id FROM mensajes WHERE id = :id');
+        $enviado->execute(['id' => $mensajeEnviadoId]);
+        $filaEnviado = $enviado->fetch();
+        self::assertNotFalse($filaEnviado, 'El mensaje donde era remitente debió sobrevivir (ON DELETE SET NULL).');
+        self::assertNull($filaEnviado['remitente_id']);
+
+        // El usuario y el mensaje recibido ya no existen (eliminados por
+        // esta misma prueba / por cascada) — tearDown() los sigue
+        // teniendo registrados para limpiar, pero un DELETE sobre una
+        // fila que ya no existe no falla, solo afecta 0 filas.
+    }
+
+    /**
+     * `cargas.user_id` SÍ tiene ON DELETE RESTRICT real en el esquema —
+     * perder la trazabilidad de un reporte SNIES ya presentado no es
+     * aceptable, así que esta es la única condición que debe seguir
+     * bloqueando la eliminación física (debe usarse "Desactivar").
+     */
+    public function test_eliminar_bloqueado_por_cargas_asociadas(): void
+    {
+        $objetivoId = $this->crearUsuarioOperador();
+
+        $versionId = $this->columnaUnica('SELECT id FROM plantilla_versiones WHERE activa = 1 LIMIT 1');
+        $periodoId = $this->columnaUnica('SELECT id FROM periodos LIMIT 1');
+        $estadoId = $this->columnaUnica('SELECT id FROM estados LIMIT 1');
+
+        if ($versionId === null || $periodoId === null || $estadoId === null) {
+            self::markTestSkipped('Requiere al menos una versión de plantilla, un periodo y un estado ya sembrados.');
+        }
+
+        $cargaId = $this->crear('cargas',
+            'INSERT INTO cargas (plantilla_version_id, periodo_id, user_id, institucion_id, dependencia_id, estado_id, nombre_archivo_original, archivo_path)
+             VALUES (:plantilla_version_id, :periodo_id, :user_id, :institucion_id, :dependencia_id, :estado_id, :nombre, :ruta)',
+            [
+                'plantilla_version_id' => $versionId,
+                'periodo_id' => $periodoId,
+                'user_id' => $objetivoId,
+                'institucion_id' => $this->institucionId,
+                'dependencia_id' => $this->dependenciaId,
+                'estado_id' => $estadoId,
+                'nombre' => 'eliminar_bloqueado_prueba.xlsx',
+                'ruta' => 'storage/uploads/no-existe-eliminar-bloqueado-prueba.xlsx',
+            ]
+        );
 
         $this->comoUsuario($this->idUsuarioAdmin());
         $_POST = ['_csrf_token' => csrf_token()];
@@ -409,11 +485,11 @@ class SolicitudRegistroTest extends TestCase
 
         self::assertSame(409, http_response_code());
         self::assertStringContainsString('Desactivar', $salida);
-        self::assertNotNull($this->buscarUsuario($objetivoId), 'No debió eliminarse: tiene historial asociado.');
+        self::assertNotNull($this->buscarUsuario($objetivoId), 'No debió eliminarse: tiene una carga real asociada.');
 
-        $mensajeSigueExistiendo = $this->pdo->prepare('SELECT 1 FROM mensajes WHERE id = :id');
-        $mensajeSigueExistiendo->execute(['id' => $mensajeId]);
-        self::assertNotFalse($mensajeSigueExistiendo->fetchColumn(), 'El mensaje no debió perderse como efecto colateral.');
+        $cargaSigueExistiendo = $this->pdo->prepare('SELECT 1 FROM cargas WHERE id = :id');
+        $cargaSigueExistiendo->execute(['id' => $cargaId]);
+        self::assertNotFalse($cargaSigueExistiendo->fetchColumn(), 'La carga no debió perderse como efecto colateral.');
     }
 
     public function test_eliminar_bloqueado_durante_impersonacion(): void
