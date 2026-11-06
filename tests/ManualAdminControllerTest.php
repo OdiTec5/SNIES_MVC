@@ -177,21 +177,31 @@ class ManualAdminControllerTest extends TestCase
         );
     }
 
+    /**
+     * No asume que la tabla esté vacía para este tipo (un administrador
+     * real ya cargó las 3 Resoluciones en este entorno, ver docblock de
+     * esta clase) — en vez de exigir COUNT=0, verifica que la fila
+     * existente (si la hay) quede EXACTAMENTE igual después del intento
+     * bloqueado, y que no aparezca una fila nueva.
+     */
     public function test_usuario_sin_permiso_de_gestion_no_puede_subir_una_resolucion(): void
     {
         $operador = $this->crearUsuarioOperador();
+        $tipo = DocumentoAyudaService::TIPO_RESOLUCION_2;
+
+        $antes = $this->pdo->query("SELECT id, hash FROM documentos_ayuda WHERE tipo = '{$tipo}'")->fetch();
 
         $resultado = $this->ejecutarEnSubproceso(
             $operador,
-            '(new \Controlador\ManualAdminController())->subir(' . var_export(DocumentoAyudaService::TIPO_RESOLUCION_2, true) . ');'
+            '(new \Controlador\ManualAdminController())->subir(' . var_export($tipo, true) . ');'
         );
 
+        $despues = $this->pdo->query("SELECT id, hash FROM documentos_ayuda WHERE tipo = '{$tipo}'")->fetch();
+
         self::assertSame(
-            0,
-            (int) $this->pdo->query(
-                "SELECT COUNT(*) FROM documentos_ayuda WHERE tipo = 'normatividad_resolucion_2'"
-            )->fetchColumn(),
-            'Un operador tampoco debe poder cargar una Resolución (mismo permiso reutilizado): ' . $resultado['salida']
+            $antes,
+            $despues,
+            'Un operador tampoco debe poder cargar ni reemplazar una Resolución (mismo permiso reutilizado): ' . $resultado['salida']
         );
     }
 

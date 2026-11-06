@@ -6,6 +6,7 @@ namespace Servicio\Prevalidacion\Excel;
 
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Reader\IReadFilter;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 /**
@@ -27,6 +28,14 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 class ExcelReader
 {
     /**
+     * Debe coincidir exactamente con
+     * `ExcelAnnotator::NOMBRE_RANGO_HOJA_ERRORES` — ver su docblock para
+     * el detalle completo del mecanismo (Sprint "Nuevas reglas de
+     * validación...", Regla 2).
+     */
+    private const NOMBRE_RANGO_HOJA_ERRORES = '_SNIES_HOJA_ERRORES';
+
+    /**
      * @return array<string, array{headers: list<string>, rows: list<list<mixed>>}>
      */
     public function read(string $filePath): array
@@ -44,13 +53,43 @@ class ExcelReader
             );
         }
 
+        $hojaDeErrores = $this->hojaDeErroresGeneradaPorElSistema($spreadsheet);
         $hojas = [];
 
         foreach ($spreadsheet->getAllSheets() as $sheet) {
+            if ($sheet->getTitle() === $hojaDeErrores) {
+                continue;
+            }
+
             $hojas[$sheet->getTitle()] = $this->leerHoja($sheet);
         }
 
         return $hojas;
+    }
+
+    /**
+     * Reconoce la hoja de anotación de errores que el propio sistema
+     * agrega al archivo descargado tras una prevalidación con errores
+     * (ver `ExcelAnnotator::agregarHojaErrores()`), para que si el
+     * usuario vuelve a subir ESE mismo archivo anotado, ninguna regla de
+     * estructura la rechace como una hoja ajena a la plantilla oficial.
+     *
+     * Deliberadamente NO se reconoce por el título visible de la hoja
+     * ("Errores"): se reconoce por un rango con nombre a nivel de libro
+     * que solo `ExcelAnnotator` crea, así que un archivo oficial real que
+     * coincidiera por casualidad en el nombre de una hoja nunca sería
+     * tratado como la anotación del sistema, y un cambio futuro del
+     * título visible tampoco rompería este reconocimiento.
+     */
+    private function hojaDeErroresGeneradaPorElSistema(Spreadsheet $spreadsheet): ?string
+    {
+        foreach ($spreadsheet->getNamedRanges() as $rango) {
+            if ($rango->getName() === self::NOMBRE_RANGO_HOJA_ERRORES) {
+                return $rango->getWorksheet()->getTitle();
+            }
+        }
+
+        return null;
     }
 
     /**

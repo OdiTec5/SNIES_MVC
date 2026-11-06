@@ -44,8 +44,35 @@ class DocumentoAyudaService
     public const TIPO_RESOLUCION_2 = 'normatividad_resolucion_2';
     public const TIPO_RESOLUCION_3 = 'normatividad_resolucion_3';
 
+    /**
+     * Sprint "Tablas de referencia, administración de documentos y
+     * reinicio visual del progreso": a diferencia de los tipos anteriores
+     * (una sola fila por tipo, reemplazada en el sitio), ESTE tipo admite
+     * VARIAS filas simultáneas — la tabla `documentos_ayuda` ya permite
+     * varias filas con el mismo `tipo` (no hay UNIQUE sobre esa columna
+     * en el esquema), así que no hace falta ningún cambio de esquema: la
+     * restricción "una fila por tipo" de los demás tipos es una
+     * convención que hace cumplir `guardar()`, no el motor. Los métodos
+     * `*TablaReferencia()` de abajo son los únicos que tratan este tipo
+     * como una LISTA — nunca se mezclan con `obtener()`/`guardar()`
+     * (pensados para "exactamente una fila"), para no confundir ambos
+     * comportamientos dentro de la misma clase.
+     */
+    public const TIPO_TABLA_REFERENCIA = 'tabla_referencia';
+
     private const TIPOS_VALIDOS = [
         self::TIPO_VALIDACION, self::TIPO_CONCEPTOS,
+        self::TIPO_RESOLUCION_1, self::TIPO_RESOLUCION_2, self::TIPO_RESOLUCION_3,
+    ];
+
+    /**
+     * Tipos cuyo nombre visible (`titulo`) el administrador puede editar
+     * desde `ManualAdminController` — Fase 3 del sprint: explícitamente
+     * las 3 Resoluciones, nunca los 2 manuales (fuera del alcance pedido).
+     * Las tablas de referencia son editables por su propia naturaleza (el
+     * administrador define su nombre al crearlas) y no pasan por aquí.
+     */
+    private const TIPOS_CON_NOMBRE_EDITABLE = [
         self::TIPO_RESOLUCION_1, self::TIPO_RESOLUCION_2, self::TIPO_RESOLUCION_3,
     ];
 
@@ -56,6 +83,13 @@ class DocumentoAyudaService
         self::TIPO_RESOLUCION_2 => 'Resolución 2',
         self::TIPO_RESOLUCION_3 => 'Resolución 3',
     ];
+
+    // Perfil de validación reutilizado tal cual de FileStorageService
+    // (plantillas Excel): mismas extensiones/MIME/firma binaria, mismo
+    // límite de 10 MB — las tablas de referencia son archivos Excel, no
+    // documentos PDF/DOCX/ODT, así que NO reutilizan
+    // validarYAlmacenar()/ALLOWED_EXTENSIONS de esta clase.
+    private const DIRECTORIO_TABLAS_REFERENCIA = 'tablas_referencia';
 
     private const ALLOWED_EXTENSIONS = ['pdf', 'docx', 'odt'];
 
@@ -87,6 +121,261 @@ class DocumentoAyudaService
     public static function etiqueta(string $tipo): string
     {
         return self::ETIQUETAS[$tipo] ?? $tipo;
+    }
+
+    public static function esNombreEditable(string $tipo): bool
+    {
+        return in_array($tipo, self::TIPOS_CON_NOMBRE_EDITABLE, true);
+    }
+
+    /**
+     * Nombre visible EFECTIVO: el `titulo` guardado en BD si ya existe un
+     * registro para este tipo (lo que el administrador haya editado),
+     * o la etiqueta por defecto mientras no se ha cargado ningún
+     * documento todavía (nunca se deja un nombre vacío en el dashboard).
+     */
+    public function nombreVisible(string $tipo): string
+    {
+        $registro = $this->obtener($tipo);
+
+        return $registro !== null && trim((string) $registro['titulo']) !== ''
+            ? (string) $registro['titulo']
+            : self::etiqueta($tipo);
+    }
+
+    /**
+     * Fase 3 del sprint "Tablas de referencia...": edita el nombre
+     * visible de un documento YA EXISTENTE (Resolución 1/2/3) sin tocar
+     * su archivo, su `archivo_path` ni ningún otro metadato — nunca
+     * cambia el contenido del archivo por editar su nombre.
+     *
+     * @throws \InvalidArgumentException si el tipo no es editable o no existe todavía un documento para ese tipo.
+     * @throws \RuntimeException si el nombre está vacío.
+     */
+    public function actualizarTitulo(string $tipo, string $nuevoTitulo, ?int $userId): void
+    {
+        if (!self::esNombreEditable($tipo)) {
+            throw new \InvalidArgumentException('Este documento no admite nombre personalizado.');
+        }
+
+        $nuevoTitulo = trim($nuevoTitulo);
+
+        if ($nuevoTitulo === '') {
+            throw new \RuntimeException('El nombre no puede estar vacío.');
+        }
+
+        // VARCHAR(200) en el esquema (ver database/schema.sql): se
+        // recorta en vez de rechazar, igual de defensivo que dejar pasar
+        // un valor que rompería el INSERT/UPDATE por longitud.
+        $nuevoTitulo = mb_substr($nuevoTitulo, 0, 200);
+
+        $existente = $this->obtener($tipo);
+
+        if ($existente === null) {
+            throw new \InvalidArgumentException('Debe cargar el documento antes de poder editar su nombre.');
+        }
+
+        Database::getConnection()
+            ->prepare('UPDATE documentos_ayuda SET titulo = :titulo WHERE id = :id')
+            ->execute(['titulo' => $nuevoTitulo, 'id' => $existente['id']]);
+
+        ActivityLogger::log($userId, 'manual_document_renamed', 'documentos_ayuda', $existente['id'],
+            self::etiqueta($tipo) . ': nombre visible actualizado a "' . $nuevoTitulo . '".');
+    }
+
+    // ===================== Tablas de referencia (Fase 2) =====================
+
+    /**
+     * @return list<array<string,mixed>>
+     */
+    public function listarTablasReferencia(): array
+    {
+        $stmt = Database::getConnection()->prepare(
+            'SELECT * FROM documentos_ayuda WHERE tipo = :tipo AND activo = 1 ORDER BY titulo ASC, id ASC'
+        );
+        $stmt->execute(['tipo' => self::TIPO_TABLA_REFERENCIA]);
+
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * @return array<string,mixed>|null
+     */
+    public function obtenerTablaReferencia(int $id): ?array
+    {
+        $stmt = Database::getConnection()->prepare(
+            'SELECT * FROM documentos_ayuda WHERE id = :id AND tipo = :tipo AND activo = 1'
+        );
+        $stmt->execute(['id' => $id, 'tipo' => self::TIPO_TABLA_REFERENCIA]);
+        $fila = $stmt->fetch();
+
+        return $fila === false ? null : $fila;
+    }
+
+    /**
+     * @param array{tmp_name?:string,name?:string,size?:int,error?:int} $uploadedFile
+     * @throws \RuntimeException si el nombre está vacío o el archivo no pasa las validaciones de FileStorageService.
+     */
+    public function crearTablaReferencia(string $nombreVisible, array $uploadedFile, ?int $userId): int
+    {
+        $nombreVisible = trim($nombreVisible);
+
+        if ($nombreVisible === '') {
+            throw new \RuntimeException('Debe indicar un nombre visible para la tabla de referencia.');
+        }
+
+        $nombreVisible = mb_substr($nombreVisible, 0, 200);
+        $meta = $this->almacenarExcel($uploadedFile);
+
+        $pdo = Database::getConnection();
+        $pdo->prepare(
+            'INSERT INTO documentos_ayuda
+                (titulo, tipo, nombre_archivo_original, archivo_path, mime_type, tamano_bytes, hash, fecha_publicacion, activo)
+             VALUES
+                (:titulo, :tipo, :nombre_archivo_original, :archivo_path, :mime_type, :tamano_bytes, :hash, :fecha_publicacion, 1)'
+        )->execute([
+            'titulo' => $nombreVisible,
+            'tipo' => self::TIPO_TABLA_REFERENCIA,
+            'nombre_archivo_original' => $meta['nombre_archivo_original'],
+            'archivo_path' => $meta['archivo_path'],
+            'mime_type' => $meta['mime_type'],
+            'tamano_bytes' => $meta['tamano_bytes'],
+            'hash' => $meta['hash'],
+            'fecha_publicacion' => date('Y-m-d'),
+        ]);
+
+        $id = (int) $pdo->lastInsertId();
+
+        ActivityLogger::log($userId, 'tabla_referencia_creada', 'documentos_ayuda', $id,
+            $nombreVisible . ': ' . $meta['nombre_archivo_original']);
+
+        return $id;
+    }
+
+    /**
+     * @throws \InvalidArgumentException si el id no corresponde a una tabla de referencia activa.
+     * @throws \RuntimeException si el nombre está vacío.
+     */
+    public function renombrarTablaReferencia(int $id, string $nuevoNombre, ?int $userId): void
+    {
+        $existente = $this->obtenerTablaReferencia($id);
+
+        if ($existente === null) {
+            throw new \InvalidArgumentException('La tabla de referencia indicada no existe.');
+        }
+
+        $nuevoNombre = trim($nuevoNombre);
+
+        if ($nuevoNombre === '') {
+            throw new \RuntimeException('El nombre no puede estar vacío.');
+        }
+
+        $nuevoNombre = mb_substr($nuevoNombre, 0, 200);
+
+        Database::getConnection()
+            ->prepare('UPDATE documentos_ayuda SET titulo = :titulo WHERE id = :id')
+            ->execute(['titulo' => $nuevoNombre, 'id' => $id]);
+
+        ActivityLogger::log($userId, 'tabla_referencia_renombrada', 'documentos_ayuda', $id,
+            'Nombre actualizado a "' . $nuevoNombre . '".');
+    }
+
+    /**
+     * Reemplaza el archivo de una tabla de referencia existente, SIN
+     * tocar su nombre visible. El archivo físico anterior solo se borra
+     * después de que el nuevo quede persistido (mismo principio de
+     * seguridad que `guardar()`).
+     *
+     * @param array{tmp_name?:string,name?:string,size?:int,error?:int} $uploadedFile
+     * @throws \InvalidArgumentException si el id no corresponde a una tabla de referencia activa.
+     * @throws \RuntimeException si el archivo no pasa las validaciones.
+     */
+    public function reemplazarArchivoTablaReferencia(int $id, array $uploadedFile, ?int $userId): void
+    {
+        $existente = $this->obtenerTablaReferencia($id);
+
+        if ($existente === null) {
+            throw new \InvalidArgumentException('La tabla de referencia indicada no existe.');
+        }
+
+        $meta = $this->almacenarExcel($uploadedFile);
+
+        Database::getConnection()->prepare(
+            'UPDATE documentos_ayuda
+             SET nombre_archivo_original = :nombre_archivo_original, archivo_path = :archivo_path,
+                 mime_type = :mime_type, tamano_bytes = :tamano_bytes, hash = :hash, fecha_publicacion = :fecha_publicacion
+             WHERE id = :id'
+        )->execute([
+            'nombre_archivo_original' => $meta['nombre_archivo_original'],
+            'archivo_path' => $meta['archivo_path'],
+            'mime_type' => $meta['mime_type'],
+            'tamano_bytes' => $meta['tamano_bytes'],
+            'hash' => $meta['hash'],
+            'fecha_publicacion' => date('Y-m-d'),
+            'id' => $id,
+        ]);
+
+        if ($existente['archivo_path'] !== null && $existente['archivo_path'] !== $meta['archivo_path']) {
+            $anterior = base_path((string) $existente['archivo_path']);
+
+            if (is_file($anterior)) {
+                unlink($anterior);
+            }
+        }
+
+        ActivityLogger::log($userId, 'tabla_referencia_reemplazada', 'documentos_ayuda', $id,
+            (string) $existente['titulo'] . ': ' . $meta['nombre_archivo_original']);
+    }
+
+    /**
+     * Elimina una tabla de referencia: se desactiva la fila (`activo = 0`,
+     * conserva el registro para trazabilidad — mismo criterio que ya usa
+     * el resto del esquema con esa columna) y se retira el archivo físico
+     * del almacenamiento, ya que nadie más debe poder descargarlo.
+     *
+     * @throws \InvalidArgumentException si el id no corresponde a una tabla de referencia activa.
+     */
+    public function eliminarTablaReferencia(int $id, ?int $userId): void
+    {
+        $existente = $this->obtenerTablaReferencia($id);
+
+        if ($existente === null) {
+            throw new \InvalidArgumentException('La tabla de referencia indicada no existe.');
+        }
+
+        Database::getConnection()
+            ->prepare('UPDATE documentos_ayuda SET activo = 0 WHERE id = :id')
+            ->execute(['id' => $id]);
+
+        if ($existente['archivo_path'] !== null) {
+            $ruta = base_path((string) $existente['archivo_path']);
+
+            if (is_file($ruta)) {
+                unlink($ruta);
+            }
+        }
+
+        ActivityLogger::log($userId, 'tabla_referencia_eliminada', 'documentos_ayuda', $id,
+            (string) $existente['titulo']);
+    }
+
+    /**
+     * Valida y almacena un archivo Excel reutilizando EXACTAMENTE el
+     * mismo perfil de validación que `FileStorageService` ya aplica a las
+     * plantillas oficiales (.xlsx/.xls, MIME + firma binaria, 10 MB) —
+     * nunca se reinventa una segunda política de validación de Excel.
+     * Se guarda en un directorio propio (`storage/tablas_referencia/`),
+     * separado de `storage/templates/` (plantillas) y de
+     * `storage/manuals/documentos/` (manuales/Normatividad): cada
+     * categoría de documento administrado conserva su propio espacio,
+     * sin mezclarse.
+     *
+     * @param array{tmp_name?:string,name?:string,size?:int,error?:int} $uploadedFile
+     * @return array{archivo_path:string,nombre_archivo_original:string,mime_type:string,tamano_bytes:int,hash:string}
+     */
+    private function almacenarExcel(array $uploadedFile): array
+    {
+        return (new FileStorageService(storage_path(self::DIRECTORIO_TABLAS_REFERENCIA)))->store($uploadedFile);
     }
 
     /**

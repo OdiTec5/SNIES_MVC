@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Servicio\Prevalidacion\Excel;
 
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\NamedRange;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
@@ -30,6 +31,22 @@ class ExcelAnnotator
 {
     private const COLOR_ERROR = 'FFC7CE'; // rojo claro (paleta estándar de Excel para "no válido")
     private const COLOR_ADVERTENCIA = 'FFEB9C'; // amarillo claro
+
+    /**
+     * Sprint "Nuevas reglas de validación...", Regla 2: marca la hoja de
+     * errores con un rango con nombre a nivel de libro (no con el TÍTULO
+     * visible "Errores", que el usuario podría coincidir con una hoja
+     * oficial futura, o que podría cambiar). `ExcelReader::read()` busca
+     * este mismo nombre exacto (ver su constante
+     * `NOMBRE_RANGO_HOJA_ERRORES`, que debe coincidir con esta) para
+     * excluir esta hoja de los datos entregados al motor de prevalidación
+     * cuando el usuario descarga el archivo anotado y lo vuelve a subir —
+     * así ninguna de las 4 reglas (ni ninguna futura) necesita saber que
+     * esta hoja existe. Verificado empíricamente que un rango con nombre
+     * sobrevive guardar/recargar el .xlsx (a diferencia del "codeName" de
+     * la hoja, que PhpSpreadsheet reescribe al guardar).
+     */
+    private const NOMBRE_RANGO_HOJA_ERRORES = '_SNIES_HOJA_ERRORES';
 
     /**
      * @param list<array<string,mixed>> $detalles Misma forma que devuelve PrevalidationResultService::detalles().
@@ -91,6 +108,7 @@ class ExcelAnnotator
     {
         $sheet = $spreadsheet->createSheet();
         $sheet->setTitle('Errores');
+        $spreadsheet->addNamedRange(new NamedRange(self::NOMBRE_RANGO_HOJA_ERRORES, $sheet, '$A$1'));
 
         $encabezados = ['Tipo', 'Código', 'Categoría', 'Hoja', 'Fila', 'Celda', 'Columna/Campo', 'Mensaje', 'Valor actual'];
         $sheet->fromArray($encabezados, null, 'A1');

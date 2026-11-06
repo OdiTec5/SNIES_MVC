@@ -1,6 +1,6 @@
 <?php
 /**
- * @var array<int,array{tipo:string,etiqueta:string,registro:array<string,mixed>|null}> $documentos
+ * @var array<int,array{tipo:string,etiqueta:string,registro:array<string,mixed>|null,renombrable:bool}> $documentos
  * @var array<string,string> $errores
  * @var string|null $tipoConError
  */
@@ -70,6 +70,18 @@ $manualesRutasDescarga = [
 
                 <?php if (isset($errores[$documento['tipo']])): ?>
                     <p class="alert alert-error"><?= e($errores[$documento['tipo']]) ?></p>
+                <?php endif; ?>
+
+                <?php if ($documento['renombrable']): ?>
+                    <form method="post" action="<?= e(url('admin/manuales/' . $documento['tipo'] . '/renombrar')) ?>" class="form-card">
+                        <?= csrf_field() ?>
+                        <div class="form-group">
+                            <label for="titulo-<?= e($documento['tipo']) ?>">Nombre visible</label>
+                            <input class="form-control" type="text" id="titulo-<?= e($documento['tipo']) ?>" name="titulo"
+                                   maxlength="200" value="<?= e($documento['etiqueta']) ?>" required>
+                        </div>
+                        <button type="submit" class="btn btn-secondary btn-sm">Renombrar</button>
+                    </form>
                 <?php endif; ?>
 
                 <form method="post" action="<?= e(url('admin/manuales/' . $documento['tipo'] . '/subir')) ?>"

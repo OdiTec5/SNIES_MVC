@@ -12,6 +12,7 @@ use Servicio\AuthService;
 use Servicio\CargaService;
 use Servicio\FileStorageService;
 use Servicio\HorarioService;
+use Servicio\PruebaLoggerService;
 
 class CargaController extends Controller
 {
@@ -190,6 +191,11 @@ class CargaController extends Controller
         ]);
 
         ActivityLogger::log((int) $usuario['id'], 'carga_creada', 'cargas', $cargaId);
+        PruebaLoggerService::info('cargas', 'carga.creada', [
+            'carga_id' => $cargaId,
+            'usuario_id' => (int) $usuario['id'],
+            'plantilla_version_id' => $plantillaVersionId,
+        ]);
 
         redirect('/cargas');
     }
@@ -228,6 +234,10 @@ class CargaController extends Controller
         $absolutePath = $storage->absolutePath($carga['archivo_path']);
 
         ActivityLogger::log((int) $user['id'], 'carga_descargada', 'cargas', $cargaId);
+        PruebaLoggerService::info('cargas', 'carga.descargada', [
+            'carga_id' => $cargaId,
+            'usuario_id' => (int) $user['id'],
+        ]);
 
         if (ob_get_level() > 0) {
             ob_end_clean();

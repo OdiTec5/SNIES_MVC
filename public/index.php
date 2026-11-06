@@ -7,6 +7,7 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 use Nucleo\Env;
 use Nucleo\Router;
 use Nucleo\Session;
+use Servicio\PruebaLoggerService;
 
 Env::load(dirname(__DIR__) . '/.env');
 
@@ -28,6 +29,16 @@ set_exception_handler(function (\Throwable $e): void {
         $e->getTraceAsString()
     );
     error_log($entry, 3, $logFile);
+
+    // Fase 4 (sprint "Preparación de rama PRUEBA..."): además del log
+    // técnico plano de siempre (app.log), un evento estructurado en
+    // prueba.log — incluye fallos de base de datos (PDOException llega
+    // aquí como cualquier otra excepción no capturada).
+    PruebaLoggerService::error('aplicacion', 'excepcion_no_capturada', [
+        'clase' => $e::class,
+        'mensaje' => $e->getMessage(),
+        'archivo' => $e->getFile() . ':' . $e->getLine(),
+    ]);
 
     http_response_code(500);
     echo 'Ha ocurrido un error interno. Intente más tarde.';

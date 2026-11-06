@@ -47,6 +47,17 @@ class ExcelToDataAdapterTest extends TestCase
         ], $adaptado);
     }
 
+    /**
+     * Sprint corrector "Precisión de filas y robustez de metadata", Tarea 1:
+     * la fila vacía intermedia se descarta igual que siempre, pero la
+     * clave de la fila SIGUIENTE ya no se reindexa secuencialmente — debe
+     * conservar su índice ORIGINAL (2, no 1), para que los validadores
+     * que calculan `$index + 2` reporten la fila REAL de Excel. Antes de
+     * este sprint, esta prueba esperaba la reindexación (clave 1) — eso
+     * era precisamente el defecto que desalineaba el número de fila
+     * reportado tras un hueco (ver docblock de
+     * `ExcelToDataAdapter::adaptarHoja()`).
+     */
     public function test_skips_fully_empty_rows(): void
     {
         $crudo = [
@@ -63,8 +74,8 @@ class ExcelToDataAdapterTest extends TestCase
         $adaptado = (new ExcelToDataAdapter())->adapt($crudo);
 
         self::assertSame([
-            ['A' => '1', 'B' => '2'],
-            ['A' => '3', 'B' => '4'],
+            0 => ['A' => '1', 'B' => '2'],
+            2 => ['A' => '3', 'B' => '4'],
         ], $adaptado['HOJA']);
     }
 

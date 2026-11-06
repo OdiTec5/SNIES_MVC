@@ -33,17 +33,55 @@ class ManualAdminController extends Controller
         $servicio = new DocumentoAyudaService();
 
         $this->view('manuales_admin.index', [
-            'documentos' => array_map(
-                static fn (string $tipo): array => [
-                    'tipo' => $tipo,
-                    'etiqueta' => DocumentoAyudaService::etiqueta($tipo),
-                    'registro' => $servicio->obtener($tipo),
-                ],
-                DocumentoAyudaService::tiposValidos()
-            ),
+            'documentos' => $this->filasDocumentos($servicio),
             'errores' => [],
             'tipoConError' => null,
         ]);
+    }
+
+    /**
+     * Fase 3 (sprint "Tablas de referencia..."): edita el nombre visible
+     * de un documento (hoy, solo Resolución 1/2/3 —
+     * `DocumentoAyudaService::esNombreEditable()` decide cuáles). El
+     * contenido/archivo del documento nunca se toca aquí.
+     */
+    public function renombrar(string $tipo): void
+    {
+        require_permission('configuraciones.gestionar');
+        $this->verifyCsrfOrFail();
+
+        $servicio = new DocumentoAyudaService();
+        $usuario = (new AuthService())->user();
+
+        try {
+            $servicio->actualizarTitulo($tipo, (string) ($_POST['titulo'] ?? ''), $usuario['id'] ?? null);
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            $this->view('manuales_admin.index', [
+                'documentos' => $this->filasDocumentos($servicio),
+                'errores' => [$tipo => $e->getMessage()],
+                'tipoConError' => $tipo,
+            ]);
+
+            return;
+        }
+
+        redirect('/admin/manuales');
+    }
+
+    /**
+     * @return list<array{tipo:string,etiqueta:string,registro:array<string,mixed>|null,renombrable:bool}>
+     */
+    private function filasDocumentos(DocumentoAyudaService $servicio): array
+    {
+        return array_map(
+            static fn (string $tipo): array => [
+                'tipo' => $tipo,
+                'etiqueta' => $servicio->nombreVisible($tipo),
+                'registro' => $servicio->obtener($tipo),
+                'renombrable' => DocumentoAyudaService::esNombreEditable($tipo),
+            ],
+            DocumentoAyudaService::tiposValidos()
+        );
     }
 
     public function subir(string $tipo): void
@@ -65,14 +103,7 @@ class ManualAdminController extends Controller
             $servicio->guardar($tipo, $_FILES['archivo'] ?? [], $usuario['id'] ?? null);
         } catch (\RuntimeException $e) {
             $this->view('manuales_admin.index', [
-                'documentos' => array_map(
-                    static fn (string $t): array => [
-                        'tipo' => $t,
-                        'etiqueta' => DocumentoAyudaService::etiqueta($t),
-                        'registro' => $servicio->obtener($t),
-                    ],
-                    DocumentoAyudaService::tiposValidos()
-                ),
+                'documentos' => $this->filasDocumentos($servicio),
                 'errores' => [$tipo => $e->getMessage()],
                 'tipoConError' => $tipo,
             ]);

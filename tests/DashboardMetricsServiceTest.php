@@ -100,6 +100,125 @@ class DashboardMetricsServiceTest extends TestCase
     }
 
     /**
+     * Fase 5, sprint "Tablas de referencia, administración de documentos
+     * y reinicio visual del progreso" (corte por ID de carga desde el
+     * sprint corrector "Revisión final...", ver docblock de
+     * `ProgresoReinicioService`): una carga completada con `id` MENOR O
+     * IGUAL al punto de corte debe tratarse como si no existiera para el
+     * progreso — ni completada ni con error, "pendiente" (mismo
+     * resultado que una plantilla sin ninguna carga). Las cargas y la
+     * prevalidación NUNCA se tocan (siguen existiendo tal cual al final
+     * de esta prueba, antes de que tearDown() las borre por ser fixtures
+     * propios de la prueba, no por el punto de corte).
+     */
+    public function test_carga_anterior_al_punto_de_corte_no_cuenta_para_el_progreso(): void
+    {
+        $f = $this->fixtureBase();
+        $plantillaId = $this->crearPlantilla($f['modulo_id']);
+        $cargaId = $this->crearCarga($f, $plantillaId);
+        $this->crearPrevalidacion($cargaId, 'COMPLETADA', totalErrores: 0);
+
+        // Corte EXACTAMENTE en el id de esta carga: "se reinició después
+        // de que esta carga se hizo" — equivalente real a lo que
+        // ProgresoReinicioService::reiniciar() calcula (MAX(id) en el
+        // momento del reinicio).
+        $cargaIdCorte = $cargaId;
+
+        $filas = (new DashboardMetricsService())->progresoPorModulo(
+            $f['institucion_id'], $f['dependencia_id'], [$f['periodo_id']], [$f['modulo_id']], $cargaIdCorte
+        );
+
+        self::assertSame(1, $filas[0]['total_requeridas'], 'La plantilla sigue siendo requerida: nada de esto afecta el catálogo de plantillas.');
+        self::assertSame(0, $filas[0]['completadas']);
+        self::assertSame(0, $filas[0]['con_errores']);
+        self::assertSame(1, $filas[0]['pendientes']);
+        self::assertSame(0.0, $filas[0]['porcentaje']);
+
+        // La carga y su prevalidación siguen existiendo intactas en la BD.
+        $cargaExiste = $this->pdo->prepare('SELECT COUNT(*) FROM cargas WHERE id = :id');
+        $cargaExiste->execute(['id' => $cargaId]);
+        self::assertSame(1, (int) $cargaExiste->fetchColumn(), 'El punto de corte nunca borra ni modifica cargas.');
+    }
+
+    /** Una carga POSTERIOR al punto de corte (id mayor) cuenta exactamente igual que sin ningún punto de corte. */
+    public function test_carga_posterior_al_punto_de_corte_cuenta_normalmente(): void
+    {
+        $f = $this->fixtureBase();
+
+        // Corte ANTES de crear la carga: cualquier id que exista ya en
+        // cargas en este momento.
+        $cargaIdCorte = (int) $this->pdo->query('SELECT COALESCE(MAX(id), 0) FROM cargas')->fetchColumn();
+
+        $plantillaId = $this->crearPlantilla($f['modulo_id']);
+        $cargaId = $this->crearCarga($f, $plantillaId);
+        $this->crearPrevalidacion($cargaId, 'COMPLETADA', totalErrores: 0);
+
+        self::assertGreaterThan($cargaIdCorte, $cargaId, 'Precondición de la prueba: el id nuevo debe ser mayor al corte.');
+
+        $filas = (new DashboardMetricsService())->progresoPorModulo(
+            $f['institucion_id'], $f['dependencia_id'], [$f['periodo_id']], [$f['modulo_id']], $cargaIdCorte
+        );
+
+        self::assertSame(1, $filas[0]['completadas']);
+        self::assertSame(100.0, $filas[0]['porcentaje']);
+    }
+
+    /**
+     * Auditoría "Revisión final...", comprobación #3: una carga creada en
+     * el MISMO SEGUNDO que el reinicio no debe quedar excluida por
+     * accidente. Con el corte por fecha/hora (DATETIME, precisión de
+     * segundo) esto era ambiguo por diseño; con el corte por ID no lo es
+     * en absoluto, porque nunca depende de ningún reloj: esta prueba fija
+     * `created_at` de la carga al MISMO valor exacto (segundo a segundo)
+     * que tendría el reinicio, y confirma que igual cuenta como
+     * "posterior" porque su `id` es mayor al `cargaIdCorte` calculado
+     * ANTES de crearla — exactamente el orden real de los hechos.
+     */
+    public function test_carga_creada_en_el_mismo_segundo_del_reinicio_no_se_excluye(): void
+    {
+        $f = $this->fixtureBase();
+        $cargaIdCorte = (int) $this->pdo->query('SELECT COALESCE(MAX(id), 0) FROM cargas')->fetchColumn();
+
+        $plantillaId = $this->crearPlantilla($f['modulo_id']);
+        $cargaId = $this->crearCarga($f, $plantillaId);
+
+        // Fuerza el mismo created_at (segundo exacto) que tendría el
+        // "ahora" del reinicio, para reproducir la colisión de segundo.
+        $ahora = $this->ahoraSegunBaseDeDatos()->format('Y-m-d H:i:s');
+        $this->pdo->prepare('UPDATE cargas SET created_at = :fecha WHERE id = :id')
+            ->execute(['fecha' => $ahora, 'id' => $cargaId]);
+
+        $this->crearPrevalidacion($cargaId, 'COMPLETADA', totalErrores: 0);
+
+        $filas = (new DashboardMetricsService())->progresoPorModulo(
+            $f['institucion_id'], $f['dependencia_id'], [$f['periodo_id']], [$f['modulo_id']], $cargaIdCorte
+        );
+
+        self::assertSame(1, $filas[0]['completadas'], 'Una carga del mismo segundo del reinicio, pero con id mayor al corte, debe contar.');
+    }
+
+    /** `totales()` y `progresoPorDependencia()` deben respetar el mismo punto de corte. */
+    public function test_totales_y_progreso_por_dependencia_respetan_el_punto_de_corte(): void
+    {
+        $f = $this->fixtureBase();
+        $plantillaId = $this->crearPlantilla($f['modulo_id']);
+        $cargaId = $this->crearCarga($f, $plantillaId);
+        $this->crearPrevalidacion($cargaId, 'COMPLETADA', totalErrores: 0);
+
+        $cargaIdCorte = $cargaId;
+        $metrics = new DashboardMetricsService();
+
+        $totales = $metrics->totales($f['institucion_id'], $f['dependencia_id'], [$f['periodo_id']], [$f['modulo_id']], $cargaIdCorte);
+        self::assertSame(0, $totales['completadas']);
+        self::assertSame(0.0, $totales['porcentaje']);
+
+        $porDependencia = $metrics->progresoPorDependencia($f['institucion_id'], [$f['periodo_id']], [$f['modulo_id']], $cargaIdCorte);
+        $filaDependencia = current(array_filter($porDependencia, static fn (array $d) => $d['dependencia_id'] === $f['dependencia_id']));
+        self::assertNotFalse($filaDependencia);
+        self::assertSame(0, $filaDependencia['completadas']);
+    }
+
+    /**
      * Una plantilla sin ninguna carga cuenta como "pendiente", nunca
      * como completada ni con error.
      */
@@ -469,6 +588,16 @@ class DashboardMetricsServiceTest extends TestCase
                 'password' => password_hash('x', PASSWORD_DEFAULT),
             ]
         );
+    }
+
+    /**
+     * NOW() real de la base de datos — ver el comentario en las pruebas
+     * del punto de corte (Fase 5) para por qué no se usa `new
+     * \DateTimeImmutable('now')` de PHP directamente en esta prueba CLI.
+     */
+    private function ahoraSegunBaseDeDatos(): \DateTimeImmutable
+    {
+        return new \DateTimeImmutable((string) $this->pdo->query('SELECT NOW()')->fetchColumn());
     }
 
     private function obtenerOCrearEstado(string $nombre): int

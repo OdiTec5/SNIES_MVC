@@ -6,8 +6,10 @@ namespace Controlador;
 
 use Nucleo\Controller;
 use Nucleo\Database;
+use PDO;
 use Servicio\ActivityLogger;
 use Servicio\AuthService;
+use Servicio\PruebaLoggerService;
 
 /**
  * Consulta, creación y actualización directa de registros del maestro de
@@ -88,6 +90,144 @@ class ParticipanteController extends Controller
             'totalCoincidencias' => $totalCoincidencias,
             'limite' => self::LIMITE_RESULTADOS,
         ]);
+    }
+
+    /**
+     * Sprint "Preparación de rama PRUEBA..." (fase 5): descarga de
+     * SOLO LECTURA de la información maestra completa de `participantes`
+     * — el objeto funcional "participante_maestro" (auditado en el
+     * informe del sprint: no existe ninguna tabla, vista ni base de
+     * datos con ese nombre; es el nombre funcional que el proyecto usa
+     * para referirse a ESTA tabla, confirmado en los docblocks de
+     * `ParticipanteIncorporacionService`/`DefinicionesPorPlantilla`).
+     *
+     * Mismo permiso exacto que `index()` ('participantes.ver', ya
+     * asignado a todos los roles reales — administrador y operadores
+     * autorizados al módulo "Participante", que además es universal):
+     * no se inventa una restricción nueva, se reutiliza la existente.
+     *
+     * Formato CSV (no .xlsx): medido empíricamente contra los 147 437
+     * registros reales (ver informe del sprint) — generar el .xlsx
+     * completo en memoria con PhpSpreadsheet tardó 388 s y consumió
+     * 960 MB, inviable dentro de una petición HTTP real
+     * (max_execution_time=120s en este servidor). CSV se transmite fila
+     * por fila con un cursor hacia adelante (`PDO::fetch()`, nunca
+     * `fetchAll()`), sin acumular nada en memoria, así que el volumen no
+     * bloquea la aplicación. `id_participante`/`num_documento` se
+     * protegen con el envoltorio `="..."` (fórmula de texto explícito,
+     * escapando cualquier comilla interna) para que Excel conserve los
+     * ceros iniciales al abrir el archivo — un CSV plano no tiene forma
+     * de declarar el tipo de una columna, así que un valor como
+     * "0012345" se interpretaría como número y perdería los ceros si no
+     * se protege así.
+     *
+     * Fotografía fiel de la fuente: SELECT simple sin filtros, sin
+     * normalizar valores, sin eliminar duplicados, sin insertar ni
+     * actualizar nada — exactamente lo que ya exige `index()` para la
+     * misma tabla, aquí sin el filtro de búsqueda (aquí se exporta todo
+     * lo autorizado, no una búsqueda acotada).
+     */
+    public function descargarMaestro(): void
+    {
+        require_permission('participantes.ver');
+
+        $user = (new AuthService())->user();
+        $pdo = Database::getConnection();
+
+        $totalFuente = (int) $pdo->query('SELECT COUNT(*) FROM participantes')->fetchColumn();
+
+        if (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+
+        $nombreDescarga = 'maestro_participantes_' . date('Ymd_His') . '.csv';
+
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="' . $nombreDescarga . '"');
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: no-store');
+
+        $salida = fopen('php://output', 'w');
+
+        if ($salida === false) {
+            PruebaLoggerService::error('participantes', 'maestro.descarga.fallo_stream', ['usuario_id' => (int) $user['id']]);
+            http_response_code(500);
+            echo 'No fue posible generar la descarga.';
+
+            return;
+        }
+
+        // BOM UTF-8: para que Excel reconozca la codificación y no
+        // desfigure nombres/apellidos con tildes o eñes al abrir el CSV.
+        fwrite($salida, "\xEF\xBB\xBF");
+
+        fputcsv($salida, [
+            'id', 'institucion_id', 'id_participante', 'num_documento',
+            'primer_nombre', 'segundo_nombre', 'primer_apellido', 'segundo_apellido',
+            'created_at', 'updated_at',
+        ]);
+
+        $stmt = $pdo->query(
+            'SELECT id, institucion_id, id_participante, num_documento,
+                    primer_nombre, segundo_nombre, primer_apellido, segundo_apellido,
+                    created_at, updated_at
+             FROM participantes
+             ORDER BY id ASC'
+        );
+
+        $exportados = 0;
+
+        while ($fila = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            fputcsv($salida, [
+                $fila['id'],
+                $fila['institucion_id'] ?? '',
+                $this->comoTextoProtegido((string) $fila['id_participante']),
+                $this->comoTextoProtegido((string) $fila['num_documento']),
+                $fila['primer_nombre'],
+                $fila['segundo_nombre'] ?? '',
+                $fila['primer_apellido'],
+                $fila['segundo_apellido'] ?? '',
+                $fila['created_at'],
+                $fila['updated_at'] ?? '',
+            ]);
+
+            $exportados++;
+
+            if ($exportados % 2000 === 0 && ob_get_level() > 0) {
+                ob_flush();
+                flush();
+            }
+        }
+
+        fclose($salida);
+
+        ActivityLogger::log(
+            (int) $user['id'],
+            'maestro_participantes_descargado',
+            'participantes',
+            null,
+            "Exportados {$exportados} de {$totalFuente} registros (CSV)."
+        );
+        PruebaLoggerService::info('participantes', 'maestro.descargado', [
+            'usuario_id' => (int) $user['id'],
+            'total_exportado' => $exportados,
+            'total_fuente' => $totalFuente,
+        ]);
+
+        exit;
+    }
+
+    /**
+     * Envuelve un valor como fórmula de texto explícito (`="valor"`)
+     * para que Excel lo conserve literal (incluidos ceros iniciales) al
+     * abrir un CSV — nunca se evalúa como fórmula real porque el
+     * contenido entre comillas es siempre texto fijo, y cualquier
+     * comilla doble interna se escapa duplicándola para que no cierre la
+     * cadena antes de tiempo.
+     */
+    private function comoTextoProtegido(string $valor): string
+    {
+        return '="' . str_replace('"', '""', $valor) . '"';
     }
 
     public function create(): void

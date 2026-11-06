@@ -144,7 +144,7 @@ class DefinicionesPorPlantilla
             return ['definicion' => null, 'origen' => 'ninguna'];
         }
 
-        $auto = (new AutoDefinicionService())->generar(base_path($archivoOficialPathRelativo), $nombrePlantilla);
+        $auto = (new AutoDefinicionService())->generar(base_path($archivoOficialPathRelativo), $nombrePlantilla, $slug);
 
         return $auto !== null
             ? ['definicion' => TransversalParticipantesSaneador::sanear($auto, $slug), 'origen' => 'auto']
