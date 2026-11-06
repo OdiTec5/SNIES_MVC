@@ -7,18 +7,21 @@ namespace Servicio;
 use Nucleo\Database;
 
 /**
- * Sprint "Gestión administrativa de los dos manuales SNIES": administra
- * los documentos oficiales descargables desde el dashboard (manual de
- * validación SNIES, manual de conceptos SNIES) — distinto del manual del
- * prevalidador (storage/manuals/manual_prevalidador.html, estático,
- * generado por la aplicación, sin pasar por aquí).
+ * Sprint "Gestión administrativa de los dos manuales SNIES" (ampliado en
+ * el sprint correctivo "Ajustes funcionales...", ajuste 5, con los 3
+ * documentos de la tarjeta "Normatividad > Resolución"): administra los
+ * documentos oficiales descargables desde el dashboard — distinto del
+ * manual del prevalidador (storage/manuals/manual_prevalidador.html,
+ * estático, generado por la aplicación, sin pasar por aquí).
  *
  * Reutiliza la tabla `documentos_ayuda` ya existente en el esquema
- * (database/schema.sql), creada en una fase anterior y nunca usada hasta
- * ahora (0 filas reales) — evita así cualquier cambio de esquema. Un
- * `tipo` identifica cada documento administrable; solo se permite UNA fila
- * por tipo (se actualiza en el sitio en vez de insertar duplicados, ver
- * guardar()).
+ * (database/schema.sql), creada en una fase anterior — evita así
+ * cualquier cambio de esquema. Un `tipo` identifica cada documento
+ * administrable; solo se permite UNA fila por tipo (se actualiza en el
+ * sitio en vez de insertar duplicados, ver guardar()). Añadir un nuevo
+ * documento administrable (como las 3 Resoluciones) es, por diseño,
+ * solo agregar su constante TIPO_* aquí — ManualAdminController ya
+ * itera `tiposValidos()` de forma genérica, sin necesitar ningún cambio.
  *
  * El archivo físico se guarda bajo storage/manuals/documentos/ (fuera de
  * public/, mismo patrón que FileStorageService para plantillas) con un
@@ -30,11 +33,28 @@ class DocumentoAyudaService
     public const TIPO_VALIDACION = 'manual_validacion_snies';
     public const TIPO_CONCEPTOS = 'manual_conceptos_snies';
 
-    private const TIPOS_VALIDOS = [self::TIPO_VALIDACION, self::TIPO_CONCEPTOS];
+    /**
+     * Sprint correctivo "Ajustes funcionales..." (ajuste 5): tarjeta
+     * "Normatividad" > "Resolución" del dashboard, con 3 espacios
+     * independientes. Reutilizan exactamente el mismo mecanismo que los
+     * 2 manuales (una fila por `tipo` en `documentos_ayuda`, sin ningún
+     * cambio de esquema) — ver auditoría en el informe del sprint.
+     */
+    public const TIPO_RESOLUCION_1 = 'normatividad_resolucion_1';
+    public const TIPO_RESOLUCION_2 = 'normatividad_resolucion_2';
+    public const TIPO_RESOLUCION_3 = 'normatividad_resolucion_3';
+
+    private const TIPOS_VALIDOS = [
+        self::TIPO_VALIDACION, self::TIPO_CONCEPTOS,
+        self::TIPO_RESOLUCION_1, self::TIPO_RESOLUCION_2, self::TIPO_RESOLUCION_3,
+    ];
 
     private const ETIQUETAS = [
         self::TIPO_VALIDACION => 'Manual de validación SNIES',
         self::TIPO_CONCEPTOS => 'Manual de conceptos SNIES',
+        self::TIPO_RESOLUCION_1 => 'Resolución 1',
+        self::TIPO_RESOLUCION_2 => 'Resolución 2',
+        self::TIPO_RESOLUCION_3 => 'Resolución 3',
     ];
 
     private const ALLOWED_EXTENSIONS = ['pdf', 'docx', 'odt'];

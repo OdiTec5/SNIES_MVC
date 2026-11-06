@@ -77,7 +77,7 @@ class CargaService
         $stmt = Database::getConnection()->prepare(
             'SELECT c.id, c.nombre_archivo_original, c.created_at, c.user_id,
                     u.nombre AS usuario_nombre,
-                    pl.nombre AS plantilla_nombre, pv.version,
+                    pl.id AS plantilla_id, pl.nombre AS plantilla_nombre, pv.version,
                     pe.nombre AS periodo_nombre, e.nombre AS estado_nombre, e.color AS estado_color
              FROM cargas c
              INNER JOIN users u ON u.id = c.user_id
@@ -134,7 +134,7 @@ class CargaService
     public function versionesDisponiblesPorPlantilla(int $plantillaId): array
     {
         $stmt = Database::getConnection()->prepare(
-            'SELECT pv.id, pv.version, pl.nombre AS plantilla_nombre
+            'SELECT pv.id, pv.version, pl.id AS plantilla_id, pl.nombre AS plantilla_nombre
              FROM plantilla_versiones pv
              INNER JOIN plantillas pl ON pl.id = pv.plantilla_id
              INNER JOIN modulos m ON m.id = pl.modulo_id
@@ -156,7 +156,7 @@ class CargaService
     public function versionesDisponiblesPorModulo(int $moduloId): array
     {
         $stmt = Database::getConnection()->prepare(
-            'SELECT pv.id, pv.version, pl.nombre AS plantilla_nombre
+            'SELECT pv.id, pv.version, pl.id AS plantilla_id, pl.nombre AS plantilla_nombre
              FROM plantilla_versiones pv
              INNER JOIN plantillas pl ON pl.id = pv.plantilla_id
              INNER JOIN modulos m ON m.id = pl.modulo_id
@@ -187,7 +187,7 @@ class CargaService
 
         $marcadores = implode(',', array_fill(0, count($moduloIds), '?'));
         $stmt = Database::getConnection()->prepare(
-            "SELECT pv.id, pv.version, pl.nombre AS plantilla_nombre
+            "SELECT pv.id, pv.version, pl.id AS plantilla_id, pl.nombre AS plantilla_nombre
              FROM plantilla_versiones pv
              INNER JOIN plantillas pl ON pl.id = pv.plantilla_id
              INNER JOIN modulos m ON m.id = pl.modulo_id
@@ -231,7 +231,7 @@ class CargaService
     public function buscarVersionDisponibleEnModulo(int $id, int $moduloId): ?array
     {
         $stmt = Database::getConnection()->prepare(
-            'SELECT pv.id
+            'SELECT pv.id, pl.id AS plantilla_id
              FROM plantilla_versiones pv
              INNER JOIN plantillas pl ON pl.id = pv.plantilla_id
              INNER JOIN modulos m ON m.id = pl.modulo_id
@@ -241,6 +241,28 @@ class CargaService
         $version = $stmt->fetch();
 
         return $version === false ? null : $version;
+    }
+
+    /**
+     * Resuelve el plantilla_id real de una VERSIÓN (Ajuste 4, sprint
+     * correctivo "Ajustes funcionales..."): análogo a moduloDeVersion(),
+     * usado por los controladores para comprobar
+     * AuthorizationService::estaAutorizadoParaPlantilla() en el servidor
+     * antes de aceptar una carga — nunca confiando en el valor del
+     * formulario.
+     */
+    public function plantillaDeVersion(int $versionId): ?int
+    {
+        $stmt = Database::getConnection()->prepare(
+            'SELECT pl.id
+             FROM plantilla_versiones pv
+             INNER JOIN plantillas pl ON pl.id = pv.plantilla_id
+             WHERE pv.id = :id'
+        );
+        $stmt->execute(['id' => $versionId]);
+        $plantillaId = $stmt->fetchColumn();
+
+        return $plantillaId === false ? null : (int) $plantillaId;
     }
 
     /**

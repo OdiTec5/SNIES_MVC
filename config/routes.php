@@ -54,6 +54,12 @@ return function (Router $router): void {
     $router->get('/manuales/validacion/descargar', [ManualController::class, 'descargarValidacion']);
     $router->get('/manuales/conceptos/descargar', [ManualController::class, 'descargarConceptos']);
 
+    // Normatividad (Ajuste 5, sprint correctivo "Ajustes funcionales..."):
+    // mismo patrón exacto que los 2 manuales de arriba.
+    $router->get('/normatividad/resolucion-1/descargar', [ManualController::class, 'descargarResolucion1']);
+    $router->get('/normatividad/resolucion-2/descargar', [ManualController::class, 'descargarResolucion2']);
+    $router->get('/normatividad/resolucion-3/descargar', [ManualController::class, 'descargarResolucion3']);
+
     // Administración — Manuales SNIES (sprint "Gestión administrativa de
     // los dos manuales SNIES"): cargar/reemplazar, gated por
     // 'configuraciones.ver'/'configuraciones.gestionar' — ver docblock de

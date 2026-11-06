@@ -63,10 +63,22 @@ class ManualAdminControllerTest extends TestCase
 
     // ===================== DocumentoAyudaService (puro, sin E/S de archivo) =====================
 
-    public function test_tipos_validos_son_exactamente_los_dos_manuales_administrables(): void
+    /**
+     * Ampliado en el sprint correctivo "Ajustes funcionales..." (ajuste
+     * 5): además de los 2 manuales originales, ahora administra las 3
+     * Resoluciones de la tarjeta "Normatividad" — mismo mecanismo,
+     * ningún tipo existente se eliminó ni cambió de valor.
+     */
+    public function test_tipos_validos_son_exactamente_los_dos_manuales_y_las_tres_resoluciones(): void
     {
         self::assertSame(
-            [DocumentoAyudaService::TIPO_VALIDACION, DocumentoAyudaService::TIPO_CONCEPTOS],
+            [
+                DocumentoAyudaService::TIPO_VALIDACION,
+                DocumentoAyudaService::TIPO_CONCEPTOS,
+                DocumentoAyudaService::TIPO_RESOLUCION_1,
+                DocumentoAyudaService::TIPO_RESOLUCION_2,
+                DocumentoAyudaService::TIPO_RESOLUCION_3,
+            ],
             DocumentoAyudaService::tiposValidos()
         );
     }
@@ -74,6 +86,36 @@ class ManualAdminControllerTest extends TestCase
     public function test_tipo_no_reconocido_es_invalido(): void
     {
         self::assertFalse(DocumentoAyudaService::esTipoValido('cualquier-otro-tipo'));
+    }
+
+    public function test_las_tres_resoluciones_son_tipos_validos_con_etiqueta_propia(): void
+    {
+        self::assertTrue(DocumentoAyudaService::esTipoValido(DocumentoAyudaService::TIPO_RESOLUCION_1));
+        self::assertTrue(DocumentoAyudaService::esTipoValido(DocumentoAyudaService::TIPO_RESOLUCION_2));
+        self::assertTrue(DocumentoAyudaService::esTipoValido(DocumentoAyudaService::TIPO_RESOLUCION_3));
+
+        self::assertSame('Resolución 1', DocumentoAyudaService::etiqueta(DocumentoAyudaService::TIPO_RESOLUCION_1));
+        self::assertSame('Resolución 2', DocumentoAyudaService::etiqueta(DocumentoAyudaService::TIPO_RESOLUCION_2));
+        self::assertSame('Resolución 3', DocumentoAyudaService::etiqueta(DocumentoAyudaService::TIPO_RESOLUCION_3));
+    }
+
+    public function test_un_documento_de_normatividad_sin_cargar_no_esta_disponible(): void
+    {
+        $servicio = new DocumentoAyudaService();
+
+        // A diferencia de test_disponible_es_falso_cuando_no_hay_ningun_registro()
+        // (que puede fallar por datos reales ya cargados por un
+        // administrador real — ver docblock de esta clase), un tipo
+        // creado en ESTE sprint no pudo haber sido cargado antes de que
+        // existiera: es seguro afirmar que, si nadie lo cargó todavía,
+        // disponible() es false.
+        $registro = $servicio->obtener(DocumentoAyudaService::TIPO_RESOLUCION_1);
+
+        if ($registro === null) {
+            self::assertFalse($servicio->disponible(DocumentoAyudaService::TIPO_RESOLUCION_1));
+        } else {
+            self::markTestSkipped('Resolución 1 ya fue cargada en este entorno real; nada que comprobar aquí.');
+        }
     }
 
     public function test_disponible_es_falso_cuando_no_hay_ningun_registro(): void
@@ -132,6 +174,24 @@ class ManualAdminControllerTest extends TestCase
                 "SELECT COUNT(*) FROM documentos_ayuda WHERE tipo = 'manual_conceptos_snies'"
             )->fetchColumn(),
             'Un token CSRF inválido no debe poder crear el documento: ' . $resultado['salida']
+        );
+    }
+
+    public function test_usuario_sin_permiso_de_gestion_no_puede_subir_una_resolucion(): void
+    {
+        $operador = $this->crearUsuarioOperador();
+
+        $resultado = $this->ejecutarEnSubproceso(
+            $operador,
+            '(new \Controlador\ManualAdminController())->subir(' . var_export(DocumentoAyudaService::TIPO_RESOLUCION_2, true) . ');'
+        );
+
+        self::assertSame(
+            0,
+            (int) $this->pdo->query(
+                "SELECT COUNT(*) FROM documentos_ayuda WHERE tipo = 'normatividad_resolucion_2'"
+            )->fetchColumn(),
+            'Un operador tampoco debe poder cargar una Resolución (mismo permiso reutilizado): ' . $resultado['salida']
         );
     }
 

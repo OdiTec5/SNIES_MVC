@@ -8,6 +8,12 @@
 $manualesRutasDescarga = [
     \Servicio\DocumentoAyudaService::TIPO_VALIDACION => 'manuales/validacion/descargar',
     \Servicio\DocumentoAyudaService::TIPO_CONCEPTOS => 'manuales/conceptos/descargar',
+    // Ajuste 5 (sprint correctivo "Ajustes funcionales..."): esta misma
+    // pantalla administrativa, al iterar tiposValidos() de forma
+    // genérica, ya muestra las 3 Resoluciones sin ningún otro cambio.
+    \Servicio\DocumentoAyudaService::TIPO_RESOLUCION_1 => 'normatividad/resolucion-1/descargar',
+    \Servicio\DocumentoAyudaService::TIPO_RESOLUCION_2 => 'normatividad/resolucion-2/descargar',
+    \Servicio\DocumentoAyudaService::TIPO_RESOLUCION_3 => 'normatividad/resolucion-3/descargar',
 ];
 ?>
 <!DOCTYPE html>
@@ -23,12 +29,12 @@ $manualesRutasDescarga = [
 
 <main class="container">
     <a class="back-link" href="<?= e(url('admin/configuracion')) ?>">&larr; Configuración</a>
-    <h1 class="page-title">Manuales SNIES</h1>
+    <h1 class="page-title">Manuales SNIES y Normatividad</h1>
     <p class="page-subtitle">
-        Administre por separado el manual de validación y el manual de conceptos del SNIES. Cada uno
-        se gestiona de forma independiente: cargar uno nunca sustituye al otro. El manual del
-        prevalidador (guía de esta aplicación) se descarga desde el Panel principal y no se administra
-        aquí.
+        Administre por separado el manual de validación, el manual de conceptos del SNIES y las 3
+        Resoluciones de normatividad. Cada documento se gestiona de forma independiente: cargar uno
+        nunca sustituye a los demás. El manual del prevalidador (guía de esta aplicación) se descarga
+        desde el Panel principal y no se administra aquí.
     </p>
 
     <div class="card-grid">

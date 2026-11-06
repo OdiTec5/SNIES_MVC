@@ -442,26 +442,19 @@ class PrevalidacionController extends Controller
     }
 
     /**
-     * Regla de acceso (heredada de Fase 5, ampliada en Sprint 4P): el
-     * dueño de la carga, un administrador, o cualquier usuario autorizado
-     * para el módulo de esa carga (espacio de trabajo compartido) —
-     * mismo criterio exacto que CargaController::puedeAcceder().
+     * Regla de acceso (heredada de Fase 5, ampliada en Sprint 4P,
+     * centralizada en el sprint correctivo "Ajustes funcionales...",
+     * ajuste 4): delega en `AuthorizationService::estaAutorizadoParaCarga()`
+     * — única fuente de verdad compartida con `CargaController`, que
+     * además de dueño/admin/módulo autorizado respeta cualquier
+     * restricción por dependencia de la plantilla concreta de esa carga
+     * (p. ej. "Empresas de la IES" solo para Admisiones). Protege, con
+     * una sola implementación, las 4 acciones de este controlador
+     * (ejecutar, verResultado, historial, descargarAnotado).
      */
     private function puedeAcceder(array $carga, int $userId): bool
     {
-        if ((int) $carga['user_id'] === $userId) {
-            return true;
-        }
-
-        $authz = new AuthorizationService();
-
-        if ($authz->hasRole($userId, 'admin')) {
-            return true;
-        }
-
-        $moduloId = (new CargaService())->moduloDeCarga((int) $carga['id']);
-
-        return $moduloId !== null && $authz->estaAutorizadoParaModulo($userId, $moduloId);
+        return (new AuthorizationService())->estaAutorizadoParaCarga($userId, $carga);
     }
 
     private function registrarErrorTecnicoEnLog(int $cargaId, \Throwable $e): void

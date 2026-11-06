@@ -111,17 +111,20 @@ class CargaController extends Controller
             $errores['plantilla_version_id'] = 'Seleccione una plantilla y versión válidas.';
         } elseif (!$esAdmin) {
             // Sprint 4P.2: /cargas/crear no recibe el módulo explícitamente
-            // (a diferencia de /mis-modulos/{id}/cargar) — se determina el
-            // módulo a partir de la VERSIÓN ya validada en el servidor
+            // (a diferencia de /mis-modulos/{id}/cargar) — se determina la
+            // PLANTILLA a partir de la VERSIÓN ya validada en el servidor
             // (nunca del formulario) y se exige que el usuario esté
-            // autorizado para ese módulo. No se confía en que el <select>
-            // del formulario solo ofreciera opciones autorizadas: esta
+            // autorizado para ella (AuthorizationService::estaAutorizadoParaPlantilla(),
+            // que ya exige el módulo Y, Ajuste 4, respeta cualquier
+            // restricción por dependencia de la plantilla concreta, p. ej.
+            // "Empresas de la IES"). No se confía en que el <select> del
+            // formulario solo ofreciera opciones autorizadas: esta
             // comprobación se repite aquí aunque create() ya filtre la
             // lista, precisamente para que manipular el valor enviado no
             // sirva de nada.
-            $moduloId = $cargaService->moduloDeVersion($plantillaVersionId);
+            $plantillaId = $cargaService->plantillaDeVersion($plantillaVersionId);
 
-            if ($moduloId === null || !$authz->estaAutorizadoParaModulo((int) $usuario['id'], $moduloId)) {
+            if ($plantillaId === null || !$authz->estaAutorizadoParaPlantilla((int) $usuario['id'], $plantillaId)) {
                 $errores['plantilla_version_id'] = 'Seleccione una plantilla y versión válidas.';
             }
         }
@@ -262,7 +265,17 @@ class CargaController extends Controller
             return $cargaService->versionesDisponibles();
         }
 
-        return $cargaService->versionesDisponiblesEnModulos($authz->modulosAutorizados($userId));
+        // Ajuste 4 (sprint correctivo "Ajustes funcionales..."): además de
+        // acotar por módulos autorizados (ya existente), se quita
+        // cualquier versión de una plantilla restringida a otra
+        // dependencia (p. ej. "Empresas de la IES") — mismo mecanismo
+        // centralizado que el resto de los puntos de acceso.
+        $versiones = $cargaService->versionesDisponiblesEnModulos($authz->modulosAutorizados($userId));
+
+        return array_values(array_filter(
+            $versiones,
+            static fn (array $v): bool => $authz->estaAutorizadoParaPlantilla($userId, (int) $v['plantilla_id'])
+        ));
     }
 
     /**
@@ -281,29 +294,17 @@ class CargaController extends Controller
     }
 
     /**
-     * Regla de acceso (Fase 5, ampliada en Sprint 4P): el dueño de la
-     * carga, cualquier usuario con el rol "admin", O cualquier usuario
-     * autorizado para el módulo al que pertenece la plantilla de esa
-     * carga (espacio de trabajo compartido — ver AuthorizationService::
-     * estaAutorizadoParaModulo()). Esta última condición es la que
-     * permite que dos usuarios del mismo módulo se vean las cargas entre
-     * sí, sin dar acceso a cargas de módulos no autorizados.
+     * Regla de acceso (Fase 5, ampliada en Sprint 4P, centralizada en el
+     * sprint correctivo "Ajustes funcionales...", ajuste 4): delega en
+     * `AuthorizationService::estaAutorizadoParaCarga()` — única fuente de
+     * verdad compartida con `PrevalidacionController`, que además de
+     * dueño/admin/módulo autorizado respeta cualquier restricción por
+     * dependencia de la plantilla concreta de esa carga (p. ej. "Empresas
+     * de la IES" solo para Admisiones).
      */
     private function puedeAcceder(array $carga, int $userId): bool
     {
-        if ((int) $carga['user_id'] === $userId) {
-            return true;
-        }
-
-        $authz = new AuthorizationService();
-
-        if ($authz->hasRole($userId, 'admin')) {
-            return true;
-        }
-
-        $moduloId = (new CargaService())->moduloDeCarga((int) $carga['id']);
-
-        return $moduloId !== null && $authz->estaAutorizadoParaModulo($userId, $moduloId);
+        return (new AuthorizationService())->estaAutorizadoParaCarga($userId, $carga);
     }
 
     private function nombreDescargaSeguro(string $nombre): string

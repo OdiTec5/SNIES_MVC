@@ -102,6 +102,20 @@ class MiModuloController extends Controller
         $stmt->execute(['modulo_id' => $modulo['id']]);
         $plantillas = $stmt->fetchAll();
 
+        // Ajuste 4 (sprint correctivo "Ajustes funcionales..."): dentro de
+        // un módulo por lo demás compartido, una plantilla puede estar
+        // restringida a una dependencia concreta (p. ej. "Empresas de la
+        // IES" solo para Admisiones) — se quita la tarjeta del listado
+        // para quien no califica, sin ocultar el módulo ni las demás
+        // plantillas. Mismo mecanismo centralizado que protege el resto
+        // de los puntos de acceso (descarga, carga, prevalidación).
+        $authz = new AuthorizationService();
+        $userId = (int) (new AuthService())->user()['id'];
+        $plantillas = array_values(array_filter(
+            $plantillas,
+            static fn (array $p): bool => $authz->estaAutorizadoParaPlantilla($userId, (int) $p['id'])
+        ));
+
         // Mismo indicador y mismo mecanismo real que
         // PlantillaController::indexByModulo() (Sprint 4O/4P.2, actualizado
         // en la tarea "Completar la preparación de las 52 plantillas"): se
@@ -162,7 +176,7 @@ class MiModuloController extends Controller
         // inválido o de otro módulo se ignora en silencio y se cae de
         // vuelta al formulario general del módulo (mismo comportamiento de
         // siempre), nunca se bloquea la carga por eso.
-        [$plantilla, $versiones] = $this->resolverPlantillaFiltro($_GET['plantilla_id'] ?? null, $modulo['id'], $cargaService);
+        [$plantilla, $versiones] = $this->resolverPlantillaFiltro($_GET['plantilla_id'] ?? null, $modulo['id'], (int) $usuario['id'], $cargaService);
 
         // Sin ?plantilla_id= (enlace general "Cargar archivo"), resolverPlantillaFiltro()
         // devuelve [] a propósito — aquí se completa con TODAS las versiones
@@ -170,8 +184,16 @@ class MiModuloController extends Controller
         // re-render de errores. Antes de este fix, el formulario general
         // quedaba siempre vacío aunque el módulo sí tuviera plantillas con
         // versión activa.
+        //
+        // Ajuste 4 (sprint correctivo "Ajustes funcionales..."): esta
+        // lista general también se filtra por plantilla autorizada —
+        // nunca debe ofrecer en el <select> una plantilla restringida a
+        // otra dependencia, aunque pertenezca a este módulo compartido.
         if ($plantilla === null) {
-            $versiones = $cargaService->versionesDisponiblesPorModulo($modulo['id']);
+            $versiones = $this->filtrarVersionesAutorizadas(
+                $cargaService->versionesDisponiblesPorModulo($modulo['id']),
+                (int) $usuario['id']
+            );
         }
 
         $valores = [];
@@ -219,7 +241,8 @@ class MiModuloController extends Controller
 
         $cargaService = new CargaService();
 
-        [$plantillaFiltro, $versionesFiltro] = $this->resolverPlantillaFiltro($_POST['plantilla_id'] ?? null, $modulo['id'], $cargaService);
+        $authz = new AuthorizationService();
+        [$plantillaFiltro, $versionesFiltro] = $this->resolverPlantillaFiltro($_POST['plantilla_id'] ?? null, $modulo['id'], (int) $usuario['id'], $cargaService);
 
         $errores = [];
         $plantillaVersionId = (int) ($_POST['plantilla_version_id'] ?? 0);
@@ -229,7 +252,16 @@ class MiModuloController extends Controller
         // Exige además que la versión pertenezca a ESTE módulo — evita que
         // alguien envíe, manipulando el formulario, el ID de una versión
         // de otro módulo (Sprint 4P, independencia entre módulos).
-        if ($cargaService->buscarVersionDisponibleEnModulo($plantillaVersionId, $modulo['id']) === null) {
+        $versionValida = $cargaService->buscarVersionDisponibleEnModulo($plantillaVersionId, $modulo['id']);
+
+        if ($versionValida === null) {
+            $errores['plantilla_version_id'] = 'Seleccione una plantilla y versión válidas de este módulo.';
+        } elseif (!$authz->estaAutorizadoParaPlantilla((int) $usuario['id'], (int) $versionValida['plantilla_id'])) {
+            // Ajuste 4 (sprint correctivo "Ajustes funcionales..."): la
+            // versión pertenece al módulo, pero la plantilla concreta
+            // está restringida a otra dependencia (p. ej. "Empresas de la
+            // IES" para quien no es de Admisiones) — mismo mensaje
+            // genérico que el caso anterior, nunca se revela por qué.
             $errores['plantilla_version_id'] = 'Seleccione una plantilla y versión válidas de este módulo.';
         }
 
@@ -260,7 +292,9 @@ class MiModuloController extends Controller
             $this->view('mi_modulo.cargar', [
                 'modulo' => $modulo,
                 'plantillaFiltro' => $plantillaFiltro,
-                'versiones' => $versionesFiltro !== [] ? $versionesFiltro : $cargaService->versionesDisponiblesPorModulo($modulo['id']),
+                'versiones' => $versionesFiltro !== []
+                    ? $versionesFiltro
+                    : $this->filtrarVersionesAutorizadas($cargaService->versionesDisponiblesPorModulo($modulo['id']), (int) $usuario['id']),
                 'periodos' => $cargaService->periodosActivos(),
                 'dependencias' => $cargaService->dependenciasDeInstitucion((int) $usuario['institucion_id']),
                 'dependenciaUsuario' => (int) $usuario['dependencia_id'],
@@ -314,27 +348,46 @@ class MiModuloController extends Controller
         $cargaService = new CargaService();
 
         // Igual criterio que cargarForm(): ?plantilla_id= acota el
-        // historial a UNA tarjeta concreta; inválido o de otro módulo se
-        // ignora y se cae de vuelta al historial completo del módulo.
-        [$plantilla, ] = $this->resolverPlantillaFiltro($_GET['plantilla_id'] ?? null, $modulo['id'], $cargaService);
+        // historial a UNA tarjeta concreta; inválido, de otro módulo, o
+        // (Ajuste 4) restringido a otra dependencia, se ignora y se cae
+        // de vuelta al historial completo del módulo.
+        $userId = (int) (new AuthService())->user()['id'];
+        [$plantilla, ] = $this->resolverPlantillaFiltro($_GET['plantilla_id'] ?? null, $modulo['id'], $userId, $cargaService);
+
+        // Ajuste 4: el historial COMPARTIDO de todo el módulo
+        // (porModulo(), caso sin filtro) puede incluir cargas de una
+        // plantilla restringida a otra dependencia (p. ej. "Empresas de
+        // la IES") — se filtran igual que las tarjetas del listado. El
+        // caso YA acotado a una plantilla (porPlantilla()) es seguro por
+        // construcción: resolverPlantillaFiltro() ya habría devuelto
+        // null si esta plantilla no estuviera autorizada.
+        $authz = new AuthorizationService();
+        $cargas = $plantilla !== null
+            ? $cargaService->porPlantilla($plantilla['id'])
+            : array_values(array_filter(
+                $cargaService->porModulo($modulo['id']),
+                static fn (array $c): bool => $authz->estaAutorizadoParaPlantilla($userId, (int) $c['plantilla_id'])
+            ));
 
         $this->view('mi_modulo.cargas', [
             'modulo' => $modulo,
             'plantillaFiltro' => $plantilla,
-            'cargas' => $plantilla !== null ? $cargaService->porPlantilla($plantilla['id']) : $cargaService->porModulo($modulo['id']),
+            'cargas' => $cargas,
         ]);
     }
 
     /**
      * Resuelve de forma segura el parámetro opcional plantilla_id (GET o
      * POST, según la acción) contra el módulo ya autorizado: nunca confía
-     * en el valor crudo. Un valor ausente, no numérico, o de una plantilla
-     * que no pertenece a este módulo, se trata igual — "sin filtro" — en
-     * vez de bloquear la pantalla.
+     * en el valor crudo. Un valor ausente, no numérico, de una plantilla
+     * que no pertenece a este módulo, o (Ajuste 4, sprint correctivo
+     * "Ajustes funcionales...") de una plantilla restringida a otra
+     * dependencia que este usuario no cumple, se trata igual — "sin
+     * filtro" — en vez de bloquear la pantalla.
      *
      * @return array{0: ?array<string,mixed>, 1: list<array<string,mixed>>}
      */
-    private function resolverPlantillaFiltro(mixed $plantillaIdCrudo, int $moduloId, CargaService $cargaService): array
+    private function resolverPlantillaFiltro(mixed $plantillaIdCrudo, int $moduloId, int $userId, CargaService $cargaService): array
     {
         $plantillaId = $plantillaIdCrudo === null || $plantillaIdCrudo === '' ? null : (int) $plantillaIdCrudo;
 
@@ -348,7 +401,32 @@ class MiModuloController extends Controller
             return [null, []];
         }
 
+        if (!(new AuthorizationService())->estaAutorizadoParaPlantilla($userId, $plantillaId)) {
+            return [null, []];
+        }
+
         return [$plantilla, $cargaService->versionesDisponiblesPorPlantilla($plantillaId)];
+    }
+
+    /**
+     * Quita, de una lista de versiones (que ya trae `plantilla_id`, ver
+     * CargaService), las que pertenezcan a una plantilla restringida que
+     * este usuario no cumple (Ajuste 4) — usado en los dos puntos donde
+     * se ofrece la lista COMPLETA del módulo (sin plantilla_id= en la
+     * URL), nunca en la lista ya acotada a una sola plantilla (esa ya se
+     * protege en resolverPlantillaFiltro()).
+     *
+     * @param list<array<string,mixed>> $versiones
+     * @return list<array<string,mixed>>
+     */
+    private function filtrarVersionesAutorizadas(array $versiones, int $userId): array
+    {
+        $authz = new AuthorizationService();
+
+        return array_values(array_filter(
+            $versiones,
+            static fn (array $v): bool => $authz->estaAutorizadoParaPlantilla($userId, (int) $v['plantilla_id'])
+        ));
     }
 
     /**

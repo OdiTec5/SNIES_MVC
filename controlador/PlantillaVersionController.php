@@ -10,7 +10,6 @@ use PDOException;
 use Servicio\ActivityLogger;
 use Servicio\AuthorizationService;
 use Servicio\AuthService;
-use Servicio\CargaService;
 use Servicio\FileStorageService;
 
 class PlantillaVersionController extends Controller
@@ -421,21 +420,23 @@ class PlantillaVersionController extends Controller
         // usuario_modulo. Para cualquier otro usuario (p. ej. operador,
         // que solo tiene el permiso global 'plantillas.ver' y llega aquí
         // desde el catálogo público o el espacio de módulo), se exige
-        // además estar autorizado para el módulo dueño de esta versión —
-        // evita descargar la plantilla oficial de un módulo ajeno
-        // manipulando el {id} de la URL.
+        // además estar autorizado para la PLANTILLA dueña de esta versión
+        // (AuthorizationService::estaAutorizadoParaPlantilla(), que ya
+        // exige el módulo y, Ajuste 4 del sprint correctivo "Ajustes
+        // funcionales...", respeta cualquier restricción por dependencia
+        // de la plantilla concreta, p. ej. "Empresas de la IES" solo para
+        // Admisiones) — evita descargar la plantilla oficial de un módulo
+        // ajeno, o de una plantilla restringida, manipulando el {id} de
+        // la URL.
         $user = (new AuthService())->user();
         $authz = new AuthorizationService();
 
-        if (!$authz->hasPermission((int) $user['id'], 'plantillas_versiones.gestionar')) {
-            $moduloId = (new CargaService())->moduloDeVersion((int) $version['id']);
+        if (!$authz->hasPermission((int) $user['id'], 'plantillas_versiones.gestionar')
+            && !$authz->estaAutorizadoParaPlantilla((int) $user['id'], (int) $version['plantilla_id'])) {
+            http_response_code(403);
+            echo 'No tiene autorización para descargar esta plantilla.';
 
-            if ($moduloId === null || !$authz->estaAutorizadoParaModulo((int) $user['id'], $moduloId)) {
-                http_response_code(403);
-                echo 'No tiene autorización para descargar esta plantilla.';
-
-                return;
-            }
+            return;
         }
 
         $storage = new FileStorageService();

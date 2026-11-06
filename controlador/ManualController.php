@@ -57,6 +57,27 @@ class ManualController
         $this->descargarDocumentoAyuda(DocumentoAyudaService::TIPO_CONCEPTOS, 'Manual_Conceptos_SNIES');
     }
 
+    /**
+     * Ajuste 5 (sprint correctivo "Ajustes funcionales..."): descarga de
+     * cada una de las 3 Resoluciones de la tarjeta "Normatividad" —
+     * mismo mecanismo exacto que los 2 manuales, gated por el mismo
+     * permiso ('dashboard.ver', que tienen todos los roles).
+     */
+    public function descargarResolucion1(): void
+    {
+        $this->descargarDocumentoAyuda(DocumentoAyudaService::TIPO_RESOLUCION_1, 'Resolucion_1');
+    }
+
+    public function descargarResolucion2(): void
+    {
+        $this->descargarDocumentoAyuda(DocumentoAyudaService::TIPO_RESOLUCION_2, 'Resolucion_2');
+    }
+
+    public function descargarResolucion3(): void
+    {
+        $this->descargarDocumentoAyuda(DocumentoAyudaService::TIPO_RESOLUCION_3, 'Resolucion_3');
+    }
+
     private function descargarDocumentoAyuda(string $tipo, string $nombreBase): void
     {
         require_permission('dashboard.ver');
