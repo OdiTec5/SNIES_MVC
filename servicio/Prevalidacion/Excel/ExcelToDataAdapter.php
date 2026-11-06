@@ -31,7 +31,7 @@ class ExcelToDataAdapter
     /**
      * @param array<string, array{headers: list<string>, rows: list<list<mixed>>}> $hojasCrudas
      * @param array{sheets?: list<array{name?: string, columns?: list<array{name?: string, read_as?: string}>}>}|null $definicion
-     * @return array<string, list<array<string, mixed>>>
+     * @return array<string, array<int, array<string, mixed>>> Por hoja, clave = índice original de fila (0-based, puede tener huecos — ver `adaptarHoja()`).
      */
     public function adapt(array $hojasCrudas, ?array $definicion = null): array
     {
@@ -85,16 +85,46 @@ class ExcelToDataAdapter
     }
 
     /**
+     * Sprint corrector "Precisión de filas y robustez de metadata": la
+     * clave de `$registros` ya NO se reasigna secuencialmente (`[] =`) —
+     * se conserva el índice ORIGINAL de `$filas` (0-based, relativo a la
+     * primera fila de datos tras el encabezado — ver `ExcelReader::leerHoja()`).
+     *
+     * Por qué: antes, si una fila intermedia era completamente vacía y se
+     * descartaba (`filaVacia()`), todas las filas posteriores "se corrían"
+     * un puesto en el array resultante. Cada validador calcula la fila de
+     * Excel como `$index + 2` a partir de la clave que recorre con
+     * `foreach ($rows as $index => $row)` — con el array reindexado, esa
+     * cuenta quedaba desalineada respecto a la fila real del archivo para
+     * toda fila posterior a un hueco. Auditado y reproducido antes de este
+     * cambio (ver docblock de `UniqueCodeValidator`).
+     *
+     * Conservar la clave original es el cambio MÍNIMO: ningún validador
+     * que ya hace `foreach ($rows as $index => $row) { $excelRow = $index
+     * + 2; ... }` (CompletenessValidator, FormatValidator,
+     * UniqueCodeValidator, ConsistencyValidator, ParticipantesValidator,
+     * ParticipanteDatosValidator, PeriodoValidator) necesita ningún
+     * cambio: PHP conserva el orden de inserción de un array
+     * independientemente de sus claves, así que `foreach` sigue
+     * recorriendo las filas en el mismo orden real de siempre, solo que
+     * ahora con la clave correcta. Los ÚNICOS dos lugares de todo el
+     * motor que asumían una lista contigua de base 0 eran
+     * `StructureValidator::validate()` y
+     * `StrictStructureValidator::validate()`, que usaban `$rows[0]` como
+     * "una fila cualquiera para leer los encabezados" — se corrigieron
+     * para tomar la primera fila realmente presente sin asumir que su
+     * clave es 0 (ver sus propios docblocks).
+     *
      * @param list<string> $encabezados
      * @param list<list<mixed>> $filas
      * @param array<string, true> $columnasTexto Nombres de columna de esta hoja con read_as=text.
-     * @return list<array<string, mixed>>
+     * @return array<int, array<string, mixed>> Clave = índice original de fila (0-based); puede tener huecos.
      */
     private function adaptarHoja(array $encabezados, array $filas, array $columnasTexto): array
     {
         $registros = [];
 
-        foreach ($filas as $fila) {
+        foreach ($filas as $indiceOriginal => $fila) {
             if ($this->filaVacia($fila)) {
                 continue;
             }
@@ -115,7 +145,7 @@ class ExcelToDataAdapter
                 $registro[(string) $encabezado] = $valor;
             }
 
-            $registros[] = $registro;
+            $registros[$indiceOriginal] = $registro;
         }
 
         return $registros;

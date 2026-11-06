@@ -980,6 +980,41 @@ html.sidebar-collapsed .app-sidebar__group summary {
     padding: 16px 18px;
 }
 
+/*
+ * Sprint "Tablas de referencia, administración de documentos y reinicio
+ * visual del progreso", Fase 4: por defecto `.card-grid` estira todas las
+ * tarjetas de una misma fila a la altura de la más alta (comportamiento
+ * `stretch` de CSS Grid) — por eso "Manual de usuario del Prevalidador"
+ * (contenido corto) se veía desproporcionadamente alta junto a
+ * "Normatividad" (una tabla). `align-items: start` hace que cada tarjeta
+ * ocupe solo el alto que su propio contenido necesita.
+ *
+ * Esta regla se limita a `.card-grid--documentos` (Manuales +
+ * Normatividad + Tablas de referencia), no a TODO `.card-grid` del
+ * proyecto: otras pantallas que ya dependen del estiramiento por defecto
+ * (p. ej. tarjetas de igual alto en otro listado) no deben cambiar de
+ * aspecto sin que ese sprint lo pida.
+ */
+.card-grid--documentos {
+    align-items: start;
+}
+
+/*
+ * Tarjetas con una tabla interna (Normatividad, Tablas de referencia):
+ * el doble de ancho que una tarjeta sencilla, para que su tabla tenga
+ * espacio real y no dependa del scroll horizontal de `.table-wrap` en
+ * pantallas de escritorio normales. Solo a partir de 769px (mismo
+ * breakpoint que ya usa el proyecto, ver `@media (max-width: 768px)`
+ * más abajo): en pantallas angostas, `.card-grid` ya solo tiene una
+ * columna, así que una tarjeta "ancha" simplemente ocupa esa única
+ * columna como cualquier otra — nunca se desborda.
+ */
+@media (min-width: 769px) {
+    .card--ancha {
+        grid-column: span 2;
+    }
+}
+
 .card {
     border: 1px solid var(--color-border);
     border-radius: var(--radius);

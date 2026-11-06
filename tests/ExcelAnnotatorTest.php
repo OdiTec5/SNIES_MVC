@@ -9,6 +9,7 @@ use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use PHPUnit\Framework\TestCase;
 use Servicio\Prevalidacion\Excel\ExcelAnnotator;
+use Servicio\Prevalidacion\Excel\ExcelReader;
 
 /**
  * Prueba con un archivo .xlsx real pequeño (generado en setUp), no con el
@@ -135,5 +136,48 @@ class ExcelAnnotatorTest extends TestCase
         ], $this->rutaDestino);
 
         self::assertSame($hashAntes, hash_file('sha256', $this->rutaOriginal));
+    }
+
+    /**
+     * Sprint "Nuevas reglas de validación...", Regla 2: verifica la
+     * compatibilidad real descarga -> reincorporación con el Excel
+     * anotado. `ExcelReader::read()` (el mismo lector que usa el flujo
+     * real de prevalidación) debe excluir la hoja "Errores" que acabamos
+     * de generar, para que un `StrictStructureValidator` posterior nunca
+     * la rechace si el usuario descarga este archivo y lo vuelve a subir.
+     */
+    public function test_la_hoja_errores_generada_se_reconoce_al_releer_el_archivo_anotado(): void
+    {
+        (new ExcelAnnotator())->anotar($this->rutaOriginal, [
+            ['tipo' => 'error', 'codigo' => 'X', 'categoria' => 'formato', 'hoja' => 'DATOS', 'fila' => 2, 'celda' => 'A2', 'mensaje' => 'x'],
+        ], $this->rutaDestino);
+
+        $hojas = (new ExcelReader())->read($this->rutaDestino);
+
+        self::assertArrayHasKey('DATOS', $hojas, 'La hoja de datos original sí debe seguir presente.');
+        self::assertArrayNotHasKey('Errores', $hojas, 'La hoja de anotación del propio sistema nunca debe llegar al motor de prevalidación.');
+    }
+
+    /**
+     * Una hoja oficial real que, por casualidad, se llamara literalmente
+     * "Errores" (sin haber sido generada por `ExcelAnnotator`) NO debe
+     * excluirse: el reconocimiento es por el rango con nombre real que
+     * solo esta clase crea, nunca por coincidencia de título.
+     */
+    public function test_una_hoja_oficial_llamada_errores_sin_el_marcador_real_no_se_excluye(): void
+    {
+        $spreadsheet = new Spreadsheet();
+        $spreadsheet->getActiveSheet()->setTitle('DATOS');
+        $otra = $spreadsheet->createSheet();
+        $otra->setTitle('Errores');
+        $otra->setCellValue('A1', 'dato legítimo, no generado por el sistema');
+
+        $ruta = sys_get_temp_dir() . '/phpunit_errores_legitima_' . uniqid() . '.xlsx';
+        (new Xlsx($spreadsheet))->save($ruta);
+
+        $hojas = (new ExcelReader())->read($ruta);
+        @unlink($ruta);
+
+        self::assertArrayHasKey('Errores', $hojas, 'Sin el marcador real (rango con nombre), una hoja "Errores" legítima debe tratarse como cualquier otra.');
     }
 }

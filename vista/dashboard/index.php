@@ -19,6 +19,8 @@
 /** @var array<int,array{estado:string,etiqueta:string,corte_titulo:?string,corte_fecha:?string}> $semaforos */
 /** @var array{valor:string,label:string,variante:string} $proximoVencimientoTile */
 /** @var list<array{tipo:string,etiqueta:string,disponible:bool,ruta_descarga:string}> $documentosNormatividad */
+/** @var list<array<string,mixed>> $tablasReferencia */
+/** @var \DateTimeImmutable|null $puntoCorteProgreso */
 require_once base_path('vista/dashboard/_graficos.php');
 
 // Versión de app.css basada en su fecha de modificación real: evita que
@@ -212,7 +214,7 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
     </div>
 
     <h2 class="section-title">Manuales</h2>
-    <div class="card-grid">
+    <div class="card-grid card-grid--documentos">
         <article class="card">
             <h3 class="card__title">Manual de usuario del Prevalidador</h3>
             <p class="card__meta">
@@ -259,7 +261,7 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
              administrativa ya existente (/admin/manuales, reutilizada tal
              cual — ver DocumentoAyudaService) — aquí solo se enlaza para
              el administrador; el operador solo ve descarga. -->
-        <article class="card">
+        <article class="card card--ancha">
             <h3 class="card__title">Normatividad</h3>
             <p class="card__meta helper-text">Resolución</p>
             <div class="table-wrap">
@@ -298,7 +300,72 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
                 </table>
             </div>
         </article>
+
+        <!-- Fase 2 (sprint "Tablas de referencia..."): listado + descarga
+             para cualquier usuario autorizado; administración
+             (cargar/renombrar/reemplazar/eliminar) vive en
+             /admin/tablas-referencia, enlazada solo para el administrador —
+             mismo criterio exacto que la tarjeta "Normatividad" de arriba. -->
+        <article class="card card--ancha">
+            <h3 class="card__title">Tablas de referencia</h3>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Documento</th>
+                            <th>Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($tablasReferencia as $tabla): ?>
+                            <tr>
+                                <td><?= e((string) $tabla['titulo']) ?></td>
+                                <td>
+                                    <a class="btn btn-secondary btn-sm" href="<?= e(url('tablas-referencia/' . (int) $tabla['id'] . '/descargar')) ?>">Descargar</a>
+                                    <?php if ($esAdmin): ?>
+                                        <a class="btn btn-primary btn-sm" href="<?= e(url('admin/tablas-referencia')) ?>">Administrar</a>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <?php if ($tablasReferencia === []): ?>
+                            <tr>
+                                <td colspan="2">
+                                    Todavía no se ha cargado ninguna tabla de referencia.
+                                    <?php if ($esAdmin): ?>
+                                        <a class="btn btn-primary btn-sm" href="<?= e(url('admin/tablas-referencia')) ?>">Cargar</a>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </article>
     </div>
+
+    <?php if ($esAdmin): ?>
+        <!-- Fase 5 (mismo sprint): acción administrativa dedicada, protegida
+             también en backend (ver DashboardAdminController) — ocultar este
+             botón aquí es solo una conveniencia visual, no la autorización real. -->
+        <div class="card-grid">
+            <article class="card">
+                <h3 class="card__title">Reiniciar progreso de plantillas</h3>
+                <p class="card__meta">
+                    Lleva los indicadores de progreso a 0% sin afectar las cargas, prevalidaciones ni archivos
+                    existentes: solo las cargas realizadas DESPUÉS del reinicio volverán a contar.
+                </p>
+                <?php if ($puntoCorteProgreso !== null): ?>
+                    <p class="card__meta helper-text">Último reinicio: <?= e($puntoCorteProgreso->format('d/m/Y H:i')) ?></p>
+                <?php endif; ?>
+                <form method="post" action="<?= e(url('admin/dashboard/reiniciar-progreso')) ?>"
+                      onsubmit="return confirm('¿Reiniciar visualmente el progreso de plantillas? Las cargas, prevalidaciones y archivos existentes se conservan intactos; solo las cargas posteriores a este momento volverán a contar para el progreso.');">
+                    <?= csrf_field() ?>
+                    <button type="submit" class="btn btn-danger btn-sm">Reiniciar progreso de plantillas</button>
+                </form>
+            </article>
+        </div>
+    <?php endif; ?>
 </main>
 
 <script src="<?= e(url('assets/js/dashboard-calendario.js')) ?>?v=<?= (int) $calendarioJsVersion ?>" defer></script>

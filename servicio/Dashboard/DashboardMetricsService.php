@@ -40,6 +40,20 @@ class DashboardMetricsService
      * "todos" — evita contar cargas fuera del periodo vigente por
      * accidente).
      *
+     * $cargaIdCorte (Fase 5, sprint "Tablas de referencia..."; cambiado
+     * de fecha/hora a ID de carga en el sprint corrector "Revisión
+     * final..." — ver el docblock de `ProgresoReinicioService` para la
+     * justificación completa: evita la ambigüedad de zona horaria y la
+     * colisión de segundo que tenía un corte por fecha/hora): cuando no
+     * es `null`, cualquier carga con `id` MENOR O IGUAL a ese valor se
+     * ignora por completo al determinar cuál es la carga MÁS RECIENTE de
+     * cada plantilla (ver `filasPlantillas()`) — así una plantilla sin
+     * cargas posteriores al reinicio aparece como "pendiente" (0
+     * completadas), aunque su carga histórica anterior siga intacta en
+     * la base de datos y siga siendo consultable en el histórico/
+     * reportes. `null` (comportamiento por defecto, sin reiniciar nunca)
+     * reproduce exactamente el cálculo anterior a esta fase.
+     *
      * @param list<int> $periodoIds
      * @param list<int>|null $moduloIds null = todos los módulos activos
      * @return list<array{modulo_id:int,modulo_nombre:string,modulo_slug:string,total_requeridas:int,completadas:int,pendientes:int,con_errores:int,porcentaje:float}>
@@ -48,7 +62,8 @@ class DashboardMetricsService
         ?int $institucionId,
         ?int $dependenciaId,
         array $periodoIds,
-        ?array $moduloIds
+        ?array $moduloIds,
+        ?int $cargaIdCorte = null
     ): array {
         $modulos = $this->modulosActivos($moduloIds);
 
@@ -57,7 +72,7 @@ class DashboardMetricsService
         }
 
         $idsModulo = array_map(static fn (array $m): int => (int) $m['id'], $modulos);
-        $filas = $this->filasPlantillas($institucionId, $dependenciaId, $periodoIds, $idsModulo);
+        $filas = $this->filasPlantillas($institucionId, $dependenciaId, $periodoIds, $idsModulo, $cargaIdCorte);
 
         $porModulo = [];
         foreach ($filas as $fila) {
@@ -80,9 +95,14 @@ class DashboardMetricsService
      * @param list<int>|null $moduloIds
      * @return array{total_requeridas:int,completadas:int,pendientes:int,con_errores:int,porcentaje:float}
      */
-    public function totales(?int $institucionId, ?int $dependenciaId, array $periodoIds, ?array $moduloIds): array
-    {
-        $porModulo = $this->progresoPorModulo($institucionId, $dependenciaId, $periodoIds, $moduloIds);
+    public function totales(
+        ?int $institucionId,
+        ?int $dependenciaId,
+        array $periodoIds,
+        ?array $moduloIds,
+        ?int $cargaIdCorte = null
+    ): array {
+        $porModulo = $this->progresoPorModulo($institucionId, $dependenciaId, $periodoIds, $moduloIds, $cargaIdCorte);
 
         $total = 0;
         $completadas = 0;
@@ -115,8 +135,12 @@ class DashboardMetricsService
      * @param list<int>|null $moduloIds
      * @return list<array{dependencia_id:int,dependencia_nombre:string,total_requeridas:int,completadas:int,pendientes:int,con_errores:int,porcentaje:float}>
      */
-    public function progresoPorDependencia(int $institucionId, array $periodoIds, ?array $moduloIds): array
-    {
+    public function progresoPorDependencia(
+        int $institucionId,
+        array $periodoIds,
+        ?array $moduloIds,
+        ?int $cargaIdCorte = null
+    ): array {
         $pdo = Database::getConnection();
 
         $stmt = $pdo->prepare(
@@ -167,7 +191,7 @@ class DashboardMetricsService
                            ) AS rn
                     FROM cargas c
                     INNER JOIN plantilla_versiones pv ON pv.id = c.plantilla_version_id
-                    WHERE c.institucion_id = ? AND c.periodo_id IN ({$marcadoresPeriodo})
+                    WHERE c.institucion_id = ? AND c.periodo_id IN ({$marcadoresPeriodo})" . ($cargaIdCorte !== null ? ' AND c.id > ?' : '') . "
                 ) uc ON uc.dependencia_id = d.id AND uc.plantilla_id = pl.id AND uc.rn = 1
                 LEFT JOIN (
                     SELECT p.carga_id, p.estado, p.total_errores,
@@ -176,7 +200,13 @@ class DashboardMetricsService
                 ) up ON up.carga_id = uc.carga_id AND up.rn = 1
                 WHERE d.institucion_id = ? AND d.activo = 1 AND pl.activa = 1 AND pl.modulo_id IN ({$marcadoresModulo})";
 
-        $parametros = array_merge([$institucionId], $periodoIds, [$institucionId], $idsModulo);
+        $parametros = array_merge(
+            [$institucionId],
+            $periodoIds,
+            $cargaIdCorte !== null ? [$cargaIdCorte] : [],
+            [$institucionId],
+            $idsModulo
+        );
 
         $stmt = $pdo->prepare($sql);
         $stmt->execute($parametros);
@@ -416,8 +446,13 @@ class DashboardMetricsService
      * @param list<int> $moduloIds
      * @return list<array{plantilla_id:int,modulo_id:int,prevalidacion_estado:?string,total_errores:?int}>
      */
-    private function filasPlantillas(?int $institucionId, ?int $dependenciaId, array $periodoIds, array $moduloIds): array
-    {
+    private function filasPlantillas(
+        ?int $institucionId,
+        ?int $dependenciaId,
+        array $periodoIds,
+        array $moduloIds,
+        ?int $cargaIdCorte = null
+    ): array {
         $pdo = Database::getConnection();
 
         $condicionesCarga = ['c.periodo_id IN (' . implode(',', array_fill(0, count($periodoIds), '?')) . ')'];
@@ -431,6 +466,18 @@ class DashboardMetricsService
         if ($dependenciaId !== null) {
             $condicionesCarga[] = 'c.dependencia_id = ?';
             $parametrosCarga[] = $dependenciaId;
+        }
+
+        // Fase 5, sprint "Tablas de referencia..." (corte por ID de carga
+        // desde el sprint corrector "Revisión final...", ver docblock de
+        // ProgresoReinicioService): ignora cualquier carga con id <= al
+        // punto de corte al determinar cuál es la MÁS RECIENTE de cada
+        // plantilla — ver docblock de `progresoPorModulo()`. `null` (por
+        // defecto) no agrega ninguna condición y reproduce el cálculo
+        // histórico exacto.
+        if ($cargaIdCorte !== null) {
+            $condicionesCarga[] = 'c.id > ?';
+            $parametrosCarga[] = $cargaIdCorte;
         }
 
         $marcadoresModulo = implode(',', array_fill(0, count($moduloIds), '?'));

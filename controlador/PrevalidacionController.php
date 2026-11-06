@@ -26,7 +26,10 @@ use Servicio\Prevalidacion\Validators\FormatValidator;
 use Servicio\Prevalidacion\Validators\ParticipanteDatosValidator;
 use Servicio\Prevalidacion\Validators\ParticipantesValidator;
 use Servicio\Prevalidacion\Validators\PeriodoValidator;
+use Servicio\Prevalidacion\Validators\RepeatedHeaderRowValidator;
+use Servicio\Prevalidacion\Validators\StrictStructureValidator;
 use Servicio\Prevalidacion\Validators\StructureValidator;
+use Servicio\Prevalidacion\Validators\UniqueCodeValidator;
 use Servicio\PruebaLoggerService;
 
 class PrevalidacionController extends Controller
@@ -467,8 +470,11 @@ class PrevalidacionController extends Controller
     {
         return (new PrevalidationEngine())
             ->addValidator(new StructureValidator())
+            ->addValidator(new StrictStructureValidator())
+            ->addValidator(new RepeatedHeaderRowValidator())
             ->addValidator(new CompletenessValidator())
             ->addValidator(new FormatValidator())
+            ->addValidator(new UniqueCodeValidator())
             ->addValidator(new ConsistencyValidator())
             ->addValidator(new ParticipantesValidator())
             ->addValidator(new ParticipanteDatosValidator())

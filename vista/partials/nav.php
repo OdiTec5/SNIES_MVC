@@ -57,6 +57,7 @@ $navPlantillasAdminActiva = $navEsActivo('/admin/plantillas')
     || str_starts_with($navRutaActual, '/plantillas/');
 $navModulosActiva = $navEsActivo('/modulos');
 $navManualesAdminActiva = $navEsActivo('/admin/manuales');
+$navTablasReferenciaAdminActiva = $navEsActivo('/admin/tablas-referencia');
 
 // "AJUSTE ADMINISTRATIVO — Simplificar navegación": Solicitudes de
 // registro y Roles y permisos dejan de ser enlaces independientes del
@@ -73,10 +74,11 @@ $navItemsConfiguracion = [
     ['periodos.ver', 'admin/periodos', 'Periodos'],
     ['configuraciones.ver', 'admin/configuracion', 'Configuración del sistema'],
     ['configuraciones.ver', 'admin/manuales', 'Manuales SNIES'],
+    ['configuraciones.ver', 'admin/tablas-referencia', 'Tablas de referencia'],
     ['actividad.ver', 'admin/actividad', 'Actividad'],
 ];
 $navMostrarConfiguracion = false;
-$navConfiguracionActiva = $navPlantillasAdminActiva || $navModulosActiva || $navManualesAdminActiva;
+$navConfiguracionActiva = $navPlantillasAdminActiva || $navModulosActiva || $navManualesAdminActiva || $navTablasReferenciaAdminActiva;
 foreach ($navItemsConfiguracion as [$navSlug, $navRutaItem, ]) {
     if ($navTiene($navSlug)) {
         $navMostrarConfiguracion = true;

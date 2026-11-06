@@ -6,6 +6,7 @@ use Controlador\ActividadController;
 use Controlador\AuthController;
 use Controlador\CargaController;
 use Controlador\ConfiguracionController;
+use Controlador\DashboardAdminController;
 use Controlador\DashboardController;
 use Controlador\DependenciaController;
 use Controlador\HomeController;
@@ -25,6 +26,8 @@ use Controlador\PlantillaVersionController;
 use Controlador\PrevalidacionController;
 use Controlador\RolController;
 use Controlador\SolicitudRegistroController;
+use Controlador\TablaReferenciaAdminController;
+use Controlador\TablaReferenciaController;
 use Controlador\UsuarioController;
 use Nucleo\Router;
 
@@ -66,6 +69,25 @@ return function (Router $router): void {
     // ManualAdminController.
     $router->get('/admin/manuales', [ManualAdminController::class, 'index']);
     $router->post('/admin/manuales/{tipo}/subir', [ManualAdminController::class, 'subir']);
+    // Fase 3 (sprint "Tablas de referencia..."): nombre visible editable,
+    // hoy solo para las 3 Resoluciones — ver DocumentoAyudaService::esNombreEditable().
+    $router->post('/admin/manuales/{tipo}/renombrar', [ManualAdminController::class, 'renombrar']);
+
+    // Tablas de referencia (Fase 2, mismo sprint): descarga pública por
+    // id (número variable de documentos, a diferencia de los manuales/
+    // Resoluciones de slot fijo) y administración separada, mismo
+    // patrón Manual/ManualAdmin.
+    $router->get('/tablas-referencia/{id}/descargar', [TablaReferenciaController::class, 'descargar']);
+    $router->get('/admin/tablas-referencia', [TablaReferenciaAdminController::class, 'index']);
+    $router->post('/admin/tablas-referencia/crear', [TablaReferenciaAdminController::class, 'crear']);
+    $router->post('/admin/tablas-referencia/{id}/renombrar', [TablaReferenciaAdminController::class, 'renombrar']);
+    $router->post('/admin/tablas-referencia/{id}/reemplazar', [TablaReferenciaAdminController::class, 'reemplazar']);
+    $router->post('/admin/tablas-referencia/{id}/eliminar', [TablaReferenciaAdminController::class, 'eliminar']);
+
+    // Fase 5 (mismo sprint): única acción administrativa de escritura
+    // sobre el punto de corte del progreso — ver docblock de
+    // DashboardAdminController.
+    $router->post('/admin/dashboard/reiniciar-progreso', [DashboardAdminController::class, 'reiniciarProgreso']);
 
     // Espacio de trabajo por módulo (Sprint 4P) — uso operativo del día a
     // día, distinto de /modulos y /admin/plantillas (administración).

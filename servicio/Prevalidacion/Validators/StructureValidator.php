@@ -50,7 +50,11 @@ class StructureValidator implements ValidatorInterface
                 continue;
             }
 
-            $headers = array_keys($rows[0]);
+            // Sprint corrector "Precisión de filas...": $rows ya no es
+            // necesariamente una lista contigua de base 0 (ver docblock de
+            // ExcelToDataAdapter::adaptarHoja()) — se toma la primera fila
+            // REALMENTE presente, sin asumir que su clave es 0.
+            $headers = array_keys(reset($rows));
 
             /*
              * Verificar columnas esperadas

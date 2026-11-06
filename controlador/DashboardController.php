@@ -11,6 +11,7 @@ use Servicio\AuthService;
 use Servicio\CargaService;
 use Servicio\Dashboard\CalendarioInstitucionalService;
 use Servicio\Dashboard\DashboardMetricsService;
+use Servicio\Dashboard\ProgresoReinicioService;
 use Servicio\Dashboard\SemaforoCumplimientoService;
 use Servicio\DocumentoAyudaService;
 use Servicio\PlantillaCatalogoService;
@@ -82,6 +83,13 @@ class DashboardController extends Controller
         $metrics = new DashboardMetricsService();
         $calendarioService = new CalendarioInstitucionalService();
         $semaforoService = new SemaforoCumplimientoService();
+        $progresoReinicioService = new ProgresoReinicioService();
+        // Fecha/hora: solo informativa, para mostrarle al administrador
+        // "cuándo se reinició". El filtro REAL de progreso usa el ID de
+        // carga (cargaIdCorte) — ver docblock de ProgresoReinicioService
+        // para por qué ya no se usa la fecha/hora para filtrar.
+        $puntoCorteFecha = $progresoReinicioService->obtenerPuntoCorte();
+        $cargaIdCorte = $progresoReinicioService->obtenerCargaIdCorte();
         $hoy = new \DateTimeImmutable('today');
 
         $progresoPorModulo = [];
@@ -93,7 +101,7 @@ class DashboardController extends Controller
         $semaforos = [];
 
         if (!$sinAlcance) {
-            $progresoPorModulo = $metrics->progresoPorModulo($institucionId, $dependenciaAlcance, $periodoIds, $moduloIds);
+            $progresoPorModulo = $metrics->progresoPorModulo($institucionId, $dependenciaAlcance, $periodoIds, $moduloIds, $cargaIdCorte);
 
             // Ajuste 3 (sprint correctivo "Ajustes funcionales..."): el
             // módulo "Participante" es de acceso COMPARTIDO universal
@@ -111,8 +119,8 @@ class DashboardController extends Controller
                 // consolidada SIN excluir nada (sección "Para el
                 // administrador" del ajuste: "no perder los datos
                 // globales").
-                ? $metrics->totales($institucionId, $dependenciaAlcance, $periodoIds, $moduloIds)
-                : $metrics->totales($institucionId, $dependenciaAlcance, $periodoIds, $moduloIdsCumplimiento);
+                ? $metrics->totales($institucionId, $dependenciaAlcance, $periodoIds, $moduloIds, $cargaIdCorte)
+                : $metrics->totales($institucionId, $dependenciaAlcance, $periodoIds, $moduloIdsCumplimiento, $cargaIdCorte);
 
             $erroresPorCategoria = $metrics->erroresPorCategoria($institucionId, $dependenciaAlcance, $periodoIds);
             $evolucionCargas = $metrics->evolucionCargas($institucionId, $dependenciaAlcance, $hoy, 6);
@@ -130,7 +138,7 @@ class DashboardController extends Controller
             }
 
             if ($esAdmin) {
-                $progresoPorDependencia = $metrics->progresoPorDependencia($institucionId, $periodoIds, $moduloIdsCumplimiento);
+                $progresoPorDependencia = $metrics->progresoPorDependencia($institucionId, $periodoIds, $moduloIdsCumplimiento, $cargaIdCorte);
             }
         }
 
@@ -149,6 +157,8 @@ class DashboardController extends Controller
             'manualValidacionDisponible' => $documentoAyudaService->disponible(DocumentoAyudaService::TIPO_VALIDACION),
             'manualConceptosDisponible' => $documentoAyudaService->disponible(DocumentoAyudaService::TIPO_CONCEPTOS),
             'documentosNormatividad' => $this->documentosNormatividad($documentoAyudaService),
+            'tablasReferencia' => $documentoAyudaService->listarTablasReferencia(),
+            'puntoCorteProgreso' => $puntoCorteFecha,
             'mensajesInstitucionales' => $calendarioService->mensajesInstitucionales(),
             'textoResolucionOficial' => $calendarioService->textoResolucionOficial(),
             'calendario' => $this->mesesCalendario($calendarioService, $hoy),
@@ -286,6 +296,11 @@ class DashboardController extends Controller
      * Las 3 filas de la tabla "Normatividad > Resolución" (Ajuste 5): la
      * vista solo itera, nunca decide disponibilidad por sí misma.
      *
+     * Fase 3 (sprint "Tablas de referencia..."): `etiqueta` ya no es
+     * siempre la constante fija — usa `nombreVisible()`, que prioriza el
+     * `titulo` editado por el administrador y solo cae a la etiqueta por
+     * defecto mientras no se ha cargado ningún documento.
+     *
      * @return list<array{tipo:string,etiqueta:string,disponible:bool,ruta_descarga:string}>
      */
     private function documentosNormatividad(DocumentoAyudaService $servicio): array
@@ -295,7 +310,7 @@ class DashboardController extends Controller
         foreach (self::RUTAS_NORMATIVIDAD as $tipo => $ruta) {
             $filas[] = [
                 'tipo' => $tipo,
-                'etiqueta' => DocumentoAyudaService::etiqueta($tipo),
+                'etiqueta' => $servicio->nombreVisible($tipo),
                 'disponible' => $servicio->disponible($tipo),
                 'ruta_descarga' => $ruta,
             ];

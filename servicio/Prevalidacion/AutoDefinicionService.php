@@ -34,20 +34,34 @@ use Servicio\Prevalidacion\Excel\PlantillaMetadataReader;
  *   la palabra "obligat(a/o)rio", queda `required => false`: nunca se
  *   inventa una obligatoriedad que el archivo no declara.
  *
- * Qué deliberadamente NO se deriva (queda como "configuración específica
+ * Qué SÍ se deriva desde el sprint "Nuevas reglas de validación para
+ * Investigación, Internacionalización, Extensión y Bienestar":
+ * - `max_length` (Regla 3): auditado contra las 22 plantillas oficiales
+ *   reales de esos 4 módulos, el patrón "tipo(número)" del comentario
+ *   (p. ej. "alfanumérico (30)") resultó ser consistente al 100% (358/358
+ *   comentarios con palabra de tipo) — ver el docblock de
+ *   `PlantillaMetadataReader::extraerLongitudMaxima()` para la evidencia
+ *   completa. Antes de esa auditoría no se derivaba por falta de
+ *   evidencia suficiente; ahora sí.
+ * - `unique_within_sheet` (Regla 1): SOLO para la columna exacta
+ *   hoja+nombre declarada en `CodigosUnicosPorPlantilla` — ver su
+ *   docblock. A diferencia de `max_length`, esto NUNCA se deriva por
+ *   patrón de nombre (dos hojas de la misma plantilla real pueden tener
+ *   una columna con el mismo nombre y un significado distinto: clave
+ *   única en una, referencia repetible en otra), así que exige esa
+ *   declaración explícita, mínima y auditada por plantilla.
+ *
+ * Qué sigue sin derivarse (queda como "configuración específica
  * pendiente", nunca inventado):
- * - `type` más estricto que texto, `max_length`, `allowed_values`
- *   (catálogos): el comentario de Excel describe esto en texto libre, sin
- *   un formato lo bastante uniforme entre plantillas para parsearlo con
- *   confianza (p. ej. "alfanumérico (30)" vs "numérico (6)" vs
- *   "alfabético (1)") — un parseo equivocado inventaría una regla de
- *   negocio. Toda columna generada declara `'read_as' => 'text'` para que
- *   el valor llegue siempre como string (ver `ExcelToDataAdapter`), así
- *   el tipo por defecto `'string'` de `FormatValidator` nunca rechaza un
- *   valor numérico real de Excel por "tipo inválido" — sin esto, una
- *   columna numérica sin `read_as: text` fallaría ese chequeo por pura
- *   casualidad de cómo PhpSpreadsheet entrega el valor, no por un error
- *   real del archivo.
+ * - `type` más estricto que texto, `allowed_values` (catálogos): el
+ *   comentario de Excel describe el tipo en texto libre y, a diferencia
+ *   de la longitud máxima, esta clase sigue declarando `'read_as' =>
+ *   'text'` en toda columna generada para que el valor llegue siempre
+ *   como string (ver `ExcelToDataAdapter`), así el tipo por defecto
+ *   `'string'` de `FormatValidator` nunca rechaza un valor numérico real
+ *   de Excel por "tipo inválido" — sin esto, una columna numérica sin
+ *   `read_as: text` fallaría ese chequeo por pura casualidad de cómo
+ *   PhpSpreadsheet entrega el valor, no por un error real del archivo.
  * - `participante_ref`/`comparar_con_participante` (validación transversal
  *   contra el maestro de Participantes) y `periodo_ref` (validación
  *   contra el periodo de la carga): requieren decidir qué columna
@@ -75,7 +89,7 @@ class AutoDefinicionService
     /**
      * @return array{name:string,version:string,auto_generado:true,sheets:list<array<string,mixed>>}|null
      */
-    public function generar(string $archivoAbsoluto, string $nombrePlantilla): ?array
+    public function generar(string $archivoAbsoluto, string $nombrePlantilla, ?string $slug = null): ?array
     {
         if (!is_file($archivoAbsoluto)) {
             return null;
@@ -102,7 +116,7 @@ class AutoDefinicionService
             }
 
             try {
-                $metadata = $lectorMetadata->leerObligatoriedadDeEncabezados($archivoAbsoluto, $nombreHoja);
+                $metadata = $lectorMetadata->leerObligatoriedadDeEncabezados($archivoAbsoluto, $nombreHoja, $nombrePlantilla);
             } catch (ExcelReadException) {
                 // Degradación segura: sin metadata disponible, ninguna
                 // columna de esta hoja se marca obligatoria (nunca se
@@ -110,14 +124,30 @@ class AutoDefinicionService
                 $metadata = [];
             }
 
+            $codigosUnicos = CodigosUnicosPorPlantilla::paraSlug($slug);
             $columnas = [];
 
             foreach ($encabezados as $nombreColumna) {
-                $columnas[] = [
+                $columna = [
                     'name' => $nombreColumna,
                     'required' => (bool) ($metadata[$nombreColumna]['required'] ?? false),
                     'read_as' => 'text',
                 ];
+
+                $maxLength = $metadata[$nombreColumna]['max_length'] ?? null;
+
+                if ($maxLength !== null) {
+                    $columna['max_length'] = $maxLength;
+                }
+
+                foreach ($codigosUnicos as $codigoUnico) {
+                    if ($codigoUnico['hoja'] === (string) $nombreHoja && $codigoUnico['columna'] === $nombreColumna) {
+                        $columna['unique_within_sheet'] = true;
+                        break;
+                    }
+                }
+
+                $columnas[] = $columna;
             }
 
             $sheets[] = [
