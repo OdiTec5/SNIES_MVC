@@ -24,7 +24,14 @@
         del módulo "Participante".
     </p>
 
-    <p><a class="btn btn-primary" href="<?= e(url('participantes/crear')) ?>">+ Nuevo participante</a></p>
+    <p>
+        <a class="btn btn-primary" href="<?= e(url('participantes/crear')) ?>">+ Nuevo participante</a>
+        <a class="btn btn-secondary" href="<?= e(url('participantes/maestro/descargar')) ?>">Descargar maestro de participantes</a>
+    </p>
+    <p class="helper-text">
+        La descarga genera una fotografía de solo lectura de todo el maestro en formato CSV (compatible
+        con Excel), con los documentos conservados como texto para no perder ceros iniciales.
+    </p>
 
     <form method="get" action="<?= e(url('participantes')) ?>" class="form-card" style="max-width:100%">
         <div class="form-group">

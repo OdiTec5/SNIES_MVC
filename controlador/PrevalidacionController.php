@@ -27,6 +27,7 @@ use Servicio\Prevalidacion\Validators\ParticipanteDatosValidator;
 use Servicio\Prevalidacion\Validators\ParticipantesValidator;
 use Servicio\Prevalidacion\Validators\PeriodoValidator;
 use Servicio\Prevalidacion\Validators\StructureValidator;
+use Servicio\PruebaLoggerService;
 
 class PrevalidacionController extends Controller
 {
@@ -86,6 +87,12 @@ class PrevalidacionController extends Controller
         $prevalidacionId = $resultService->iniciar($cargaId, (int) $user['id']);
 
         ActivityLogger::log((int) $user['id'], 'prevalidacion_iniciada', 'cargas', $cargaId);
+        PruebaLoggerService::info('prevalidacion', 'ejecutar.iniciada', [
+            'carga_id' => $cargaId,
+            'prevalidacion_id' => $prevalidacionId,
+            'usuario_id' => (int) $user['id'],
+            'plantilla_slug' => $carga['plantilla_slug'],
+        ]);
 
         $storage = new FileStorageService(storage_path('uploads'));
         $rutaAbsoluta = $storage->absolutePath($carga['archivo_path']);
@@ -107,6 +114,12 @@ class PrevalidacionController extends Controller
             $this->registrarErrorTecnicoEnLog($cargaId, $e);
 
             ActivityLogger::log((int) $user['id'], 'prevalidacion_error_tecnico', 'cargas', $cargaId);
+            PruebaLoggerService::error('prevalidacion', 'ejecutar.error_tecnico', [
+                'carga_id' => $cargaId,
+                'prevalidacion_id' => $prevalidacionId,
+                'usuario_id' => (int) $user['id'],
+                'mensaje' => $e->getMessage(),
+            ]);
 
             (new MensajeService())->enviarDelSistema(
                 (int) $carga['user_id'],
@@ -128,6 +141,14 @@ class PrevalidacionController extends Controller
         $cargaService->actualizarEstado($cargaId, $estadoFinal['id']);
 
         ActivityLogger::log((int) $user['id'], 'prevalidacion_finalizada', 'cargas', $cargaId);
+        PruebaLoggerService::info('prevalidacion', 'ejecutar.finalizada', [
+            'carga_id' => $cargaId,
+            'prevalidacion_id' => $prevalidacionId,
+            'usuario_id' => (int) $user['id'],
+            'estado_final' => $nombreEstadoFinal,
+            'total_errores' => $resultado->totalErrors(),
+            'duracion_ms' => (int) round((microtime(true) - $inicioMicrotime) * 1000),
+        ]);
 
         if (!$resultado->isValid()) {
             (new MensajeService())->enviarDelSistema(
@@ -168,6 +189,11 @@ class PrevalidacionController extends Controller
             $resumen = (new ParticipanteIncorporacionService())->incorporar($datos, $definicion);
         } catch (\Throwable $e) {
             $this->registrarErrorTecnicoEnLog($cargaId, $e);
+            PruebaLoggerService::warning('participantes', 'incorporacion.fallo', [
+                'carga_id' => $cargaId,
+                'usuario_id' => $userId,
+                'mensaje' => $e->getMessage(),
+            ]);
 
             (new MensajeService())->enviarDelSistema(
                 (int) $carga['user_id'],
@@ -385,6 +411,12 @@ class PrevalidacionController extends Controller
         try {
             (new ExcelAnnotator())->anotar($rutaOriginal, $detalles, $rutaDestino);
         } catch (\Throwable $e) {
+            PruebaLoggerService::error('prevalidacion', 'descarga_anotado.fallo_generacion', [
+                'carga_id' => $cargaIdInt,
+                'prevalidacion_id' => (int) $prevalidacion['id'],
+                'mensaje' => $e->getMessage(),
+            ]);
+
             http_response_code(500);
             echo 'No fue posible generar el archivo con los errores marcados.';
 
@@ -392,6 +424,11 @@ class PrevalidacionController extends Controller
         }
 
         ActivityLogger::log((int) $user['id'], 'prevalidacion_descargada', 'prevalidaciones', (int) $prevalidacion['id']);
+        PruebaLoggerService::info('prevalidacion', 'descarga_anotado', [
+            'carga_id' => $cargaIdInt,
+            'prevalidacion_id' => (int) $prevalidacion['id'],
+            'usuario_id' => (int) $user['id'],
+        ]);
 
         if (ob_get_level() > 0) {
             ob_end_clean();

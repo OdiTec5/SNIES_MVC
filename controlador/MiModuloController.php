@@ -13,6 +13,7 @@ use Servicio\CargaService;
 use Servicio\FileStorageService;
 use Servicio\HorarioService;
 use Servicio\Prevalidacion\DefinicionesPorPlantilla;
+use Servicio\PruebaLoggerService;
 
 /**
  * Espacio de trabajo por módulo (Sprint 4P): a diferencia de
@@ -330,6 +331,12 @@ class MiModuloController extends Controller
         ]);
 
         ActivityLogger::log((int) $usuario['id'], 'carga_creada', 'cargas', $cargaId);
+        PruebaLoggerService::info('cargas', 'carga.creada', [
+            'carga_id' => $cargaId,
+            'usuario_id' => (int) $usuario['id'],
+            'modulo_id' => (int) $modulo['id'],
+            'plantilla_version_id' => $plantillaVersionId,
+        ]);
 
         $destino = '/mis-modulos/' . $modulo['id'] . '/cargas';
         redirect($plantillaFiltro !== null ? $destino . '?plantilla_id=' . $plantillaFiltro['id'] : $destino);

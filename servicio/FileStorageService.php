@@ -98,6 +98,10 @@ class FileStorageService
         }
 
         if (!is_dir($this->baseDir) && !mkdir($this->baseDir, 0755, true) && !is_dir($this->baseDir)) {
+            PruebaLoggerService::error('almacenamiento', 'crear_directorio.fallo', [
+                'directorio' => $this->relativeBaseDir,
+            ]);
+
             throw new \RuntimeException('No fue posible preparar el almacenamiento de plantillas.');
         }
 
@@ -106,6 +110,11 @@ class FileStorageService
         $destination = $this->baseDir . '/' . $physicalName;
 
         if (!move_uploaded_file($tmpPath, $destination)) {
+            PruebaLoggerService::error('almacenamiento', 'mover_archivo.fallo', [
+                'directorio' => $this->relativeBaseDir,
+                'tamano_bytes' => $size,
+            ]);
+
             throw new \RuntimeException('No fue posible almacenar el archivo.');
         }
 

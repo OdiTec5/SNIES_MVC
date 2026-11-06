@@ -205,6 +205,10 @@ return function (Router $router): void {
     // cualquier usuario autenticado con el permiso 'participantes.ver'/
     // 'participantes.gestionar', asignado a todos los roles existentes.
     $router->get('/participantes', [ParticipanteController::class, 'index']);
+    // Fase 5 (sprint "Preparación de rama PRUEBA..."): descarga de solo
+    // lectura del maestro completo — ruta exacta, nunca colisiona con el
+    // patrón dinámico {id}/editar de abajo (ver Nucleo\Router::addRoute()).
+    $router->get('/participantes/maestro/descargar', [ParticipanteController::class, 'descargarMaestro']);
     $router->get('/participantes/crear', [ParticipanteController::class, 'create']);
     $router->post('/participantes', [ParticipanteController::class, 'store']);
     $router->get('/participantes/{id}/editar', [ParticipanteController::class, 'edit']);
