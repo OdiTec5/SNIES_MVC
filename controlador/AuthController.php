@@ -7,7 +7,7 @@ namespace Controlador;
 use Nucleo\Controller;
 use Servicio\AuthService;
 use Servicio\LoginIntentosService;
-use Servicio\PasswordResetService;
+
 
 class AuthController extends Controller
 {
@@ -46,12 +46,14 @@ class AuthController extends Controller
      * nunca puede bloquear el acceso, para que nadie pueda impedir
      * deliberadamente que otra persona inicie sesión solo conociendo su
      * correo.
+
      *
      * Reintegrado en el sprint correctivo "Restauración del control de
      * fuerza bruta..." — recuperado de `origin/main` (commit 1425d61)
      * sin reemplazar el archivo completo: el resto de este controlador
      * (recuperación de contraseña, showLogin(), logout()) es el
      * implementado en el sprint de rediseño del login y queda intacto.
+
      */
     public function login(): void
     {

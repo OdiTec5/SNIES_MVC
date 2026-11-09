@@ -251,7 +251,29 @@ class AuthorizationService
      * usuario del mismo módulo universal la vea sin pertenecer a la
      * dependencia exigida.
      *
-     * @param array{id:int|string,user_id:int|string} $carga
+     * Sprint de seguridad "Corrección de IDOR...", Hallazgo 1 — defecto
+     * real encontrado y confirmado en vivo por el pentest (cargas 1831-
+     * 1833, institución real id=1, leídas/descargadas por un usuario de
+     * OTRA institución): `estaAutorizadoParaModulo()` concede acceso
+     * universal a un módulo como `participante` (correcto y deliberado
+     * para NAVEGAR ese módulo y consultar su maestro compartido — ver
+     * `ParticipanteController`, que NUNCA pasa por aquí), pero antes de
+     * este fix esa misma universalidad se "heredaba" sin querer hacia
+     * CARGAS ya creadas de cualquier institución, porque
+     * `estaAutorizadoParaPlantilla()` (reutilizada más abajo) solo
+     * comprobaba el módulo, nunca la institución dueña de la carga en
+     * cuestión.
+     *
+     * Corrección: antes de delegar en la regla de módulo/plantilla (que
+     * sigue exactamente igual que antes, universalidad incluida — eso es
+     * intencional, ver bloque A del encargo), se exige que el usuario
+     * pertenezca a la MISMA institución que la carga. La universalidad de
+     * un módulo sigue evitando pedir una fila `usuario_modulo` — pero
+     * NUNCA cruza el límite de institución. El dueño real y el
+     * administrador quedan exactamente igual que antes (primeras dos
+     * condiciones, sin tocar).
+     *
+     * @param array{id:int|string,user_id:int|string,institucion_id:int|string} $carga
      */
     public function estaAutorizadoParaCarga(int $userId, array $carga): bool
     {
@@ -263,9 +285,29 @@ class AuthorizationService
             return true;
         }
 
+        if (!$this->usuarioPerteneceAInstitucion($userId, (int) $carga['institucion_id'])) {
+            return false;
+        }
+
         $plantillaId = $this->plantillaDeCarga((int) $carga['id']);
 
         return $plantillaId !== null && $this->estaAutorizadoParaPlantilla($userId, $plantillaId);
+    }
+
+    /**
+     * Límite de institución para `estaAutorizadoParaCarga()` — ver su
+     * docblock. Usa la relación REAL `users.institucion_id` (nunca un id
+     * fijo en el código), mismo criterio que `usuarioPerteneceADependencia()`
+     * ya usa para dependencias.
+     */
+    private function usuarioPerteneceAInstitucion(int $userId, int $institucionId): bool
+    {
+        $stmt = Database::getConnection()->prepare(
+            'SELECT 1 FROM users WHERE id = :user_id AND institucion_id = :institucion_id LIMIT 1'
+        );
+        $stmt->execute(['user_id' => $userId, 'institucion_id' => $institucionId]);
+
+        return $stmt->fetchColumn() !== false;
     }
 
     /**

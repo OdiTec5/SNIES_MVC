@@ -588,7 +588,9 @@ CREATE TABLE participantes (
 -- =====================================================================
 -- Sprint de seguridad "Corrección de IDOR, fuerza bruta, columnas
 -- duplicadas y encabezados repetidos", Hallazgo 2: limitación de
+
 -- intentos de login (correo normalizado + IP). Única tabla nueva de ese
+
 -- sprint — justificación: el límite debe funcionar entre procesos y
 -- peticiones distintas (nunca solo en $_SESSION, que es por navegador),
 -- y `actividad_log` no sirve como mecanismo de EXIGENCIA del límite
@@ -599,6 +601,7 @@ CREATE TABLE participantes (
 -- además una consulta cara. Una sola tabla, reutilizada para las DOS
 -- dimensiones del límite (una fila con identificador 'email:...', otra
 -- con identificador 'ip:...'), en vez de dos tablas separadas.
+
 --
 -- Recuperada en el sprint correctivo "Restauración del control de
 -- fuerza bruta..." desde `origin/main` (commit 1425d61, rama `prueba`
@@ -609,6 +612,7 @@ CREATE TABLE participantes (
 -- durante ese trabajo previo en `prueba`); esta sentencia solo pone el
 -- esquema de esta rama al día con esa realidad, no crea nada nuevo en
 -- la base de datos.
+
 CREATE TABLE intentos_login (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     identificador VARCHAR(191) NOT NULL, -- 'email:<correo normalizado>' o 'ip:<direccion>'
@@ -618,6 +622,7 @@ CREATE TABLE intentos_login (
     bloqueado_hasta DATETIME NULL,
     UNIQUE KEY uq_intentos_login_identificador (identificador)
 ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 
 -- =====================================================================
 -- password_resets (Sprint "Rediseño institucional del login...")
@@ -647,5 +652,6 @@ CREATE TABLE password_resets (
     UNIQUE KEY uq_password_resets_token_hash (token_hash),
     KEY idx_password_resets_email (email)
 ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 
 SET FOREIGN_KEY_CHECKS = 1;

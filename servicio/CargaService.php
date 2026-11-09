@@ -65,17 +65,29 @@ class CargaService
 
     /**
      * Historial COMPARTIDO de un módulo (Sprint 4P): todas las cargas de
-     * ese módulo, de cualquier usuario — a diferencia de paraUsuario(),
-     * que solo muestra las propias. El filtrado por módulo autorizado se
-     * hace en el controlador (AuthorizationService::estaAutorizadoParaModulo())
-     * antes de llamar a este método, nunca solo en la vista.
+     * ese módulo, de cualquier usuario DE LA MISMA INSTITUCIÓN — a
+     * diferencia de paraUsuario(), que solo muestra las propias. El
+     * filtrado por módulo autorizado se hace en el controlador
+     * (AuthorizationService::estaAutorizadoParaModulo()) antes de llamar a
+     * este método, nunca solo en la vista.
+     *
+     * Sprint de seguridad "...", fase correctiva (IDOR de metadatos): un
+     * módulo UNIVERSAL (ver AuthorizationService::MODULOS_UNIVERSALES)
+     * concede acceso compartido al MAESTRO de ese módulo (p. ej.
+     * Participantes), pero eso nunca debe implicar visibilidad universal
+     * de las CARGAS ya diligenciadas de otras instituciones — mismo
+     * principio que ya corrigió `AuthorizationService::estaAutorizadoParaCarga()`
+     * para el acceso por ID, aplicado aquí al LISTADO. `$institucionId`
+     * es obligatorio en la firma (nunca opcional-y-olvidado por accidente):
+     * el único caso legítimo de ver todas las instituciones es el
+     * administrador, que debe pasar explícitamente `null` desde el
+     * controlador — nunca el valor por defecto de un parámetro.
      *
      * @return list<array<string,mixed>>
      */
-    public function porModulo(int $moduloId): array
+    public function porModulo(int $moduloId, ?int $institucionId): array
     {
-        $stmt = Database::getConnection()->prepare(
-            'SELECT c.id, c.nombre_archivo_original, c.created_at, c.user_id,
+        $sql = 'SELECT c.id, c.nombre_archivo_original, c.created_at, c.user_id,
                     u.nombre AS usuario_nombre,
                     pl.id AS plantilla_id, pl.nombre AS plantilla_nombre, pv.version,
                     pe.nombre AS periodo_nombre, e.nombre AS estado_nombre, e.color AS estado_color
@@ -85,10 +97,16 @@ class CargaService
              INNER JOIN plantillas pl ON pl.id = pv.plantilla_id
              INNER JOIN periodos pe ON pe.id = c.periodo_id
              INNER JOIN estados e ON e.id = c.estado_id
-             WHERE pl.modulo_id = :modulo_id
-             ORDER BY c.created_at DESC'
-        );
-        $stmt->execute(['modulo_id' => $moduloId]);
+             WHERE pl.modulo_id = :modulo_id';
+        $parametros = ['modulo_id' => $moduloId];
+
+        if ($institucionId !== null) {
+            $sql .= ' AND c.institucion_id = :institucion_id';
+            $parametros['institucion_id'] = $institucionId;
+        }
+
+        $stmt = Database::getConnection()->prepare($sql . ' ORDER BY c.created_at DESC');
+        $stmt->execute($parametros);
 
         return $stmt->fetchAll();
     }
@@ -99,13 +117,14 @@ class CargaService
      * plantillas...") pueda ofrecer su propio historial, sin mostrar las
      * cargas de las demás plantillas del módulo. El filtrado por módulo
      * autorizado sigue haciéndose en el controlador, igual que porModulo().
+     * Mismo filtro obligatorio por institución que porModulo() — ver su
+     * docblock.
      *
      * @return list<array<string,mixed>>
      */
-    public function porPlantilla(int $plantillaId): array
+    public function porPlantilla(int $plantillaId, ?int $institucionId): array
     {
-        $stmt = Database::getConnection()->prepare(
-            'SELECT c.id, c.nombre_archivo_original, c.created_at, c.user_id,
+        $sql = 'SELECT c.id, c.nombre_archivo_original, c.created_at, c.user_id,
                     u.nombre AS usuario_nombre,
                     pl.nombre AS plantilla_nombre, pv.version,
                     pe.nombre AS periodo_nombre, e.nombre AS estado_nombre, e.color AS estado_color
@@ -115,10 +134,16 @@ class CargaService
              INNER JOIN plantillas pl ON pl.id = pv.plantilla_id
              INNER JOIN periodos pe ON pe.id = c.periodo_id
              INNER JOIN estados e ON e.id = c.estado_id
-             WHERE pl.id = :plantilla_id
-             ORDER BY c.created_at DESC'
-        );
-        $stmt->execute(['plantilla_id' => $plantillaId]);
+             WHERE pl.id = :plantilla_id';
+        $parametros = ['plantilla_id' => $plantillaId];
+
+        if ($institucionId !== null) {
+            $sql .= ' AND c.institucion_id = :institucion_id';
+            $parametros['institucion_id'] = $institucionId;
+        }
+
+        $stmt = Database::getConnection()->prepare($sql . ' ORDER BY c.created_at DESC');
+        $stmt->execute($parametros);
 
         return $stmt->fetchAll();
     }

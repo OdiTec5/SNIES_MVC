@@ -15,7 +15,14 @@ use Servicio\SolicitudRegistroService;
 
 class UsuarioController extends Controller
 {
-    private const PASSWORD_MIN = 8;
+    /**
+     * Sprint de seguridad "Corrección de IDOR, fuerza bruta, columnas
+     * duplicadas y encabezados repetidos", Hallazgo 2: mínimo elevado de
+     * 8 a 12 caracteres para contraseñas NUEVAS (alta de usuario y
+     * restablecimiento por administrador) — nunca se tocan contraseñas
+     * ya existentes ni se fuerza un restablecimiento masivo.
+     */
+    private const PASSWORD_MIN = 12;
 
     /**
      * Gestión de usuarios (Sprint "Gestión integral de usuarios..."):
@@ -36,8 +43,17 @@ class UsuarioController extends Controller
         $parametros = [];
 
         if ($q !== '') {
-            $condiciones[] = '(u.nombre LIKE :q OR u.email LIKE :q)';
-            $parametros['q'] = '%' . $q . '%';
+            // PDO::ATTR_EMULATE_PREPARES está en false (Nucleo\Database): el
+            // protocolo nativo de MySQL no permite reutilizar el mismo
+            // marcador con nombre dos veces en una misma consulta — exige un
+            // marcador distinto por cada aparición, aunque el valor sea el
+            // mismo (mismo patrón ya usado en ParticipanteController, que
+            // usa :q1/:q2/:q3/:q4 para sus propias condiciones repetidas).
+            // Antes de este fix, reutilizar ":q" dos veces lanzaba
+            // SQLSTATE[HY093] "Invalid parameter number" en cada búsqueda.
+            $condiciones[] = '(u.nombre LIKE :q1 OR u.email LIKE :q2)';
+            $parametros['q1'] = '%' . $q . '%';
+            $parametros['q2'] = '%' . $q . '%';
         }
 
         if ($estadoFiltro === '1' || $estadoFiltro === '0') {
