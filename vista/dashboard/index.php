@@ -23,12 +23,10 @@
 /** @var \DateTimeImmutable|null $puntoCorteProgreso */
 require_once base_path('vista/dashboard/_graficos.php');
 
-// Versión de app.css basada en su fecha de modificación real: evita que
-// un navegador sirva una copia en caché desactualizada de las reglas
-// nuevas del dashboard (uno de los puntos de diagnóstico del sprint
-// correctivo "Rediseño visual y organización del Dashboard
-// institucional" — ver su informe final).
-$appCssVersion = @filemtime(base_path('public/assets/css/app.css')) ?: time();
+// Versión de dashboard-calendario.js basada en su fecha de modificación
+// real: evita que un navegador sirva una copia en caché desactualizada
+// (mismo mecanismo que asset_version(), ver nucleo/helpers.php, que ya
+// cubre app.css aquí y en el resto de las vistas).
 $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendario.js')) ?: time();
 ?>
 <!DOCTYPE html>
@@ -37,7 +35,7 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Panel — Prevalidador SNIES/HECAA</title>
-    <link rel="stylesheet" href="<?= e(url('assets/css/app.css')) ?>?v=<?= (int) $appCssVersion ?>">
+    <link rel="stylesheet" href="<?= e(url('assets/css/app.css')) ?>?v=<?= asset_version('assets/css/app.css') ?>">
 </head>
 <body>
 <?php require base_path('vista/partials/nav.php'); ?>

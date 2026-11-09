@@ -88,6 +88,25 @@ if (!function_exists('url')) {
     }
 }
 
+if (!function_exists('asset_version')) {
+    /**
+     * Fecha de modificación real de un archivo estático bajo public/,
+     * para usar como query string de cache-busting en <link>/<script>
+     * (p. ej. "assets/css/app.css?v=<?= asset_version('assets/css/app.css') ?>").
+     * Mismo mecanismo que ya usaba en solitario vista/dashboard/index.php
+     * (ver su propio comentario histórico) — centralizado aquí para que
+     * cualquier vista pueda evitar que el navegador sirva una copia en
+     * caché desactualizada de app.css tras un ajuste visual, sin repetir
+     * la misma línea de filemtime() en cada archivo.
+     */
+    function asset_version(string $relativePath): int
+    {
+        $mtime = @filemtime(base_path('public/' . ltrim($relativePath, '/')));
+
+        return $mtime !== false ? $mtime : time();
+    }
+}
+
 if (!function_exists('current_path')) {
     /**
      * Ruta lógica actual (sin el subdirectorio base ni querystring),
