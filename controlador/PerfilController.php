@@ -21,12 +21,17 @@ use Servicio\ImpersonacionService;
 class PerfilController extends Controller
 {
     /**
-     * Sprint de seguridad "Corrección de IDOR, fuerza bruta, columnas
-     * duplicadas y encabezados repetidos", Hallazgo 2: mínimo elevado de
-     * 8 a 12 caracteres para contraseñas NUEVAS (cambio propio) — nunca
-     * se tocan contraseñas ya existentes.
+     * Corrección puntual "Unificación de longitud mínima de contraseña":
+     * mínimo unificado en 8 caracteres en los 4 procesos de creación/
+     * modificación/recuperación de contraseña del proyecto (registro,
+     * creación y restablecimiento administrativos, cambio propio y
+     * recuperación por correo) — el valor de 12 que había aquí (de un
+     * sprint de seguridad anterior) quedó inconsistente con
+     * AuthController.php tras un merge y nunca se propagó a los demás.
+     * No se tocan contraseñas ya existentes, solo la validación de
+     * contraseñas NUEVAS.
      */
-    private const PASSWORD_MIN = 12;
+    private const PASSWORD_MIN = 8;
 
     public function mostrar(): void
     {

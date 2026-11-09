@@ -16,13 +16,14 @@ use Servicio\SolicitudRegistroService;
 class UsuarioController extends Controller
 {
     /**
-     * Sprint de seguridad "Corrección de IDOR, fuerza bruta, columnas
-     * duplicadas y encabezados repetidos", Hallazgo 2: mínimo elevado de
-     * 8 a 12 caracteres para contraseñas NUEVAS (alta de usuario y
-     * restablecimiento por administrador) — nunca se tocan contraseñas
-     * ya existentes ni se fuerza un restablecimiento masivo.
+     * Corrección puntual "Unificación de longitud mínima de contraseña":
+     * mínimo unificado en 8 caracteres en los 4 procesos de creación/
+     * modificación/recuperación de contraseña del proyecto — ver el
+     * mismo comentario en PerfilController.php para el porqué. Nunca se
+     * tocan contraseñas ya existentes ni se fuerza un restablecimiento
+     * masivo.
      */
-    private const PASSWORD_MIN = 12;
+    private const PASSWORD_MIN = 8;
 
     /**
      * Gestión de usuarios (Sprint "Gestión integral de usuarios..."):

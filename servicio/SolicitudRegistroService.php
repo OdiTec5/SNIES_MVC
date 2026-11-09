@@ -24,13 +24,14 @@ class SolicitudRegistroService
     public const ESTADO_RECHAZADA = 'rechazada';
 
     /**
-     * Sprint de seguridad "Corrección de IDOR, fuerza bruta, columnas
-     * duplicadas y encabezados repetidos", Hallazgo 2: mínimo elevado de
-     * 8 a 12 caracteres para contraseñas NUEVAS (altas de cuenta) — nunca
-     * se tocan contraseñas ya existentes ni se fuerza un restablecimiento
-     * masivo, esto solo afecta el formulario de registro desde ahora.
+     * Corrección puntual "Unificación de longitud mínima de contraseña":
+     * mínimo unificado en 8 caracteres en los 4 procesos de creación/
+     * modificación/recuperación de contraseña del proyecto — ver el
+     * mismo comentario en PerfilController.php para el porqué. Nunca se
+     * tocan contraseñas ya existentes ni se fuerza un restablecimiento
+     * masivo.
      */
-    private const PASSWORD_MIN = 12;
+    private const PASSWORD_MIN = 8;
 
     /**
      * @param array<string,mixed> $input

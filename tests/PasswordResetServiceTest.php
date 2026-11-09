@@ -242,6 +242,54 @@ class PasswordResetServiceTest extends TestCase
         self::assertFalse((new AuthService())->login($email, 'ClaveOriginalZ#1'));
     }
 
+    /**
+     * Corrección puntual "Unificación de longitud mínima de contraseña":
+     * límite EXACTO (7 se rechaza, 8 se acepta) — la prueba de arriba ya
+     * cubre "una contraseña corta cualquiera" con 5 caracteres; esta fija
+     * el mismo límite de 8 que ahora comparten los otros 3 procesos
+     * (registro, creación/restablecimiento administrativo, cambio
+     * propio — ver tests/PasswordMinLengthTest.php). Usa su propio token,
+     * independiente del de la prueba anterior, para no interferir con su
+     * secuencia (validarToken() no consume el token; solo restablecer()
+     * exitoso lo hace).
+     */
+    public function test_restablecerGuardar_limite_exacto_7_rechaza_8_acepta(): void
+    {
+        [$userId, $email] = $this->crearUsuario('ClaveOriginalLimite#1');
+        $token = $this->insertarTokenValido($email);
+
+        $_SESSION['_csrf_token'] = 'token-prueba';
+
+        $_POST = [
+            '_csrf_token' => 'token-prueba',
+            'token' => $token,
+            'password' => 'clave77',
+            'password_confirmacion' => 'clave77',
+        ];
+        ob_start();
+        (new AuthController())->restablecerGuardar();
+        $salida7 = ob_get_clean();
+        self::assertStringContainsString('al menos 8', $salida7, 'Una contraseña de 7 caracteres debe rechazarse.');
+
+        $hash = $this->pdo->prepare('SELECT password FROM users WHERE id = :id');
+        $hash->execute(['id' => $userId]);
+        self::assertTrue(password_verify('ClaveOriginalLimite#1', $hash->fetchColumn()));
+
+        $_POST = [
+            '_csrf_token' => 'token-prueba',
+            'token' => $token,
+            'password' => 'clave888',
+            'password_confirmacion' => 'clave888',
+        ];
+        ob_start();
+        (new AuthController())->restablecerGuardar();
+        $salida8 = ob_get_clean();
+        self::assertStringContainsString('se actualizó correctamente', $salida8, 'Una contraseña de exactamente 8 caracteres debe aceptarse.');
+
+        $hash->execute(['id' => $userId]);
+        self::assertTrue(password_verify('clave888', $hash->fetchColumn()));
+    }
+
     public function test_restablecerForm_con_token_invalido_no_muestra_el_formulario(): void
     {
         $_GET['token'] = 'token-inventado-que-no-existe';
