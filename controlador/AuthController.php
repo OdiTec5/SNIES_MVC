@@ -7,6 +7,7 @@ namespace Controlador;
 use Nucleo\Controller;
 use Servicio\AuthService;
 use Servicio\LoginIntentosService;
+use Servicio\PasswordResetService;
 
 
 class AuthController extends Controller
