@@ -84,12 +84,30 @@ class DocumentoAyudaService
         self::TIPO_RESOLUCION_3 => 'Resolución 3',
     ];
 
-    // Perfil de validación reutilizado tal cual de FileStorageService
-    // (plantillas Excel): mismas extensiones/MIME/firma binaria, mismo
-    // límite de 10 MB — las tablas de referencia son archivos Excel, no
-    // documentos PDF/DOCX/ODT, así que NO reutilizan
-    // validarYAlmacenar()/ALLOWED_EXTENSIONS de esta clase.
+    // Validación propia para tablas de referencia — ya NO delega en
+    // FileStorageService (compartido con plantillas/cargas de
+    // prevalidación): admitir CSV aquí no debe ensanchar lo que puede
+    // subirse como plantilla o carga, que siguen siendo exclusivamente
+    // Excel. Mismo límite de tamaño (10 MB) que tenía antes.
     private const DIRECTORIO_TABLAS_REFERENCIA = 'tablas_referencia';
+
+    private const ALLOWED_EXTENSIONS_TABLA_REFERENCIA = ['xlsx', 'xls', 'csv'];
+
+    private const MAX_BYTES_TABLA_REFERENCIA = 10 * 1024 * 1024; // 10 MB
+
+    private const ALLOWED_MIME_TYPES_TABLA_REFERENCIA = [
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', // .xlsx
+        'application/vnd.ms-excel', // .xls (y, en Windows, también .csv a veces)
+        'application/zip', // algunos .xlsx son detectados como contenedor zip
+        // .csv es texto plano sin firma binaria propia: no hay un único
+        // MIME "correcto" — distintos navegadores/SO reportan cualquiera
+        // de estos.
+        'text/csv',
+        'text/plain',
+        'application/csv',
+        'text/x-csv',
+        'application/x-csv',
+    ];
 
     private const ALLOWED_EXTENSIONS = ['pdf', 'docx', 'odt'];
 
@@ -214,7 +232,7 @@ class DocumentoAyudaService
 
     /**
      * @param array{tmp_name?:string,name?:string,size?:int,error?:int} $uploadedFile
-     * @throws \RuntimeException si el nombre está vacío o el archivo no pasa las validaciones de FileStorageService.
+     * @throws \RuntimeException si el nombre está vacío o el archivo no pasa las validaciones (.xlsx/.xls/.csv, 10 MB).
      */
     public function crearTablaReferencia(string $nombreVisible, array $uploadedFile, ?int $userId): int
     {
@@ -225,7 +243,7 @@ class DocumentoAyudaService
         }
 
         $nombreVisible = mb_substr($nombreVisible, 0, 200);
-        $meta = $this->almacenarExcel($uploadedFile);
+        $meta = $this->almacenarArchivoTablaReferencia($uploadedFile);
 
         $pdo = Database::getConnection();
         $pdo->prepare(
@@ -298,7 +316,7 @@ class DocumentoAyudaService
             throw new \InvalidArgumentException('La tabla de referencia indicada no existe.');
         }
 
-        $meta = $this->almacenarExcel($uploadedFile);
+        $meta = $this->almacenarArchivoTablaReferencia($uploadedFile);
 
         Database::getConnection()->prepare(
             'UPDATE documentos_ayuda
@@ -360,22 +378,129 @@ class DocumentoAyudaService
     }
 
     /**
-     * Valida y almacena un archivo Excel reutilizando EXACTAMENTE el
-     * mismo perfil de validación que `FileStorageService` ya aplica a las
-     * plantillas oficiales (.xlsx/.xls, MIME + firma binaria, 10 MB) —
-     * nunca se reinventa una segunda política de validación de Excel.
-     * Se guarda en un directorio propio (`storage/tablas_referencia/`),
-     * separado de `storage/templates/` (plantillas) y de
-     * `storage/manuals/documentos/` (manuales/Normatividad): cada
-     * categoría de documento administrado conserva su propio espacio,
-     * sin mezclarse.
+     * Valida y almacena un archivo de tabla de referencia: Excel
+     * (.xlsx/.xls) o CSV (.csv). Validación propia de esta clase (no
+     * delega en `FileStorageService`, compartido con plantillas/cargas
+     * de prevalidación, que siguen aceptando exclusivamente Excel) — ver
+     * nota junto a ALLOWED_EXTENSIONS_TABLA_REFERENCIA. Se guarda en un
+     * directorio propio (`storage/tablas_referencia/`), separado de
+     * `storage/templates/` (plantillas) y de `storage/manuals/documentos/`
+     * (manuales/Normatividad): cada categoría de documento administrado
+     * conserva su propio espacio, sin mezclarse.
+     *
+     * Un .csv es texto plano: no existe una única firma binaria que lo
+     * identifique de forma fiable (a diferencia de .xlsx/.xls, que sí la
+     * tienen — ver firmaCoincideConExtension()). Para esa extensión la
+     * verificación es por MIME detectado contra una lista amplia de
+     * valores reales observados entre navegadores/SO; no se reinventa
+     * una firma binaria que no existe para ese formato.
      *
      * @param array{tmp_name?:string,name?:string,size?:int,error?:int} $uploadedFile
      * @return array{archivo_path:string,nombre_archivo_original:string,mime_type:string,tamano_bytes:int,hash:string}
+     *
+     * @throws \RuntimeException si el archivo no pasa las validaciones básicas.
      */
-    private function almacenarExcel(array $uploadedFile): array
+    private function almacenarArchivoTablaReferencia(array $uploadedFile): array
     {
-        return (new FileStorageService(storage_path(self::DIRECTORIO_TABLAS_REFERENCIA)))->store($uploadedFile);
+        if (($uploadedFile['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            throw new \RuntimeException('Debe seleccionar un archivo .xlsx, .xls o .csv.');
+        }
+
+        $tmpPath = (string) $uploadedFile['tmp_name'];
+
+        if (!is_uploaded_file($tmpPath)) {
+            throw new \RuntimeException('El archivo recibido no es válido.');
+        }
+
+        $size = (int) ($uploadedFile['size'] ?? 0);
+
+        if ($size <= 0 || $size > self::MAX_BYTES_TABLA_REFERENCIA) {
+            throw new \RuntimeException('El archivo debe pesar entre 1 byte y 10 MB.');
+        }
+
+        $originalName = basename(str_replace('\\', '/', (string) ($uploadedFile['name'] ?? '')));
+        $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+
+        if (!in_array($extension, self::ALLOWED_EXTENSIONS_TABLA_REFERENCIA, true)) {
+            throw new \RuntimeException('Extensión no permitida. Use .xlsx, .xls o .csv.');
+        }
+
+        $finfo = new \finfo(FILEINFO_MIME_TYPE);
+        $detectedMime = $finfo->file($tmpPath);
+        $detectedMime = $detectedMime !== false ? $detectedMime : 'application/octet-stream';
+
+        $mimeValido = in_array($detectedMime, self::ALLOWED_MIME_TYPES_TABLA_REFERENCIA, true);
+
+        if ($extension === 'csv') {
+            // Sin firma binaria propia: basta con que el MIME detectado
+            // esté dentro de lo esperado para texto/CSV, o que finfo no
+            // haya podido reconocerlo (observado con algunos CSV
+            // generados por streaming, igual que ya ocurre con .xlsx).
+            if (!$mimeValido && $detectedMime !== 'application/octet-stream') {
+                throw new \RuntimeException('El contenido del archivo no corresponde a un CSV válido.');
+            }
+        } elseif (!$mimeValido && !$this->firmaCoincideConExtensionExcel($tmpPath, $extension)) {
+            throw new \RuntimeException('El contenido del archivo no corresponde a un Excel válido.');
+        }
+
+        $hash = hash_file('sha256', $tmpPath);
+
+        if ($hash === false) {
+            throw new \RuntimeException('No fue posible calcular el hash del archivo.');
+        }
+
+        $baseDir = storage_path(self::DIRECTORIO_TABLAS_REFERENCIA);
+
+        if (!is_dir($baseDir) && !mkdir($baseDir, 0755, true) && !is_dir($baseDir)) {
+            throw new \RuntimeException('No fue posible preparar el almacenamiento de tablas de referencia.');
+        }
+
+        $physicalName = bin2hex(random_bytes(16)) . '.' . $extension;
+        $destination = $baseDir . '/' . $physicalName;
+
+        if (!move_uploaded_file($tmpPath, $destination)) {
+            throw new \RuntimeException('No fue posible almacenar el archivo.');
+        }
+
+        return [
+            'archivo_path' => 'storage/' . self::DIRECTORIO_TABLAS_REFERENCIA . '/' . $physicalName,
+            'nombre_archivo_original' => $originalName,
+            'mime_type' => $detectedMime,
+            'tamano_bytes' => $size,
+            'hash' => $hash,
+        ];
+    }
+
+    /**
+     * Firma binaria real de .xlsx (ZIP) / .xls (OLE2) — mismo respaldo
+     * que ya usaba FileStorageService para plantillas, copiado aquí
+     * porque esta clase ya no delega en esa clase para tablas de
+     * referencia (ver docblock de almacenarArchivoTablaReferencia()).
+     * No aplica a .csv (manejado aparte, sin firma binaria).
+     */
+    private function firmaCoincideConExtensionExcel(string $path, string $extension): bool
+    {
+        $inicio = file_get_contents($path, false, null, 0, 8);
+
+        if ($inicio === false) {
+            return false;
+        }
+
+        if ($extension === 'xlsx') {
+            foreach (self::ZIP_SIGNATURES as $firma) {
+                if (str_starts_with($inicio, $firma)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        if ($extension === 'xls') {
+            return str_starts_with($inicio, "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1");
+        }
+
+        return false;
     }
 
     /**

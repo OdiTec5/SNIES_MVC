@@ -44,6 +44,7 @@ class TablaReferenciaController
         $tipos = [
             'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'xls' => 'application/vnd.ms-excel',
+            'csv' => 'text/csv',
         ];
 
         if (ob_get_level() > 0) {

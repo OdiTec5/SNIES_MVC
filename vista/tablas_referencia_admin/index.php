@@ -20,8 +20,8 @@
     <a class="back-link" href="<?= e(url('admin/configuracion')) ?>">&larr; Configuración</a>
     <h1 class="page-title">Tablas de referencia</h1>
     <p class="page-subtitle">
-        Administre los archivos Excel de referencia disponibles para consulta y descarga desde el Panel
-        principal. Cada tabla tiene su propio nombre visible, independiente del nombre del archivo.
+        Administre los archivos de referencia (Excel o CSV) disponibles para consulta y descarga desde el
+        Panel principal. Cada tabla tiene su propio nombre visible, independiente del nombre del archivo.
     </p>
 
     <?php if (isset($errores['crear'])): ?>
@@ -37,8 +37,8 @@
                    placeholder="Ej. Tabla de códigos de municipios">
         </div>
         <div class="form-group">
-            <label for="archivo-nuevo">Archivo Excel (.xlsx, .xls)</label>
-            <input type="file" id="archivo-nuevo" name="archivo" accept=".xlsx,.xls" required>
+            <label for="archivo-nuevo">Archivo (.xlsx, .xls o .csv)</label>
+            <input type="file" id="archivo-nuevo" name="archivo" accept=".xlsx,.xls,.csv" required>
         </div>
         <button type="submit" class="btn btn-primary btn-sm">Cargar</button>
     </form>
@@ -76,8 +76,8 @@
                       enctype="multipart/form-data" class="form-card">
                     <?= csrf_field() ?>
                     <div class="form-group">
-                        <label for="archivo-<?= $id ?>">Reemplazar archivo (.xlsx, .xls)</label>
-                        <input type="file" id="archivo-<?= $id ?>" name="archivo" accept=".xlsx,.xls" required>
+                        <label for="archivo-<?= $id ?>">Reemplazar archivo (.xlsx, .xls o .csv)</label>
+                        <input type="file" id="archivo-<?= $id ?>" name="archivo" accept=".xlsx,.xls,.csv" required>
                     </div>
                     <button type="submit" class="btn btn-primary btn-sm">Reemplazar</button>
                 </form>
