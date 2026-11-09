@@ -583,4 +583,69 @@ CREATE TABLE participantes (
 -- porque no era indispensable para la regla funcional de este sprint
 -- (existencia de documento, no trazabilidad de origen).
 
+-- =====================================================================
+-- intentos_login
+-- =====================================================================
+-- Sprint de seguridad "Corrección de IDOR, fuerza bruta, columnas
+-- duplicadas y encabezados repetidos", Hallazgo 2: limitación de
+-- intentos de login (correo normalizado + IP). Única tabla nueva de ese
+-- sprint — justificación: el límite debe funcionar entre procesos y
+-- peticiones distintas (nunca solo en $_SESSION, que es por navegador),
+-- y `actividad_log` no sirve como mecanismo de EXIGENCIA del límite
+-- (sigue usándose, sin cambios, como registro/auditoría informativa):
+-- no tiene el correo normalizado cuando la cuenta no existe (su
+-- user_id queda NULL), y escanear esa tabla —que crece con TODA la
+-- actividad de la aplicación, no solo logins— en cada intento sería
+-- además una consulta cara. Una sola tabla, reutilizada para las DOS
+-- dimensiones del límite (una fila con identificador 'email:...', otra
+-- con identificador 'ip:...'), en vez de dos tablas separadas.
+--
+-- Recuperada en el sprint correctivo "Restauración del control de
+-- fuerza bruta..." desde `origin/main` (commit 1425d61, rama `prueba`
+-- ya fusionada ahí) — definición copiada verbatim, sin cambios: esta
+-- rama `main` nunca había llegado a tenerla porque estaba 2 commits
+-- detrás de `origin/main` cuando se implementó el rediseño del login.
+-- La tabla física ya existía en la base de datos compartida (creada
+-- durante ese trabajo previo en `prueba`); esta sentencia solo pone el
+-- esquema de esta rama al día con esa realidad, no crea nada nuevo en
+-- la base de datos.
+CREATE TABLE intentos_login (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    identificador VARCHAR(191) NOT NULL, -- 'email:<correo normalizado>' o 'ip:<direccion>'
+    intentos INT UNSIGNED NOT NULL DEFAULT 1,
+    primer_intento_at DATETIME NOT NULL,
+    ultimo_intento_at DATETIME NOT NULL,
+    bloqueado_hasta DATETIME NULL,
+    UNIQUE KEY uq_intentos_login_identificador (identificador)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- =====================================================================
+-- password_resets (Sprint "Rediseño institucional del login...")
+-- =====================================================================
+-- Única tabla nueva de este sprint — autorizada explícitamente por el
+-- usuario tras confirmar que el esquema no tenía ninguna columna/tabla
+-- reutilizable para un token de recuperación de contraseña de un solo
+-- uso. No modifica `users` ni ninguna otra tabla existente.
+--
+-- Guarda únicamente el HASH del token (sha256), nunca el token en texto
+-- plano — el valor real solo existe en el enlace enviado por correo y en
+-- memoria durante la petición que lo genera/valida (ver
+-- PasswordResetService). `email` es un VARCHAR libre (no FK a `users`):
+-- comparar por valor de correo, sin relación referencial, evita que un
+-- error de FK (o su ausencia) delate si el correo existe o no. Un
+-- usuario puede tener varias filas (solicitudes repetidas); las
+-- anteriores no usadas se invalidan (used_at) al generar una nueva,
+-- pero no se eliminan — conservan trazabilidad para auditoría.
+CREATE TABLE password_resets (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    email VARCHAR(150) NOT NULL,
+    token_hash CHAR(64) NOT NULL,
+    ip VARCHAR(45) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME NOT NULL,
+    used_at DATETIME NULL DEFAULT NULL,
+    UNIQUE KEY uq_password_resets_token_hash (token_hash),
+    KEY idx_password_resets_email (email)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;

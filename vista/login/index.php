@@ -7,30 +7,32 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Iniciar sesión — Prevalidador SNIES/HECAA</title>
-    <link rel="stylesheet" href="<?= e(url('assets/css/app.css')) ?>">
+    <link rel="stylesheet" href="<?= e(url('assets/css/login.css')) ?>">
 </head>
-<body>
-<main class="container container--narrow" style="padding-top:64px">
-    <h1 class="page-title">Prevalidador SNIES/HECAA</h1>
-    <p class="page-subtitle">Ingrese con su cuenta institucional.</p>
+<body class="login-body">
+<main class="login-card">
+    <img class="login-card__logo" src="<?= e(url('assets/images/login-logo-ua.png')) ?>"
+         alt="Universidad del Atlántico — Vigilada Mineducación">
+    <p class="login-card__subtitle">Prevalidador SNIES/HECAA</p>
 
     <?php if ($error !== null): ?>
-        <p class="alert alert-error"><?= e($error) ?></p>
+        <p class="login-alert"><?= e($error) ?></p>
     <?php endif; ?>
 
-    <form method="post" action="" class="form-card">
+    <form method="post" action="<?= e(url('login')) ?>">
         <?= csrf_field() ?>
 
-        <div class="form-group">
+        <div class="login-field">
             <label for="email">Correo electrónico</label>
-            <input class="form-control" type="email" id="email" name="email" required autofocus>
+            <input class="login-input" type="email" id="email" name="email" required autofocus
+                   placeholder="nombre@correo.com">
         </div>
 
-        <div class="form-group">
+        <div class="login-field">
             <label for="password">Contraseña</label>
-            <div class="input-with-action">
-                <input class="form-control" type="password" id="password" name="password" required>
-                <button type="button" class="input-with-action__toggle" id="password-toggle"
+            <div class="login-password-wrap">
+                <input class="login-input" type="password" id="password" name="password" required>
+                <button type="button" class="login-password-toggle" id="password-toggle"
                         aria-label="Mostrar contraseña" aria-pressed="false">
                     <svg class="icon-eye" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
                          stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -46,8 +48,12 @@
             </div>
         </div>
 
-        <button type="submit" class="btn btn-primary">Ingresar</button>
+        <a class="login-forgot" href="<?= e(url('login/recuperar')) ?>">¿Olvidó su contraseña?</a>
+
+        <button type="submit" class="login-submit">&rarr; Entrar</button>
     </form>
+
+    <a class="login-register" href="<?= e(url('registro')) ?>">¿No tienes cuenta? Regístrate</a>
 </main>
 <script>
 (function () {

@@ -9,7 +9,6 @@ use Controlador\ConfiguracionController;
 use Controlador\DashboardAdminController;
 use Controlador\DashboardController;
 use Controlador\DependenciaController;
-use Controlador\HomeController;
 use Controlador\ImpersonacionController;
 use Controlador\InstitucionController;
 use Controlador\ManualAdminController;
@@ -36,11 +35,23 @@ use Nucleo\Router;
  * controller para que public/index.php quede reducido al arranque.
  */
 return function (Router $router): void {
-    $router->get('/', [HomeController::class, 'index']);
+    // Sprint "Rediseño institucional del login...": la pantalla de
+    // bienvenida intermedia (con el botón "Iniciar sesión") se eliminó —
+    // la raíz del sitio ahora entrega directamente el login, reutilizando
+    // el mismo controlador/método que ya decidía correctamente si redirigir
+    // a /dashboard cuando ya hay sesión activa.
+    $router->get('/', [AuthController::class, 'showLogin']);
 
     $router->get('/login', [AuthController::class, 'showLogin']);
     $router->post('/login', [AuthController::class, 'login']);
     $router->post('/logout', [AuthController::class, 'logout']);
+
+    // Recuperación de contraseña (Funcionalidad C del sprint "Rediseño
+    // institucional del login..."): ver docblock de PasswordResetService.
+    $router->get('/login/recuperar', [AuthController::class, 'recuperarForm']);
+    $router->post('/login/recuperar', [AuthController::class, 'recuperarEnviar']);
+    $router->get('/login/restablecer', [AuthController::class, 'restablecerForm']);
+    $router->post('/login/restablecer', [AuthController::class, 'restablecerGuardar']);
 
     // Registro público con aprobación (Sprint "Consolidación de gestión
     // de usuarios"): únicas rutas de administración de cuentas

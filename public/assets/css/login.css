@@ -1,0 +1,233 @@
+/* Prevalidador SNIES/HECAA — pantalla de login institucional.
+   Sprint "Rediseño institucional del login...": hoja de estilos
+   EXCLUSIVA de /login (y /login/recuperar), deliberadamente separada de
+   app.css para no afectar ninguna otra pantalla. Reproduce la imagen de
+   referencia entregada: fondo institucional a pantalla completa, tarjeta
+   translúcida tipo "glass" centrada, logo a color, campos en píldora y
+   botón azul. Colores tomados por muestreo directo de la imagen de
+   referencia (botón #0071e3, franja de error #ffebe9/#d6362b), no de
+   app.css — esta pantalla no participa del tema claro/oscuro del panel
+   interno porque la referencia define una apariencia fija. */
+
+:root {
+    --login-blue: #0071e3;
+    --login-blue-dark: #0058b5;
+    --login-text: #1f2933;
+    --login-text-muted: #51606d;
+    --login-card-bg: rgba(255, 255, 255, 0.55);
+    --login-card-border: rgba(255, 255, 255, 0.4);
+    --login-input-bg: rgba(255, 255, 255, 0.55);
+    --login-input-border: rgba(31, 41, 51, 0.12);
+    --login-error-bg: #ffebe9;
+    --login-error-text: #c0392b;
+    --login-error-border: #f3c2c2;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html, body {
+    height: 100%;
+}
+
+body.login-body {
+    margin: 0;
+    min-height: 100vh;
+    overflow-x: hidden;
+    font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: var(--login-text);
+    background-image: url("../images/login-fondo-campus.png");
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+}
+
+.login-card {
+    width: 100%;
+    max-width: 420px;
+    min-width: 0;
+    background: var(--login-card-bg);
+    border: 1px solid var(--login-card-border);
+    border-radius: 20px;
+    box-shadow: 0 20px 60px rgba(16, 24, 40, 0.28);
+    padding: 36px 32px 28px;
+    -webkit-backdrop-filter: blur(16px) saturate(150%);
+    backdrop-filter: blur(16px) saturate(150%);
+}
+
+.login-card__logo {
+    display: block;
+    max-width: 230px;
+    width: 100%;
+    height: auto;
+    margin: 0 auto 22px;
+}
+
+.login-card__subtitle {
+    text-align: center;
+    margin: -10px 0 20px;
+    font-size: 0.88rem;
+    color: var(--login-text-muted);
+}
+
+.login-alert {
+    background: var(--login-error-bg);
+    color: var(--login-error-text);
+    border: 1px solid var(--login-error-border);
+    border-radius: 10px;
+    padding: 11px 14px;
+    margin: 0 0 16px;
+    font-size: 0.9rem;
+    text-align: center;
+}
+
+.login-field {
+    margin-bottom: 14px;
+}
+
+.login-field label {
+    display: block;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--login-text-muted);
+    margin-bottom: 6px;
+}
+
+.login-input {
+    width: 100%;
+    padding: 13px 16px;
+    border-radius: 12px;
+    border: 1px solid var(--login-input-border);
+    background: var(--login-input-bg);
+    color: var(--login-text);
+    font-size: 0.95rem;
+    font-family: inherit;
+}
+
+.login-input::placeholder {
+    color: var(--login-text-muted);
+}
+
+.login-input:focus {
+    outline: none;
+    border-color: var(--login-blue);
+    box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.18);
+}
+
+.login-password-wrap {
+    position: relative;
+}
+
+.login-password-wrap .login-input {
+    padding-right: 44px;
+}
+
+.login-password-toggle {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    transform: translateY(-50%);
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    background: none;
+    border: none;
+    border-radius: 8px;
+    color: var(--login-text-muted);
+    cursor: pointer;
+}
+
+.login-password-toggle:hover {
+    background: rgba(31, 41, 51, 0.08);
+    color: var(--login-text);
+}
+
+.login-forgot {
+    display: block;
+    text-align: right;
+    font-size: 0.82rem;
+    margin: -4px 0 18px;
+    color: var(--login-blue);
+    text-decoration: none;
+}
+
+.login-forgot:hover {
+    text-decoration: underline;
+}
+
+.login-submit {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 13px 16px;
+    border: none;
+    border-radius: 12px;
+    background: var(--login-blue);
+    color: #ffffff;
+    font-size: 0.98rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.login-submit:hover {
+    background: var(--login-blue-dark);
+}
+
+.login-register {
+    display: block;
+    text-align: center;
+    margin-top: 16px;
+    font-size: 0.88rem;
+    color: var(--login-blue);
+    text-decoration: none;
+}
+
+.login-register:hover {
+    text-decoration: underline;
+}
+
+/* ---------- Página informativa de recuperación ---------- */
+
+.login-info-text {
+    font-size: 0.92rem;
+    color: var(--login-text);
+    line-height: 1.5;
+    margin: 0 0 14px;
+}
+
+.login-back {
+    display: block;
+    text-align: center;
+    margin-top: 18px;
+    font-size: 0.88rem;
+    color: var(--login-blue);
+    text-decoration: none;
+}
+
+.login-back:hover {
+    text-decoration: underline;
+}
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 480px) {
+    .login-card {
+        padding: 28px 22px 22px;
+        border-radius: 16px;
+    }
+
+    .login-card__logo {
+        max-width: 190px;
+    }
+}
