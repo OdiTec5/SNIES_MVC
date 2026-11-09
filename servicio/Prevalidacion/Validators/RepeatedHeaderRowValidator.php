@@ -24,16 +24,25 @@ use Servicio\Prevalidacion\ValidationError;
  *
  * Regla exacta: una fila se considera "encabezados repetidos" si, para
  * TODAS las columnas declaradas de su hoja (nunca solo la primera), el
- * valor de esa columna es IDÉNTICO (comparación estricta, sin recortar
- * espacios ni ignorar mayúsculas — una copia real de los encabezados los
- * reproduce exactamente) al propio nombre declarado de esa columna. Si
- * una sola columna no coincide, la fila no se flaguea — esto es lo que
- * garantiza, sin ningún porcentaje ni heurística, que una fila legítima
- * con un único valor que por casualidad coincide con el nombre de una
- * columna (p. ej. un código llamado igual que otra columna) nunca se
- * confunda con esto: haría falta que TODAS las columnas coincidieran a
+ * valor de esa columna coincide con el propio nombre declarado de esa
+ * columna. Si una sola columna no coincide, la fila no se flaguea — esto
+ * es lo que garantiza, sin ningún porcentaje ni heurística, que una fila
+ * legítima con un único valor que por casualidad coincide con el nombre
+ * de una columna (p. ej. un código llamado igual que otra columna) nunca
+ * se confunda con esto: haría falta que TODAS las columnas coincidieran a
  * la vez, lo que en la práctica solo ocurre si de verdad se pegaron los
  * encabezados.
+ *
+ * Sprint de seguridad "...", Hallazgo 4: la comparación por columna es
+ * sensible a mayúsculas/minúsculas ÚNICAMENTE en el sentido de IGNORARLAS
+ * (p. ej. "num_documento" sí coincide con "NUM_DOCUMENTO") — pero sigue
+ * siendo una comparación EXACTA en todo lo demás (sin recortar espacios,
+ * sin aproximaciones, sin coincidencia parcial ni fonética, y el valor
+ * debe ser una cadena de texto: un valor numérico/nulo nunca puede
+ * "coincidir" con un nombre de columna). Esto NO convierte la regla en un
+ * comparador difuso: sigue exigiendo que TODAS las columnas declaradas
+ * coincidan a la vez, con el mismo texto salvo mayúsculas, para flaguear
+ * una fila.
  *
  * La comparación es por columna (no por el conjunto de valores de la
  * fila), así que una fila con los mismos textos de encabezado pero en un
@@ -104,7 +113,9 @@ class RepeatedHeaderRowValidator implements ValidatorInterface
                 return false;
             }
 
-            if ($row[$columnName] !== $columnName) {
+            $valor = $row[$columnName];
+
+            if (!is_string($valor) || mb_strtolower($valor) !== mb_strtolower($columnName)) {
                 return false;
             }
         }

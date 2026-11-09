@@ -228,6 +228,123 @@ class RepeatedHeaderRowValidatorTest extends TestCase
         @unlink($rutaDestino);
     }
 
+    // ===================== Hallazgo 4 (sprint de seguridad): mayúsculas =====================
+
+    // 11. Fila con los encabezados repetidos pero en minúsculas -> SÍ genera error.
+    public function test_fila_con_encabezados_en_minusculas_genera_error(): void
+    {
+        $data = ['PROYECTOS_INVESTIGACION' => [
+            ['CODIGO_PROYECTO' => 'codigo_proyecto', 'NOMBRE_PROYECTO' => 'nombre_proyecto', 'DURACION_PROYECTO' => 'duracion_proyecto'],
+        ]];
+
+        $resultado = new PrevalidationResult();
+        (new RepeatedHeaderRowValidator())->validate($data, $this->definicion(), $resultado);
+
+        self::assertCount(1, $resultado->errors());
+        self::assertSame('STRUCTURE_REPEATED_HEADER_ROW', $resultado->errors()[0]->code);
+    }
+
+    // 12. Fila con mezcla de mayúsculas/minúsculas distintas por columna -> SÍ genera error (sigue siendo TODAS, solo que ahora sin distinguir mayúsculas).
+    public function test_fila_con_mayusculas_mixtas_por_columna_genera_error(): void
+    {
+        $data = ['PROYECTOS_INVESTIGACION' => [
+            ['CODIGO_PROYECTO' => 'Codigo_Proyecto', 'NOMBRE_PROYECTO' => 'NOMBRE_PROYECTO', 'DURACION_PROYECTO' => 'duracion_proyecto'],
+        ]];
+
+        $resultado = new PrevalidationResult();
+        (new RepeatedHeaderRowValidator())->validate($data, $this->definicion(), $resultado);
+
+        self::assertCount(1, $resultado->errors());
+    }
+
+    // 13. Si SOLO UNA columna coincide salvo mayúsculas pero las demás son datos reales -> sin error (sigue exigiendo que TODAS coincidan).
+    public function test_una_sola_columna_coincide_salvo_mayusculas_no_genera_error(): void
+    {
+        $data = ['PROYECTOS_INVESTIGACION' => [
+            ['CODIGO_PROYECTO' => 'codigo_proyecto', 'NOMBRE_PROYECTO' => 'Estudio real de laboratorio', 'DURACION_PROYECTO' => '12'],
+        ]];
+
+        $resultado = new PrevalidationResult();
+        (new RepeatedHeaderRowValidator())->validate($data, $this->definicion(), $resultado);
+
+        self::assertCount(0, $resultado->errors());
+    }
+
+    // 14. No es un comparador difuso: espacios extra o texto parcial NUNCA cuentan como coincidencia, ni con el cambio de mayúsculas.
+    public function test_espacios_extra_o_coincidencia_parcial_nunca_cuentan_como_repetido(): void
+    {
+        $data = ['PROYECTOS_INVESTIGACION' => [
+            ['CODIGO_PROYECTO' => ' codigo_proyecto', 'NOMBRE_PROYECTO' => 'nombre_proyecto ', 'DURACION_PROYECTO' => 'DURACION_PROYECT'],
+        ]];
+
+        $resultado = new PrevalidationResult();
+        (new RepeatedHeaderRowValidator())->validate($data, $this->definicion(), $resultado);
+
+        self::assertCount(0, $resultado->errors(), 'Espacios extra o un nombre incompleto nunca deben tratarse como coincidencia — solo mayúsculas/minúsculas se ignoran, nada más.');
+    }
+
+    // 15. Un valor NO textual (numérico/nulo) nunca puede "coincidir" con el nombre de una columna, sea cual sea su mayúscula/minúscula.
+    public function test_valor_no_textual_nunca_coincide_con_el_nombre_de_una_columna(): void
+    {
+        $crudo = ['PROYECTOS_INVESTIGACION' => ['headers' => ['CODIGO_PROYECTO', 'NOMBRE_PROYECTO', 'DURACION_PROYECTO'], 'rows' => [
+            [123, 'nombre_proyecto', 'duracion_proyecto'],
+        ]]];
+        $data = (new ExcelToDataAdapter())->adapt($crudo, null);
+
+        $resultado = new PrevalidationResult();
+        (new RepeatedHeaderRowValidator())->validate($data, $this->definicion(), $resultado);
+
+        self::assertCount(0, $resultado->errors());
+    }
+
+    // 16. Integración real: el Excel anotado también resalta la fila correcta cuando los encabezados repetidos están en mayúsculas distintas.
+    public function test_el_excel_anotado_resalta_la_fila_correcta_con_mayusculas_distintas(): void
+    {
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('PROYECTOS_INVESTIGACION');
+        $sheet->fromArray(['CODIGO_PROYECTO', 'NOMBRE_PROYECTO', 'DURACION_PROYECTO'], null, 'A1');
+        $sheet->fromArray(['PI-001', 'Proyecto real', '12'], null, 'A2'); // fila 2: legítima
+        $sheet->fromArray(['codigo_proyecto', 'NOMBRE_proyecto', 'Duracion_Proyecto'], null, 'A3'); // fila 3: encabezados repetidos, mayúsculas distintas
+
+        $rutaOriginal = sys_get_temp_dir() . '/phpunit_encabezados_mayus_origen_' . uniqid() . '.xlsx';
+        $rutaDestino = sys_get_temp_dir() . '/phpunit_encabezados_mayus_destino_' . uniqid() . '.xlsx';
+        (new Xlsx($spreadsheet))->save($rutaOriginal);
+
+        $hojas = (new ExcelReader())->read($rutaOriginal);
+        $datos = (new ExcelToDataAdapter())->adapt($hojas, $this->definicion());
+
+        $resultado = new PrevalidationResult();
+        (new RepeatedHeaderRowValidator())->validate($datos, $this->definicion(), $resultado);
+
+        self::assertCount(1, $resultado->errors());
+        $error = $resultado->errors()[0];
+        self::assertSame(3, $error->row);
+
+        $detalles = [[
+            'tipo' => 'error',
+            'codigo' => $error->code,
+            'categoria' => $error->category,
+            'hoja' => $error->sheet,
+            'fila' => $error->row,
+            'celda' => $error->cell,
+            'columna' => $error->column,
+            'campo' => $error->column,
+            'mensaje' => $error->message,
+            'valor_actual' => $error->value,
+        ]];
+
+        (new ExcelAnnotator())->anotar($rutaOriginal, $detalles, $rutaDestino);
+
+        $anotado = IOFactory::load($rutaDestino);
+        $hojaAnotada = $anotado->getSheetByName('PROYECTOS_INVESTIGACION');
+
+        self::assertSame('FFC7CE', $hojaAnotada->getStyle('A3')->getFill()->getStartColor()->getRGB());
+
+        @unlink($rutaOriginal);
+        @unlink($rutaDestino);
+    }
+
     // No alterar el contenido del archivo original.
     public function test_no_altera_el_contenido_del_archivo_original(): void
     {

@@ -125,7 +125,7 @@ class AuthorizationServicePlantillaTest extends TestCase
         // fallo distinto ya cubierto en otra parte): sigue viendo lo suyo.
         $cargaId = $this->crearCarga($f, $versionId, $f['user_modulo_id']);
 
-        $carga = ['id' => $cargaId, 'user_id' => $f['user_modulo_id']];
+        $carga = ['id' => $cargaId, 'user_id' => $f['user_modulo_id'], 'institucion_id' => $f['institucion_otra_id']];
 
         self::assertTrue((new AuthorizationService())->estaAutorizadoParaCarga($f['user_modulo_id'], $carga));
     }
@@ -137,7 +137,7 @@ class AuthorizationServicePlantillaTest extends TestCase
         $versionId = $this->crearVersion($plantillaEmpresa);
         $cargaId = $this->crearCarga($f, $versionId, $f['user_admisiones_id']);
 
-        $carga = ['id' => $cargaId, 'user_id' => $f['user_admisiones_id']];
+        $carga = ['id' => $cargaId, 'user_id' => $f['user_admisiones_id'], 'institucion_id' => $f['institucion_otra_id']];
 
         self::assertFalse(
             (new AuthorizationService())->estaAutorizadoParaCarga($f['user_modulo_id'], $carga),
@@ -154,7 +154,7 @@ class AuthorizationServicePlantillaTest extends TestCase
         $this->asignarModulo($otroUsuarioAdmisiones, $f['modulo_id']);
         $cargaId = $this->crearCarga($f, $versionId, $f['user_admisiones_id']);
 
-        $carga = ['id' => $cargaId, 'user_id' => $f['user_admisiones_id']];
+        $carga = ['id' => $cargaId, 'user_id' => $f['user_admisiones_id'], 'institucion_id' => $f['institucion_otra_id']];
 
         self::assertTrue(
             (new AuthorizationService())->estaAutorizadoParaCarga($otroUsuarioAdmisiones, $carga),

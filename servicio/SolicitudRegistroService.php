@@ -23,7 +23,14 @@ class SolicitudRegistroService
     public const ESTADO_APROBADA = 'aprobada';
     public const ESTADO_RECHAZADA = 'rechazada';
 
-    private const PASSWORD_MIN = 8;
+    /**
+     * Sprint de seguridad "Corrección de IDOR, fuerza bruta, columnas
+     * duplicadas y encabezados repetidos", Hallazgo 2: mínimo elevado de
+     * 8 a 12 caracteres para contraseñas NUEVAS (altas de cuenta) — nunca
+     * se tocan contraseñas ya existentes ni se fuerza un restablecimiento
+     * masivo, esto solo afecta el formulario de registro desde ahora.
+     */
+    private const PASSWORD_MIN = 12;
 
     /**
      * @param array<string,mixed> $input
