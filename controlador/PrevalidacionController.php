@@ -13,11 +13,13 @@ use Servicio\FileStorageService;
 use Servicio\MensajeService;
 use Servicio\Participantes\ParticipanteIncorporacionService;
 use Servicio\Prevalidacion\DefinicionesPorPlantilla;
+use Servicio\Prevalidacion\Excel\DuplicateHeaderDetector;
 use Servicio\Prevalidacion\Excel\ExcelAnnotator;
 use Servicio\Prevalidacion\Excel\ExcelReadException;
 use Servicio\Prevalidacion\Excel\ExcelReader;
 use Servicio\Prevalidacion\Excel\ExcelToDataAdapter;
 use Servicio\Prevalidacion\PrevalidationEngine;
+use Servicio\Prevalidacion\PrevalidationResult;
 use Servicio\Prevalidacion\PrevalidationResultService;
 use Servicio\Prevalidacion\TransversalParticipantesSaneador;
 use Servicio\Prevalidacion\Validators\CompletenessValidator;
@@ -103,12 +105,36 @@ class PrevalidacionController extends Controller
 
         try {
             $hojasCrudas = (new ExcelReader())->read($rutaAbsoluta);
-            // $definicion ya fue resuelta arriba (paraSlug) y puede declarar
-            // 'read_as' => 'text' por columna (Sprint 4D); el adaptador
-            // ignora esta información si la definición no la usa.
-            $datos = (new ExcelToDataAdapter())->adapt($hojasCrudas, $definicion);
 
-            $resultado = $this->construirMotor($carga)->validate($datos, $definicion);
+            // Sprint de seguridad "Corrección de IDOR, fuerza bruta,
+            // columnas duplicadas y encabezados repetidos", Hallazgo 3:
+            // se detecta ANTES de adaptar — ver docblock de
+            // DuplicateHeaderDetector para la causa raíz exacta (colisión
+            // de clave de array en ExcelToDataAdapter). Si hay encabezados
+            // duplicados, el archivo NUNCA se trata como válido: se omite
+            // por completo el resto del motor (StructureValidator,
+            // CompletenessValidator, etc. operarían sobre datos ya
+            // corrompidos por la colisión, produciendo errores secundarios
+            // engañosos) y el resultado contiene ÚNICAMENTE el error
+            // estructural real, con su fila/celda — mismo tipo
+            // ValidationError que ya entienden PrevalidationResultService
+            // y ExcelAnnotator, sin mecanismo de error paralelo.
+            $erroresEncabezadosDuplicados = (new DuplicateHeaderDetector())->detectar($hojasCrudas);
+
+            if ($erroresEncabezadosDuplicados !== []) {
+                $resultado = new PrevalidationResult();
+
+                foreach ($erroresEncabezadosDuplicados as $error) {
+                    $resultado->addError($error);
+                }
+            } else {
+                // $definicion ya fue resuelta arriba (paraSlug) y puede declarar
+                // 'read_as' => 'text' por columna (Sprint 4D); el adaptador
+                // ignora esta información si la definición no la usa.
+                $datos = (new ExcelToDataAdapter())->adapt($hojasCrudas, $definicion);
+
+                $resultado = $this->construirMotor($carga)->validate($datos, $definicion);
+            }
         } catch (ExcelReadException $e) {
             $estadoPendiente = $cargaService->buscarEstadoPorNombre('Pendiente');
             $cargaService->actualizarEstado($cargaId, $estadoPendiente['id']);

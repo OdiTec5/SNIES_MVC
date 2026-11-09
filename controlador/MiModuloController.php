@@ -361,6 +361,20 @@ class MiModuloController extends Controller
         $userId = (int) (new AuthService())->user()['id'];
         [$plantilla, ] = $this->resolverPlantillaFiltro($_GET['plantilla_id'] ?? null, $modulo['id'], $userId, $cargaService);
 
+        // Sprint de seguridad "...", fase correctiva (IDOR de metadatos):
+        // el historial COMPARTIDO (porModulo()/porPlantilla()) se acota
+        // SIEMPRE a la institución del usuario actual — el acceso
+        // universal a un módulo como "participante" (su MAESTRO
+        // compartido, ver ParticipanteController) nunca debe traducirse
+        // en ver el historial de cargas DILIGENCIADAS de otra
+        // institución, ni siquiera como fila sin enlace. El administrador
+        // (único rol que ya tenía, antes de este sprint, acceso a "todas
+        // las cargas" vía CargaController::todas()) sigue viendo las de
+        // cualquier institución, pasando explícitamente `null`.
+        $authz = new AuthorizationService();
+        $esAdmin = $authz->hasRole($userId, 'admin');
+        $institucionFiltro = $esAdmin ? null : (int) ($this->usuarioActual()['institucion_id'] ?? 0);
+
         // Ajuste 4: el historial COMPARTIDO de todo el módulo
         // (porModulo(), caso sin filtro) puede incluir cargas de una
         // plantilla restringida a otra dependencia (p. ej. "Empresas de
@@ -368,11 +382,10 @@ class MiModuloController extends Controller
         // caso YA acotado a una plantilla (porPlantilla()) es seguro por
         // construcción: resolverPlantillaFiltro() ya habría devuelto
         // null si esta plantilla no estuviera autorizada.
-        $authz = new AuthorizationService();
         $cargas = $plantilla !== null
-            ? $cargaService->porPlantilla($plantilla['id'])
+            ? $cargaService->porPlantilla($plantilla['id'], $institucionFiltro)
             : array_values(array_filter(
-                $cargaService->porModulo($modulo['id']),
+                $cargaService->porModulo($modulo['id'], $institucionFiltro),
                 static fn (array $c): bool => $authz->estaAutorizadoParaPlantilla($userId, (int) $c['plantilla_id'])
             ));
 

@@ -317,6 +317,75 @@ class NuevasReglasValidacionIntegracionTest extends TestCase
         self::assertSame(3, (int) $deEstaRegla[0]['fila'], 'La fila real con los encabezados repetidos es la 3 (la 2 es legítima).');
     }
 
+    /**
+     * Sprint de seguridad "...", Hallazgo 4: la misma prueba de integración
+     * real anterior, pero con la fila de encabezados pegados en
+     * mayúsculas/minúsculas DISTINTAS a las oficiales — prueba que la
+     * detección sigue funcionando end-to-end (no solo a nivel de
+     * validador aislado) cuando el usuario pega los encabezados con un
+     * estilo de mayúsculas distinto al oficial.
+     */
+    public function test_subproceso_detecta_fila_de_encabezados_repetidos_con_mayusculas_distintas(): void
+    {
+        $institucionId = (int) $this->columnaUnica('SELECT id FROM instituciones LIMIT 1');
+        $dependenciaId = (int) $this->columnaUnica('SELECT id FROM dependencias LIMIT 1');
+        $periodoId = (int) $this->columnaUnica('SELECT id FROM periodos LIMIT 1');
+
+        if ($institucionId === 0 || $dependenciaId === 0 || $periodoId === 0) {
+            self::markTestSkipped('Requiere catálogos base ya sembrados (instituciones/dependencias/periodos).');
+        }
+
+        $estadoId = $this->columnaUnica("SELECT id FROM estados WHERE nombre = 'Pendiente'");
+
+        if ($estadoId === null) {
+            self::markTestSkipped("Requiere el estado 'Pendiente' ya sembrado.");
+        }
+
+        $rutaDatos = $this->generarXlsxConFilaDeEncabezadosRepetidosEnMinusculas();
+
+        $cargaId = $this->crear('cargas',
+            'INSERT INTO cargas
+                (plantilla_version_id, periodo_id, user_id, institucion_id, dependencia_id,
+                 estado_id, nombre_archivo_original, archivo_path, mime_type, tamano_bytes, hash)
+             VALUES
+                (:plantilla_version_id, :periodo_id, :user_id, :institucion_id, :dependencia_id,
+                 :estado_id, :nombre, :archivo_path, :mime_type, :tamano_bytes, :hash)',
+            [
+                'plantilla_version_id' => self::PROYECTOS_INVESTIGACION_VERSION_ID,
+                'periodo_id' => $periodoId,
+                'user_id' => $this->idUsuarioAdmin(),
+                'institucion_id' => $institucionId,
+                'dependencia_id' => $dependenciaId,
+                'estado_id' => $estadoId,
+                'nombre' => 'proyectos-investigacion-encabezados-repetidos-minusculas.xlsx',
+                'archivo_path' => $this->rutaRelativa($rutaDatos),
+                'mime_type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'tamano_bytes' => (int) filesize($rutaDatos),
+                'hash' => hash_file('sha256', $rutaDatos),
+            ]
+        );
+
+        $resultado = $this->ejecutarEnSubproceso($cargaId, $this->idUsuarioAdmin());
+        self::assertSame(0, $resultado['codigo'], 'El subproceso debió terminar sin errores técnicos: ' . $resultado['salida']);
+
+        $prevalidacion = $this->pdo->prepare('SELECT id, estado FROM prevalidaciones WHERE carga_id = :id ORDER BY id DESC LIMIT 1');
+        $prevalidacion->execute(['id' => $cargaId]);
+        $fila = $prevalidacion->fetch(PDO::FETCH_ASSOC);
+
+        self::assertNotFalse($fila);
+        self::assertSame('COMPLETADA', $fila['estado']);
+
+        $detalles = $this->pdo->prepare('SELECT codigo, hoja, fila FROM prevalidacion_detalles WHERE prevalidacion_id = :id');
+        $detalles->execute(['id' => $fila['id']]);
+        $filasDetalle = $detalles->fetchAll(PDO::FETCH_ASSOC);
+
+        $deEstaRegla = array_values(array_filter($filasDetalle, static fn ($d) => $d['codigo'] === 'STRUCTURE_REPEATED_HEADER_ROW'));
+
+        self::assertCount(1, $deEstaRegla, 'Debe reportarse exactamente un hallazgo de encabezados repetidos, incluso con mayúsculas distintas a las oficiales.');
+        self::assertSame('PROYECTOS_INVESTIGACION', $deEstaRegla[0]['hoja']);
+        self::assertSame(3, (int) $deEstaRegla[0]['fila']);
+    }
+
     // ===================== Helpers =====================
 
     /**
@@ -392,6 +461,40 @@ class NuevasReglasValidacionIntegracionTest extends TestCase
         $hoja->fromArray($encabezados, null, 'A3');
 
         $ruta = storage_path('uploads') . '/phpunit_encabezados_repetidos_' . uniqid() . '.xlsx';
+        (new Xlsx($spreadsheet))->save($ruta);
+        $this->archivosCreados[] = $ruta;
+
+        return $ruta;
+    }
+
+    /**
+     * Misma estructura real que `generarXlsxConFilaDeEncabezadosRepetidos()`,
+     * pero la fila 3 pega los encabezados oficiales con mayúsculas/
+     * minúsculas DISTINTAS a las reales (Hallazgo 4 del sprint de
+     * seguridad), nunca con el texto exacto.
+     */
+    private function generarXlsxConFilaDeEncabezadosRepetidosEnMinusculas(): string
+    {
+        $spreadsheet = new Spreadsheet();
+        $hoja = $spreadsheet->getActiveSheet();
+        $hoja->setTitle('PROYECTOS_INVESTIGACION');
+
+        $encabezados = [
+            'AÑO', 'SEMESTRE', 'CODIGO_PROYECTO', 'NOMBRE_PROYECTO', 'DURACION_PROYECTO',
+            'OBJETIVO_PROYECTO', 'RESUMEN_PROYECTO', 'RESULTADO_ESPERADO_PROYECTO',
+            'FECHA_INICIO', 'ID_TIPO_PROY_INVESTIGACION', 'ID_OBJ_SOCIO_ECONOMICO',
+        ];
+        $hoja->fromArray($encabezados, null, 'A1');
+
+        $hoja->fromArray(
+            [2024, 1, 'PI-LEGITIMO', 'Proyecto válido', '12', 'Objetivo', 'Resumen', 'Resultado esperado', '01/01/2024', '1', '1'],
+            null,
+            'A2'
+        );
+        // Fila 3: encabezados pegados por accidente, con mayúsculas distintas a las oficiales.
+        $hoja->fromArray(array_map('mb_strtolower', $encabezados), null, 'A3');
+
+        $ruta = storage_path('uploads') . '/phpunit_encabezados_repetidos_minusculas_' . uniqid() . '.xlsx';
         (new Xlsx($spreadsheet))->save($ruta);
         $this->archivosCreados[] = $ruta;
 

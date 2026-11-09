@@ -583,4 +583,30 @@ CREATE TABLE participantes (
 -- porque no era indispensable para la regla funcional de este sprint
 -- (existencia de documento, no trazabilidad de origen).
 
+-- =====================================================================
+-- intentos_login
+-- =====================================================================
+-- Sprint de seguridad "Corrección de IDOR, fuerza bruta, columnas
+-- duplicadas y encabezados repetidos", Hallazgo 2: limitación de
+-- intentos de login (correo normalizado + IP). Única tabla nueva de este
+-- sprint — justificación: el límite debe funcionar entre procesos y
+-- peticiones distintas (nunca solo en $_SESSION, que es por navegador),
+-- y `actividad_log` no sirve como mecanismo de EXIGENCIA del límite
+-- (sigue usándose, sin cambios, como registro/auditoría informativa):
+-- no tiene el correo normalizado cuando la cuenta no existe (su
+-- user_id queda NULL), y escanear esa tabla —que crece con TODA la
+-- actividad de la aplicación, no solo logins— en cada intento sería
+-- además una consulta cara. Una sola tabla, reutilizada para las DOS
+-- dimensiones del límite (una fila con identificador 'email:...', otra
+-- con identificador 'ip:...'), en vez de dos tablas separadas.
+CREATE TABLE intentos_login (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    identificador VARCHAR(191) NOT NULL, -- 'email:<correo normalizado>' o 'ip:<direccion>'
+    intentos INT UNSIGNED NOT NULL DEFAULT 1,
+    primer_intento_at DATETIME NOT NULL,
+    ultimo_intento_at DATETIME NOT NULL,
+    bloqueado_hasta DATETIME NULL,
+    UNIQUE KEY uq_intentos_login_identificador (identificador)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;
