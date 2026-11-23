@@ -18,7 +18,7 @@ $accion = $esEdicion ? url('admin/roles/' . (int) $rol['id']) : url('admin/roles
 <?php require base_path('vista/partials/nav.php'); ?>
 
 <main class="container">
-    <a class="back-link" href="<?= e(url('admin/roles')) ?>">&larr; Roles</a>
+    <a class="back-link" href="<?= e(url('admin/roles')) ?>">&larr; Roles y permisos</a>
     <h1 class="page-title"><?= $esEdicion ? 'Editar rol' : 'Nuevo rol' ?></h1>
 
     <form method="post" action="<?= e($accion) ?>" class="form-card" style="max-width:720px">

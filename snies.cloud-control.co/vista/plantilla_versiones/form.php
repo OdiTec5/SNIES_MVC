@@ -19,7 +19,7 @@ $accion = $esEdicion
 <?php require base_path('vista/partials/nav.php'); ?>
 
 <main class="container">
-    <a class="back-link" href="<?= e(url('plantillas/' . (int) $plantilla['id'] . '/versiones')) ?>">&larr; Versiones</a>
+    <a class="back-link" href="<?= e(url('plantillas/' . (int) $plantilla['id'] . '/versiones')) ?>">&larr; Versiones de <?= e($plantilla['nombre']) ?></a>
     <h1 class="page-title"><?= $esEdicion ? 'Editar versión de: ' : 'Nueva versión de: ' ?><?= e($plantilla['nombre']) ?></h1>
 
     <form method="post" action="<?= e($accion) ?>" enctype="multipart/form-data" class="form-card">

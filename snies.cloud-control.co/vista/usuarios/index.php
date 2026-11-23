@@ -22,19 +22,21 @@ $enlaceRegistro = rtrim((string) config('app.url'), '/') . '/registro';
 <?php require base_path('vista/partials/nav.php'); ?>
 
 <main class="container">
-    <a class="back-link" href="<?= e(url('dashboard')) ?>">&larr; Panel</a>
-    <h1 class="page-title">Gestión de usuarios</h1>
-    <p class="page-subtitle">Centro único de administración de cuentas, roles, permisos y acceso a módulos.</p>
-
-    <p>
-        <a class="btn btn-primary" href="<?= e(url('admin/usuarios/crear')) ?>">+ Nuevo usuario</a>
-        <a class="btn btn-secondary" href="<?= e(url('admin/roles')) ?>">Roles y permisos</a>
-        <a class="btn btn-secondary" href="<?= e(url('admin/solicitudes-registro')) ?>">
+    <div class="tabs">
+        <a class="tabs__item is-active" href="<?= e(url('admin/usuarios')) ?>">Usuarios</a>
+        <a class="tabs__item" href="<?= e(url('admin/roles')) ?>">Roles y permisos</a>
+        <a class="tabs__item" href="<?= e(url('admin/solicitudes-registro')) ?>">
             Solicitudes de registro
             <?php if ($totalSolicitudesPendientes > 0): ?>
                 <span class="badge badge-warning"><?= $totalSolicitudesPendientes ?></span>
             <?php endif; ?>
         </a>
+    </div>
+    <h1 class="page-title">Gestión de usuarios</h1>
+    <p class="page-subtitle">Centro único de administración de cuentas, roles, permisos y acceso a módulos.</p>
+
+    <p>
+        <a class="btn btn-primary" href="<?= e(url('admin/usuarios/crear')) ?>">+ Nuevo usuario</a>
     </p>
 
     <div class="form-card" style="max-width:100%">

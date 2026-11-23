@@ -14,7 +14,10 @@
 <?php require base_path('vista/partials/nav.php'); ?>
 
 <main class="container">
-    <a class="back-link" href="<?= e(url('dashboard')) ?>">&larr; Panel</a>
+    <div class="tabs">
+        <a class="tabs__item is-active" href="<?= e(url('admin/plantillas')) ?>">Gestión de plantillas</a>
+        <a class="tabs__item" href="<?= e(url('modulos')) ?>">Módulos</a>
+    </div>
     <h1 class="page-title">Gestión de plantillas oficiales</h1>
     <p class="page-subtitle">
         Catálogo completo agrupado por módulo. El sistema está preparado para las 52 plantillas

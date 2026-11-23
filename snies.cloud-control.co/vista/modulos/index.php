@@ -13,7 +13,10 @@
 <?php require base_path('vista/partials/nav.php'); ?>
 
 <main class="container">
-    <a class="back-link" href="<?= e(url('admin/plantillas')) ?>">&larr; Gestión de plantillas</a>
+    <div class="tabs">
+        <a class="tabs__item" href="<?= e(url('admin/plantillas')) ?>">Gestión de plantillas</a>
+        <a class="tabs__item is-active" href="<?= e(url('modulos')) ?>">Módulos</a>
+    </div>
     <h1 class="page-title">Módulos</h1>
     <p class="page-subtitle">Catálogo de módulos de la plataforma (compartido por todas las instituciones).</p>
 
