@@ -16,7 +16,7 @@
 <?php require base_path('vista/partials/nav.php'); ?>
 
 <main class="container">
-    <a class="back-link" href="<?= e(url('modulos/' . (int) $plantilla['modulo_id'] . '/plantillas')) ?>">&larr; Plantillas</a>
+    <a class="back-link" href="<?= e(url('modulos/' . (int) $plantilla['modulo_id'] . '/plantillas')) ?>">&larr; Plantillas del módulo</a>
     <h1 class="page-title">Versiones de: <?= e($plantilla['nombre']) ?></h1>
     <p class="page-subtitle">
         Solo puede haber una versión activa (publicada) a la vez; el histórico se conserva
