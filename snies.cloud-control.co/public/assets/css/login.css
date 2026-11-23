@@ -37,7 +37,7 @@ body.login-body {
     overflow-x: hidden;
     font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     color: var(--login-text);
-    background-image: url("../images/login-fondo-campus.png");
+    background-image: url("../images/login-fondo-campus-aereo.jpg");
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
@@ -217,6 +217,59 @@ body.login-body {
 
 .login-back:hover {
     text-decoration: underline;
+}
+
+/* ---------- Pantalla de registro (/registro) ----------
+   Sprint "Actualización del fondo institucional y continuidad visual
+   entre Login y Registro": /registro reutiliza esta misma hoja (fondo,
+   tarjeta, campos y botón del login). Aquí solo se añaden los elementos
+   que el login no tiene (select, textarea, ayuda, errores por campo,
+   mensaje de éxito). */
+
+/* El formulario de registro es más alto que la ventana en portátiles y
+   móviles: con height:100% el contenido centrado se cortaría por arriba
+   sin poder desplazarse. Altura automática = crece con su contenido. */
+body.login-body--registro {
+    height: auto;
+}
+
+.login-card h1.login-card__subtitle {
+    font-weight: inherit;
+}
+
+.login-card__lead {
+    text-align: center;
+    margin: 0 0 20px;
+    font-size: 0.92rem;
+    color: var(--login-text);
+}
+
+textarea.login-input {
+    resize: vertical;
+    min-height: 84px;
+}
+
+.login-helper {
+    margin: 6px 0 0;
+    font-size: 0.78rem;
+    color: var(--login-text-muted);
+}
+
+.login-field-error {
+    display: block;
+    margin-top: 6px;
+    font-size: 0.8rem;
+    color: var(--login-error-text);
+}
+
+a.login-submit {
+    text-decoration: none;
+}
+
+.login-alert--success {
+    background: #e7f6ec;
+    color: #1e7b3c;
+    border-color: #b9e2c6;
 }
 
 /* ---------- Responsive ---------- */
