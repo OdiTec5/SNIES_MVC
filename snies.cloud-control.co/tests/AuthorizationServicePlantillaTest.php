@@ -162,7 +162,115 @@ class AuthorizationServicePlantillaTest extends TestCase
         );
     }
 
+    // ============ Sprint 2: lista cerrada de plantillas por módulo ============
+
+    public function test_lista_cerrada_solo_afecta_al_modulo_participante(): void
+    {
+        $authz = new AuthorizationService();
+
+        self::assertTrue($authz->plantillaPermitidaPorModulo('participante', 'participante'));
+        self::assertTrue($authz->plantillaPermitidaPorModulo('participante', 'actualizar'));
+        self::assertFalse($authz->plantillaPermitidaPorModulo('participante', 'empresa'));
+        self::assertFalse($authz->plantillaPermitidaPorModulo('participante', 'plantilla-nueva'), 'Cierre seguro.');
+        self::assertFalse($authz->plantillaPermitidaPorModulo('participante', null), 'Cierre seguro sin slug.');
+
+        // Cualquier otro módulo: sin restricción por esta lista.
+        self::assertTrue($authz->plantillaPermitidaPorModulo('investigacion', 'empresa'));
+        self::assertTrue($authz->plantillaPermitidaPorModulo('estudiantil', 'cualquier-plantilla'));
+        self::assertTrue($authz->plantillaPermitidaPorModulo(null, null));
+    }
+
+    public function test_no_admin_accede_solo_a_participante_y_actualizar_en_el_modulo_participante(): void
+    {
+        $f = $this->fixtureBase();
+        $moduloParticipante = $this->moduloParticipanteId();
+        $authz = new AuthorizationService();
+
+        $participante = $this->crearPlantilla($moduloParticipante, 'participante', 'Participante Prueba');
+        $actualizar = $this->crearPlantilla($moduloParticipante, 'actualizar', 'Actualizar Prueba');
+        $empresa = $this->crearPlantilla($moduloParticipante, 'empresa', 'Empresas Prueba');
+        $nueva = $this->crearPlantilla($moduloParticipante, 'plantilla-nueva-' . bin2hex(random_bytes(3)), 'Nueva Prueba');
+
+        // Operador de una dependencia cualquiera, sin ninguna fila en usuario_modulo.
+        $operador = $f['user_sin_modulo_id'];
+
+        self::assertTrue($authz->estaAutorizadoParaPlantilla($operador, $participante));
+        self::assertTrue($authz->estaAutorizadoParaPlantilla($operador, $actualizar));
+        self::assertFalse($authz->estaAutorizadoParaPlantilla($operador, $empresa));
+        self::assertFalse($authz->estaAutorizadoParaPlantilla($operador, $nueva), 'Cierre seguro.');
+    }
+
+    public function test_operador_de_admisiones_tampoco_accede_a_empresa_en_participante(): void
+    {
+        $f = $this->fixtureBase();
+        $empresa = $this->crearPlantilla($this->moduloParticipanteId(), 'empresa', 'Empresas Prueba');
+
+        self::assertFalse(
+            (new AuthorizationService())->estaAutorizadoParaPlantilla($f['user_admisiones_id'], $empresa),
+            'Desde el Sprint 2 ningún usuario no administrador accede a Empresas, ni siquiera de Admisiones.'
+        );
+    }
+
+    public function test_admin_conserva_acceso_a_las_tres_plantillas_de_participante(): void
+    {
+        $f = $this->fixtureBase();
+        $moduloParticipante = $this->moduloParticipanteId();
+        $admin = $this->crearUsuario($f['institucion_otra_id'], $f['dependencia_otra_id'], 'admin');
+        $authz = new AuthorizationService();
+
+        foreach (['participante', 'actualizar', 'empresa'] as $slug) {
+            $plantilla = $this->crearPlantilla($moduloParticipante, $slug, 'Admin ' . $slug);
+            self::assertTrue($authz->estaAutorizadoParaPlantilla($admin, $plantilla), "Admin debe acceder a {$slug}.");
+        }
+    }
+
+    public function test_otros_modulos_no_cambian_con_la_lista_cerrada(): void
+    {
+        $f = $this->fixtureBase();
+        $authz = new AuthorizationService();
+
+        // Módulo de prueba (no `participante`), asignado vía usuario_modulo.
+        $plantillaCualquiera = $this->crearPlantilla($f['modulo_id'], 'actualizar-otro-modulo', 'Otra Prueba');
+        self::assertTrue($authz->estaAutorizadoParaPlantilla($f['user_modulo_id'], $plantillaCualquiera));
+        self::assertFalse(
+            $authz->estaAutorizadoParaPlantilla($f['user_sin_modulo_id'], $plantillaCualquiera),
+            'Sin usuario_modulo sigue sin acceso, exactamente igual que antes.'
+        );
+    }
+
+    public function test_carga_de_empresa_en_participante_admin_y_dueno_conservan_acceso_otro_operador_no(): void
+    {
+        $f = $this->fixtureBase();
+        $empresa = $this->crearPlantilla($this->moduloParticipanteId(), 'empresa', 'Empresas Carga Prueba');
+        $version = $this->crearVersion($empresa);
+        $dueno = $f['user_admisiones_id'];
+        $cargaId = $this->crearCarga($f, $version, $dueno);
+        $carga = ['id' => $cargaId, 'user_id' => $dueno, 'institucion_id' => $f['institucion_otra_id']];
+        $admin = $this->crearUsuario($f['institucion_otra_id'], $f['dependencia_otra_id'], 'admin');
+        $authz = new AuthorizationService();
+
+        self::assertTrue($authz->estaAutorizadoParaCarga($admin, $carga), 'El admin conserva acceso.');
+        self::assertTrue($authz->estaAutorizadoParaCarga($dueno, $carga), 'El dueño conserva acceso a su carga.');
+        self::assertFalse($authz->estaAutorizadoParaCarga($f['user_modulo_id'], $carga));
+    }
+
     // ===================== Helpers =====================
+
+    /**
+     * El slug `participante` es UNIQUE en `modulos`, así que estos casos
+     * usan el módulo real (no se puede crear uno propio con ese slug);
+     * solo se le añaden plantillas desechables, que tearDown() elimina.
+     */
+    private function moduloParticipanteId(): int
+    {
+        $id = $this->pdo->query("SELECT id FROM modulos WHERE slug = 'participante'")->fetchColumn();
+
+        if ($id === false) {
+            self::markTestSkipped('Requiere el módulo "participante" ya sembrado.');
+        }
+
+        return (int) $id;
+    }
 
     /**
      * @return array{

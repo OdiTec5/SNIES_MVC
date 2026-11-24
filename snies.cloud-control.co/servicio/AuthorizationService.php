@@ -201,6 +201,46 @@ class AuthorizationService
     ];
 
     /**
+     * Sprint 2 "Roles, permisos y acceso a Participantes": lista CERRADA
+     * de plantillas que un usuario NO administrador puede usar dentro de
+     * ciertos módulos — slug de módulo => slugs de plantilla permitidos.
+     * Se identifica por slugs (estables), nunca por nombres visibles ni
+     * ids. Un módulo que no figura aquí no tiene esta restricción (el
+     * acceso a los demás módulos queda exactamente igual). Dentro de un
+     * módulo listado, cualquier plantilla no enumerada — incluida
+     * `empresa` ("Empresas de la IES") o una plantilla nueva futura —
+     * queda denegada hasta añadirla explícitamente (cierre seguro).
+     * Los administradores nunca llegan a esta comprobación (ver el
+     * atajo de rol admin al inicio de `estaAutorizadoParaPlantilla()`).
+     * Se aplica ADEMÁS de PLANTILLAS_RESTRINGIDAS_POR_DEPENDENCIA, que
+     * se conserva sin cambios.
+     *
+     * @var array<string,list<string>>
+     */
+    private const PLANTILLAS_PERMITIDAS_POR_MODULO = [
+        'participante' => ['participante', 'actualizar'],
+    ];
+
+    /**
+     * ¿La plantilla está permitida por la lista cerrada de su módulo
+     * (PLANTILLAS_PERMITIDAS_POR_MODULO)? Pura, sin consultas ni
+     * excepción de administrador: quien la llame decide antes si el
+     * usuario es admin. Pública para que el catálogo de solo consulta
+     * (`PlantillaCatalogoController::publico()`) oculte lo mismo que el
+     * backend deniega, sin duplicar la lista.
+     */
+    public function plantillaPermitidaPorModulo(?string $moduloSlug, ?string $plantillaSlug): bool
+    {
+        $permitidas = self::PLANTILLAS_PERMITIDAS_POR_MODULO[(string) $moduloSlug] ?? null;
+
+        if ($permitidas === null) {
+            return true;
+        }
+
+        return $plantillaSlug !== null && in_array($plantillaSlug, $permitidas, true);
+    }
+
+    /**
      * ¿Puede este usuario usar la plantilla indicada (ver, descargar,
      * cargar, prevalidar)? Primero exige lo mismo de siempre —
      * `estaAutorizadoParaModulo()` para el módulo dueño de la plantilla —
@@ -226,6 +266,11 @@ class AuthorizationService
         }
 
         if (!$this->estaAutorizadoParaModulo($userId, (int) $plantilla['modulo_id'])) {
+            return false;
+        }
+
+        // Sprint 2: lista cerrada por módulo (ver PLANTILLAS_PERMITIDAS_POR_MODULO).
+        if (!$this->plantillaPermitidaPorModulo($plantilla['modulo_slug'], $plantilla['slug'])) {
             return false;
         }
 
@@ -311,12 +356,15 @@ class AuthorizationService
     }
 
     /**
-     * @return array{id:int,modulo_id:int,slug:?string}|null
+     * @return array{id:int,modulo_id:int,slug:?string,modulo_slug:string}|null
      */
     private function plantilla(int $plantillaId): ?array
     {
         $stmt = Database::getConnection()->prepare(
-            'SELECT id, modulo_id, slug FROM plantillas WHERE id = :id'
+            'SELECT pl.id, pl.modulo_id, pl.slug, m.slug AS modulo_slug
+             FROM plantillas pl
+             INNER JOIN modulos m ON m.id = pl.modulo_id
+             WHERE pl.id = :id'
         );
         $stmt->execute(['id' => $plantillaId]);
         $fila = $stmt->fetch();
