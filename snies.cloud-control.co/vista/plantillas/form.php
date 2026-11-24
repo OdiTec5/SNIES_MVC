@@ -5,6 +5,19 @@
 $esEdicion = $plantilla !== null && isset($plantilla['id']);
 $accion = $esEdicion ? url('plantillas/' . (int) $plantilla['id']) : url('plantillas');
 $moduloSeleccionado = (int) ($plantilla['modulo_id'] ?? 0);
+
+// Regreso a la sección padre real: las plantillas del módulo cuando se
+// conoce (edición o "?modulo_id=" desde el catálogo/módulo), si no, a
+// Módulos. El nombre sale de $modulos, que la vista ya recibe.
+$regresoUrl = url('modulos');
+$regresoTexto = 'Módulos';
+foreach ($modulos as $moduloRegreso) {
+    if ((int) $moduloRegreso['id'] === $moduloSeleccionado) {
+        $regresoUrl = url('modulos/' . $moduloSeleccionado . '/plantillas');
+        $regresoTexto = 'Plantillas de ' . $moduloRegreso['nombre'];
+        break;
+    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -18,7 +31,7 @@ $moduloSeleccionado = (int) ($plantilla['modulo_id'] ?? 0);
 <?php require base_path('vista/partials/nav.php'); ?>
 
 <main class="container">
-    <a class="back-link" href="<?= e(url('modulos')) ?>">&larr; Módulos</a>
+    <a class="back-link" href="<?= e($regresoUrl) ?>">&larr; <?= e($regresoTexto) ?></a>
     <h1 class="page-title"><?= $esEdicion ? 'Editar plantilla' : 'Nueva plantilla' ?></h1>
 
     <form method="post" action="<?= e($accion) ?>" class="form-card">

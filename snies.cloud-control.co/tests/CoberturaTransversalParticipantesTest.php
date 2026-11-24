@@ -12,20 +12,31 @@ use Servicio\Prevalidacion\DefinicionesPorPlantilla;
 /**
  * Sprint "Activación y cobertura real de la validación transversal de
  * participantes" — sección 5.A: prueba de identificación y cobertura
- * sobre las 51 plantillas oficiales REALES (consulta real a la BD, nunca
- * una lista inventada). Documenta y bloquea con una prueba reproducible el
- * resultado de la auditoría de esta tarea:
+ * sobre las plantillas activas REALES del catálogo (consulta real a la
+ * BD, nunca una lista inventada). Documenta y bloquea con una prueba
+ * reproducible el resultado de la auditoría de esta tarea:
  *
- * - Ninguna de las 51 plantillas reales tiene hoy la validación
- *   transversal activa (incluye la maestra `participante` — por diseño
- *   no debe activarse contra sí misma — y las 6 exclusiones aprobadas).
+ * - Ninguna plantilla activa real tiene hoy la validación transversal
+ *   activa (incluye la maestra `participante` — por diseño no debe
+ *   activarse contra sí misma — y las 6 exclusiones aprobadas).
  * - Las 6 exclusiones permanecen excluidas.
  * - No existe ninguna asociación cruzada slug -> definición ajena.
  *
+ * Inventario vigente (Sprint 2, aprobado por el propietario del
+ * proyecto): 57 plantillas activas, que NO son todas oficiales del MEN:
+ * - 50 plantillas con slug: las del inventario original de esta prueba
+ *   (51, de las cuales una — "Información ejecución presupuestal 2016
+ *   universidades" — está hoy inactiva).
+ * - 7 plantillas complementarias institucionales, incorporadas
+ *   intencionalmente, registradas SIN slug. Sin slug no pueden resolver
+ *   ninguna definición curada (`paraSlug(null)` devuelve null), así que
+ *   tampoco pueden tener la validación transversal activa.
+ *
  * Si en el futuro alguien configura una definición curada nueva para una
- * de las 51 plantillas reales, esta prueba fallará y obligará a revisar
- * conscientemente la decisión — es la protección contra activación
- * accidental que pide la sección 4.6 del encargo.
+ * plantilla activa real, o cambia este inventario (nuevas plantillas,
+ * slugs asignados a las complementarias), esta prueba fallará y obligará
+ * a revisar conscientemente la decisión — es la protección contra
+ * activación accidental que pide la sección 4.6 del encargo.
  */
 class CoberturaTransversalParticipantesTest extends TestCase
 {
@@ -55,32 +66,75 @@ class CoberturaTransversalParticipantesTest extends TestCase
         'valor matrícula por programa hasta 2017',
     ];
 
-    /** Confirma que hoy existen exactamente 51 plantillas activas — si cambia, la tabla de la sección 5.A debe revisarse. */
-    public function test_hay_51_plantillas_activas_reales(): void
+    /** Inventario aprobado: 57 activas = 50 con slug + 7 complementarias sin slug (ver docblock de la clase). */
+    private const TOTAL_ACTIVAS = 57;
+
+    private const ACTIVAS_CON_SLUG = 50;
+
+    private const COMPLEMENTARIAS_SIN_SLUG = 7;
+
+    /** Confirma que hoy existen exactamente 57 plantillas activas — si cambia, la tabla de la sección 5.A debe revisarse. */
+    public function test_hay_57_plantillas_activas_reales(): void
     {
         $total = (int) $this->pdo->query('SELECT COUNT(*) FROM plantillas WHERE activa = 1')->fetchColumn();
 
-        self::assertSame(51, $total, 'El número de plantillas activas cambió — revisar el inventario de la sección 5.A.');
+        self::assertSame(
+            self::TOTAL_ACTIVAS,
+            $total,
+            'El número de plantillas activas cambió — revisar el inventario de la sección 5.A.'
+        );
     }
 
     /**
-     * Recorre las 51 plantillas reales por su slug real (nunca por nombre
-     * aproximado) y confirma, con el método central ya existente, que
-     * NINGUNA tiene hoy la validación transversal activa — incluida la
-     * maestra `participante` (no debe validarse contra sí misma) y las 6
-     * exclusiones (deben permanecer excluidas aunque alguna tuviera los 3
-     * campos).
+     * Confirma la composición del inventario: 50 activas con slug y 7
+     * complementarias institucionales sin slug. Distinguirlas evita
+     * presentar las 57 como oficiales del MEN, y detecta si a una
+     * complementaria se le asigna un slug (lo que podría hacerle resolver
+     * una definición curada y exigiría revisar esta cobertura).
      */
-    public function test_ninguna_de_las_51_plantillas_reales_tiene_la_transversal_activa(): void
+    public function test_inventario_activo_distingue_50_con_slug_y_7_complementarias_sin_slug(): void
+    {
+        $conSlug = (int) $this->pdo
+            ->query("SELECT COUNT(*) FROM plantillas WHERE activa = 1 AND slug IS NOT NULL AND slug <> ''")
+            ->fetchColumn();
+        $sinSlug = (int) $this->pdo
+            ->query("SELECT COUNT(*) FROM plantillas WHERE activa = 1 AND (slug IS NULL OR slug = '')")
+            ->fetchColumn();
+
+        self::assertSame(self::ACTIVAS_CON_SLUG, $conSlug, 'Cambió el número de plantillas activas con slug.');
+        self::assertSame(self::COMPLEMENTARIAS_SIN_SLUG, $sinSlug, 'Cambió el número de plantillas complementarias sin slug.');
+        self::assertSame(self::TOTAL_ACTIVAS, $conSlug + $sinSlug);
+
+        // Sin slug no hay definición curada posible, y por tanto tampoco transversal.
+        self::assertNull(DefinicionesPorPlantilla::paraSlug(null));
+        self::assertFalse(DefinicionesPorPlantilla::tieneValidacionTransversalActiva(null));
+    }
+
+    /**
+     * Recorre las 57 plantillas activas reales por su slug real (nunca por
+     * nombre aproximado) y confirma, con el método central ya existente,
+     * que NINGUNA tiene hoy la validación transversal activa — incluida la
+     * maestra `participante` (no debe validarse contra sí misma), las 6
+     * exclusiones (deben permanecer excluidas aunque alguna tuviera los 3
+     * campos) y las 7 complementarias sin slug.
+     */
+    public function test_ninguna_de_las_57_plantillas_activas_reales_tiene_la_transversal_activa(): void
     {
         $slugs = $this->pdo->query('SELECT slug FROM plantillas WHERE activa = 1')->fetchAll(\PDO::FETCH_COLUMN);
 
-        self::assertCount(51, $slugs);
+        self::assertCount(self::TOTAL_ACTIVAS, $slugs);
+
+        // Los slugs reales no se repiten entre plantillas activas: cada uno
+        // identifica una sola plantilla al resolver su definición.
+        $slugsNoNulos = array_values(array_filter($slugs, static fn ($s): bool => $s !== null && $s !== ''));
+        self::assertCount(self::ACTIVAS_CON_SLUG, $slugsNoNulos);
+        self::assertSame($slugsNoNulos, array_values(array_unique($slugsNoNulos)), 'Hay slugs activos duplicados.');
 
         foreach ($slugs as $slug) {
             self::assertFalse(
                 DefinicionesPorPlantilla::tieneValidacionTransversalActiva($slug),
-                "El slug real '$slug' no debería tener la validación transversal activa hoy (ver informe de esta tarea)."
+                'El slug real ' . var_export($slug, true)
+                . ' no debería tener la validación transversal activa hoy (ver informe de esta tarea).'
             );
         }
     }

@@ -13,7 +13,11 @@
 <?php require base_path('vista/partials/nav.php'); ?>
 
 <main class="container">
-    <a class="back-link" href="<?= e(url('admin/usuarios')) ?>">&larr; Gestión de usuarios</a>
+    <div class="tabs">
+        <a class="tabs__item" href="<?= e(url('admin/usuarios')) ?>">Usuarios</a>
+        <a class="tabs__item is-active" href="<?= e(url('admin/roles')) ?>">Roles y permisos</a>
+        <a class="tabs__item" href="<?= e(url('admin/solicitudes-registro')) ?>">Solicitudes de registro</a>
+    </div>
     <h1 class="page-title">Roles y permisos</h1>
     <p class="page-subtitle">Los permisos de este proyecto se administran por rol (no hay permisos directos por usuario); asigne roles a cada cuenta desde su ficha en Gestión de usuarios.</p>
 

@@ -53,7 +53,7 @@
         <button type="submit" class="login-submit">&rarr; Entrar</button>
     </form>
 
-    <a class="login-register" href="<?= e(url('registro')) ?>">¿No tienes cuenta? Regístrate</a>
+    <a class="login-register" href="<?= e(url('registro')) ?>">Regístrate</a>
 </main>
 <script>
 (function () {

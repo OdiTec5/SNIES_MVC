@@ -10,9 +10,10 @@ use Nucleo\Database;
  * Registro público con aprobación (Sprint "Consolidación de gestión de
  * usuarios"). Una solicitud NUNCA es una cuenta: vive únicamente en
  * `solicitudes_registro` hasta que un administrador la aprueba, momento
- * en el que se crea la fila real en `users` (sin roles ni módulos — eso
- * se asigna después, deliberadamente en un paso separado, ver
- * UsuarioController) y queda enlazada vía `usuario_creado_id`.
+ * en el que se crea la fila real en `users` con el rol predeterminado
+ * `operador` (Sprint 2) y SIN módulos — los módulos, y cualquier cambio
+ * de rol, se asignan después en un paso separado (ver UsuarioController)
+ * — y queda enlazada vía `usuario_creado_id`.
  *
  * La contraseña se hashea en el momento de la solicitud (nunca se
  * guarda en texto plano) para no tener que volver a pedirla al aprobar.
@@ -22,6 +23,13 @@ class SolicitudRegistroService
     public const ESTADO_PENDIENTE = 'pendiente';
     public const ESTADO_APROBADA = 'aprobada';
     public const ESTADO_RECHAZADA = 'rechazada';
+
+    /**
+     * Sprint 2: rol asignado automáticamente a toda cuenta creada al
+     * aprobar una solicitud. Se busca por slug (UNIQUE en `roles`),
+     * nunca por un id fijo que puede variar entre entornos.
+     */
+    public const ROL_PREDETERMINADO = 'operador';
 
     /**
      * Corrección puntual "Unificación de longitud mínima de contraseña":
@@ -169,13 +177,17 @@ class SolicitudRegistroService
     }
 
     /**
-     * Aprueba una solicitud pendiente: crea la cuenta (activa, SIN roles
-     * ni módulos — eso es un paso aparte y explícito del administrador,
-     * ver Fase 4 del sprint) y enlaza la solicitud con el nuevo usuario.
+     * Aprueba una solicitud pendiente: crea la cuenta (activa, con el rol
+     * ROL_PREDETERMINADO y SIN módulos — los módulos siguen siendo un
+     * paso aparte y explícito del administrador) y enlaza la solicitud
+     * con el nuevo usuario. Todo ocurre en UNA transacción: cuenta, rol
+     * y estado de la solicitud se confirman juntos o no se confirma nada.
      * Devuelve el id del usuario creado, o null si la solicitud no
      * existe o ya fue resuelta (no se puede aprobar dos veces).
      *
      * @param array<string,mixed> $admin
+     * @throws \DomainException si no existe el rol ROL_PREDETERMINADO —
+     *         la transacción se revierte y la solicitud sigue pendiente.
      */
     public function aprobar(int $solicitudId, array $admin): ?int
     {
@@ -193,6 +205,18 @@ class SolicitudRegistroService
                 return null;
             }
 
+            $stmt = $pdo->prepare('SELECT id FROM roles WHERE slug = :slug');
+            $stmt->execute(['slug' => self::ROL_PREDETERMINADO]);
+            $rolId = $stmt->fetchColumn();
+
+            if ($rolId === false) {
+                // El catch de abajo revierte la transacción y relanza.
+                throw new \DomainException(
+                    'No se puede aprobar la solicitud: no existe el rol "' . self::ROL_PREDETERMINADO
+                    . '" en el sistema. Contacte al administrador del sistema.'
+                );
+            }
+
             $stmt = $pdo->prepare(
                 'INSERT INTO users (institucion_id, dependencia_id, nombre, email, password, activo)
                  VALUES (:institucion_id, :dependencia_id, :nombre, :email, :password, 1)'
@@ -205,6 +229,9 @@ class SolicitudRegistroService
                 'password' => $solicitud['password'],
             ]);
             $usuarioId = (int) $pdo->lastInsertId();
+
+            $pdo->prepare('INSERT INTO usuario_rol (user_id, rol_id) VALUES (:user_id, :rol_id)')
+                ->execute(['user_id' => $usuarioId, 'rol_id' => (int) $rolId]);
 
             $pdo->prepare(
                 'UPDATE solicitudes_registro
@@ -229,7 +256,8 @@ class SolicitudRegistroService
             'solicitud_registro_aprobada',
             'users',
             $usuarioId,
-            'Solicitud de registro #' . $solicitudId . ' aprobada; cuenta creada para "' . $solicitud['nombre'] . '".'
+            'Solicitud de registro #' . $solicitudId . ' aprobada; cuenta creada para "' . $solicitud['nombre'] . '" con rol "'
+                . self::ROL_PREDETERMINADO . '".'
         );
 
         return $usuarioId;

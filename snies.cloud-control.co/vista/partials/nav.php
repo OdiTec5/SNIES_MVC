@@ -50,12 +50,15 @@ $navEsActivo = static function (string $ruta, bool $exacta = false) use ($navRut
     return $navRutaActual === $ruta || str_starts_with($navRutaActual, $ruta . '/');
 };
 
-// "Gestión de plantillas" cubre tanto /admin/plantillas como las rutas de
-// edición/versionado bajo /plantillas/{id}/... — distinto del catálogo
-// público, que solo vive en la ruta exacta /plantillas.
-$navPlantillasAdminActiva = $navEsActivo('/admin/plantillas')
+// Sprint 1 "Navegación de Configuración" (opción A): el recorrido
+// Módulo → Plantillas del módulo → Versiones vive bajo "Módulos", que es
+// adonde apuntan sus enlaces de regreso; así un mismo recorrido nunca
+// alterna el resaltado entre dos ítems. "Gestión de plantillas" queda
+// solo para el catálogo /admin/plantillas. El catálogo público (ruta
+// exacta /plantillas) no coincide con '/plantillas/' y no se ve afectado.
+$navPlantillasAdminActiva = $navEsActivo('/admin/plantillas');
+$navModulosActiva = $navEsActivo('/modulos')
     || str_starts_with($navRutaActual, '/plantillas/');
-$navModulosActiva = $navEsActivo('/modulos');
 $navManualesAdminActiva = $navEsActivo('/admin/manuales');
 $navTablasReferenciaAdminActiva = $navEsActivo('/admin/tablas-referencia');
 
@@ -63,8 +66,8 @@ $navTablasReferenciaAdminActiva = $navEsActivo('/admin/tablas-referencia');
 // registro y Roles y permisos dejan de ser enlaces independientes del
 // menú — siguen existiendo como rutas y permisos propios sin ningún
 // cambio (RolController/SolicitudRegistroController, 'roles.ver'/
-// 'usuarios.ver'), pero ahora solo se llega a ellos desde los botones ya
-// existentes dentro de "Gestión de usuarios" (ver vista/usuarios/index.php).
+// 'usuarios.ver'), pero ahora solo se llega a ellos desde las pestañas
+// de "Gestión de usuarios" (ver vista/usuarios/index.php).
 // Quitarlos de aquí es puramente visual: ocultar un enlace nunca
 // sustituye la autorización real de cada ruta.
 $navItemsConfiguracion = [
@@ -92,7 +95,7 @@ foreach ($navItemsConfiguracion as [$navSlug, $navRutaItem, ]) {
 // "Usuarios" (etiqueta visible "Gestión de usuarios") también se marca
 // activo en /admin/roles y /admin/solicitudes-registro: aunque ya no
 // tienen su propio enlace en el menú, siguen siendo, conceptualmente,
-// parte de la gestión de usuarios — se accede a ellos desde sus botones.
+// parte de la gestión de usuarios — se accede a ellos desde sus pestañas.
 $navUsuariosAdminActiva = $navEsActivo('/admin/usuarios')
     || $navEsActivo('/admin/roles')
     || $navEsActivo('/admin/solicitudes-registro');
