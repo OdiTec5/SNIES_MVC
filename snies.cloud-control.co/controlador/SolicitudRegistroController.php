@@ -94,7 +94,19 @@ class SolicitudRegistroController extends Controller
         $admin = (new AuthService())->user();
         $servicio = new SolicitudRegistroService();
 
-        $usuarioId = $servicio->aprobar((int) $id, $admin);
+        try {
+            $usuarioId = $servicio->aprobar((int) $id, $admin);
+        } catch (\DomainException $e) {
+            // Sprint 2: falta el rol predeterminado ("operador"). El
+            // servicio ya revirtió la transacción (no se creó la cuenta y
+            // la solicitud sigue pendiente); se informa con un mensaje
+            // claro en vez del error interno genérico. Solo se captura
+            // DomainException: cualquier otro fallo sigue su curso normal.
+            http_response_code(409);
+            echo e($e->getMessage());
+
+            return;
+        }
 
         if ($usuarioId === null) {
             http_response_code(409);

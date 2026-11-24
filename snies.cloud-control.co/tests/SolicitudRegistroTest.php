@@ -162,12 +162,16 @@ class SolicitudRegistroTest extends TestCase
     }
 
     /**
-     * Caso 6 (aprobación crea cuenta sin privilegios automáticos): la
-     * cuenta queda activa, SIN ningún rol asignado y SIN ningún módulo
-     * autorizado — la asignación es un paso aparte y explícito.
+     * Caso 6 (Sprint 2): la cuenta aprobada queda activa con EXACTAMENTE
+     * el rol predeterminado `operador` y SIN ningún módulo asignado — la
+     * asignación de módulos sigue siendo un paso aparte y explícito.
      */
-    public function test_aprobar_crea_usuario_activo_sin_roles_ni_modulos_y_enlaza_solicitud(): void
+    public function test_aprobar_crea_usuario_activo_con_rol_operador_sin_modulos_y_enlaza_solicitud(): void
     {
+        if ($this->columnaUnica("SELECT id FROM roles WHERE slug = 'operador'") === null) {
+            self::markTestSkipped('Requiere el rol "operador" ya sembrado.');
+        }
+
         $email = $this->correoUnico();
         $solicitudId = $this->crearSolicitud($email);
         $admin = ['id' => $this->idUsuarioAdmin(), 'nombre' => 'Admin Real', 'email' => 'admin@snies.local'];
@@ -178,7 +182,16 @@ class SolicitudRegistroTest extends TestCase
 
         $usuario = $this->buscarUsuario($usuarioId);
         self::assertSame(1, (int) $usuario['activo']);
-        self::assertSame([], (new AuthorizationService())->rolesFor($usuarioId));
+        self::assertSame(
+            ['operador'],
+            array_column((new AuthorizationService())->rolesFor($usuarioId), 'slug'),
+            'La cuenta aprobada debe tener exactamente el rol operador.'
+        );
+        self::assertFalse((new AuthorizationService())->hasRole($usuarioId, 'admin'));
+
+        // La dependencia y la institución elegidas en la solicitud se conservan tal cual.
+        self::assertSame($this->institucionId, (int) $usuario['institucion_id']);
+        self::assertSame($this->dependenciaId, (int) $usuario['dependencia_id']);
 
         // modulosAutorizados() ya no sirve para comprobar "sin ninguna
         // asignación explícita": desde el sprint "...acceso universal a
@@ -199,6 +212,56 @@ class SolicitudRegistroTest extends TestCase
         self::assertSame('aprobada', $fila['estado']);
         self::assertSame($usuarioId, (int) $fila['usuario_creado_id']);
         self::assertSame($admin['id'], (int) $fila['revisado_por']);
+    }
+
+    /**
+     * Sprint 2: sin el rol `operador` la aprobación falla con
+     * DomainException y se revierte por completo — no se crea la cuenta
+     * y la solicitud sigue pendiente.
+     */
+    public function test_aprobar_sin_rol_operador_lanza_excepcion_y_revierte(): void
+    {
+        $solicitudId = $this->crearSolicitud($this->correoUnico());
+        $admin = ['id' => $this->idUsuarioAdmin(), 'nombre' => 'Admin Real', 'email' => 'admin@snies.local'];
+        $totalAntes = $this->totalUsuarios();
+
+        $this->sinRolOperador(function () use ($solicitudId, $admin): void {
+            try {
+                (new SolicitudRegistroService())->aprobar($solicitudId, $admin);
+                self::fail('Se esperaba DomainException por falta del rol operador.');
+            } catch (\DomainException $e) {
+                self::assertStringContainsString('operador', $e->getMessage());
+            }
+        });
+
+        self::assertSame($totalAntes, $this->totalUsuarios(), 'No debió crearse ninguna cuenta.');
+        self::assertSame('pendiente', $this->estadoSolicitud($solicitudId));
+    }
+
+    /**
+     * Sprint 2: el controlador traduce la falta del rol `operador` en un
+     * 409 con mensaje claro (no el error interno genérico) y la solicitud
+     * sigue pendiente.
+     */
+    public function test_controlador_aprobar_sin_rol_operador_responde_409_con_mensaje_claro(): void
+    {
+        $solicitudId = $this->crearSolicitud($this->correoUnico());
+        $totalAntes = $this->totalUsuarios();
+        $this->comoUsuario($this->idUsuarioAdmin());
+        $_POST = ['_csrf_token' => csrf_token()];
+
+        $salida = '';
+        $this->sinRolOperador(function () use ($solicitudId, &$salida): void {
+            http_response_code(200);
+            ob_start();
+            (new \Controlador\SolicitudRegistroController())->aprobar((string) $solicitudId);
+            $salida = (string) ob_get_clean();
+        });
+
+        self::assertSame(409, http_response_code());
+        self::assertStringContainsString('no existe el rol', $salida);
+        self::assertSame($totalAntes, $this->totalUsuarios());
+        self::assertSame('pendiente', $this->estadoSolicitud($solicitudId));
     }
 
     /** No se puede aprobar dos veces la misma solicitud (ni crear una segunda cuenta). */
@@ -579,6 +642,39 @@ class SolicitudRegistroTest extends TestCase
     private function comoUsuario(int $userId): void
     {
         $_SESSION['auth_user'] = ['id' => $userId, 'nombre' => 'Usuario de prueba', 'email' => 'prueba@snies.local'];
+    }
+
+    /**
+     * Ejecuta $accion con el rol `operador` temporalmente "inexistente"
+     * (su slug renombrado) y SIEMPRE lo restaura en `finally`. Solo debe
+     * ejecutarse contra una base de pruebas aislada, nunca contra datos
+     * reales. Si el rol no existe de antemano, el caso se omite.
+     */
+    private function sinRolOperador(callable $accion): void
+    {
+        $rolId = $this->columnaUnica("SELECT id FROM roles WHERE slug = 'operador'");
+
+        if ($rolId === null) {
+            self::markTestSkipped('Requiere el rol "operador" ya sembrado.');
+        }
+
+        $slugTemporal = 'operador-prueba-' . bin2hex(random_bytes(3));
+        $this->pdo->prepare('UPDATE roles SET slug = :slug WHERE id = :id')
+            ->execute(['slug' => $slugTemporal, 'id' => $rolId]);
+
+        try {
+            $accion();
+        } finally {
+            $this->pdo->prepare("UPDATE roles SET slug = 'operador' WHERE id = :id")->execute(['id' => $rolId]);
+        }
+    }
+
+    private function estadoSolicitud(int $solicitudId): string
+    {
+        $stmt = $this->pdo->prepare('SELECT estado FROM solicitudes_registro WHERE id = :id');
+        $stmt->execute(['id' => $solicitudId]);
+
+        return (string) $stmt->fetchColumn();
     }
 
     private function correoUnico(): string
