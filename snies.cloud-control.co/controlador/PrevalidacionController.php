@@ -18,10 +18,12 @@ use Servicio\Prevalidacion\Excel\ExcelAnnotator;
 use Servicio\Prevalidacion\Excel\ExcelReadException;
 use Servicio\Prevalidacion\Excel\ExcelReader;
 use Servicio\Prevalidacion\Excel\ExcelToDataAdapter;
+use Servicio\Prevalidacion\Excel\MapaColumnas;
 use Servicio\Prevalidacion\PrevalidationEngine;
 use Servicio\Prevalidacion\PrevalidationResult;
 use Servicio\Prevalidacion\PrevalidationResultService;
 use Servicio\Prevalidacion\TransversalParticipantesSaneador;
+use Servicio\Prevalidacion\Validators\CampoCondicionalValidator;
 use Servicio\Prevalidacion\Validators\CompletenessValidator;
 use Servicio\Prevalidacion\Validators\ConsistencyValidator;
 use Servicio\Prevalidacion\Validators\FormatValidator;
@@ -72,7 +74,8 @@ class PrevalidacionController extends Controller
         $resolucion = DefinicionesPorPlantilla::resolverParaPrevalidar(
             $carga['plantilla_slug'],
             (string) $carga['plantilla_nombre'],
-            $carga['plantilla_archivo_path'] ?? null
+            $carga['plantilla_archivo_path'] ?? null,
+            $carga['modulo_slug'] ?? null
         );
         $definicion = $resolucion['definicion'];
 
@@ -133,7 +136,11 @@ class PrevalidacionController extends Controller
                 // ignora esta información si la definición no la usa.
                 $datos = (new ExcelToDataAdapter())->adapt($hojasCrudas, $definicion);
 
-                $resultado = $this->construirMotor($carga)->validate($datos, $definicion);
+                // Sprint 3D: posición física real de cada encabezado, una sola
+                // vez por prevalidación, para las coordenadas de los errores.
+                $mapa = MapaColumnas::desdeHojasCrudas($hojasCrudas);
+
+                $resultado = $this->construirMotor($carga, $mapa)->validate($datos, $definicion);
             }
         } catch (ExcelReadException $e) {
             $estadoPendiente = $cargaService->buscarEstadoPorNombre('Pendiente');
@@ -325,7 +332,8 @@ class PrevalidacionController extends Controller
         $resolucion = DefinicionesPorPlantilla::resolverParaPrevalidar(
             $carga['plantilla_slug'],
             (string) $carga['plantilla_nombre'],
-            $carga['plantilla_archivo_path'] ?? null
+            $carga['plantilla_archivo_path'] ?? null,
+            $carga['modulo_slug'] ?? null
         );
         $origenDefinicion = $resolucion['origen'];
         $tieneValidacionTransversalActiva = $resolucion['definicion'] !== null
@@ -491,22 +499,26 @@ class PrevalidacionController extends Controller
      * @param array<string, mixed> $carga resultado de
      *        `CargaService::encontrarConDetalle()`, ya con `periodo_anio`/
      *        `periodo_semestre` resueltos (ver ese método).
+     * @param MapaColumnas|null $mapa Sprint 3D: coordenadas físicas reales; opcional
+     *        (sin él, los validadores conservan su comportamiento anterior).
      */
-    private function construirMotor(array $carga): PrevalidationEngine
+    private function construirMotor(array $carga, ?MapaColumnas $mapa = null): PrevalidationEngine
     {
         return (new PrevalidationEngine())
             ->addValidator(new StructureValidator())
             ->addValidator(new StrictStructureValidator())
             ->addValidator(new RepeatedHeaderRowValidator())
-            ->addValidator(new CompletenessValidator())
-            ->addValidator(new FormatValidator())
+            ->addValidator(new CompletenessValidator($mapa))
+            ->addValidator(new FormatValidator($mapa))
             ->addValidator(new UniqueCodeValidator())
             ->addValidator(new ConsistencyValidator())
+            ->addValidator(new CampoCondicionalValidator($mapa))
             ->addValidator(new ParticipantesValidator())
             ->addValidator(new ParticipanteDatosValidator())
             ->addValidator(new PeriodoValidator(
                 isset($carga['periodo_anio']) ? (int) $carga['periodo_anio'] : null,
                 isset($carga['periodo_semestre']) ? (int) $carga['periodo_semestre'] : null,
+                $mapa,
             ));
     }
 

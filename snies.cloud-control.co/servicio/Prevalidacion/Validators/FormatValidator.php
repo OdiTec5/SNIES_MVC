@@ -4,11 +4,26 @@ declare(strict_types=1);
 
 namespace Servicio\Prevalidacion\Validators;
 
+use Servicio\Prevalidacion\Excel\MapaColumnas;
 use Servicio\Prevalidacion\PrevalidationResult;
 use Servicio\Prevalidacion\ValidationError;
 
 class FormatValidator implements ValidatorInterface
 {
+    /**
+     * Sprint 3D: con `$mapa` (lo pasa `PrevalidacionController`), la celda
+     * de cada error sale EXCLUSIVAMENTE de la posición física real del
+     * encabezado (`MapaColumnas`); si el mapa no puede identificarla
+     * inequívocamente, la celda queda null — nunca se recurre a la
+     * posición adaptada. Sin `$mapa` (llamadas anteriores), se conserva el
+     * cálculo previo por posición adaptada, con su limitación documentada
+     * en `referenciaCelda()`. Solo cambia la coordenada: validaciones,
+     * códigos y mensajes son los mismos.
+     */
+    public function __construct(private readonly ?MapaColumnas $mapa = null)
+    {
+    }
+
     public function validate(
         array $data,
         array $definition,
@@ -46,7 +61,9 @@ class FormatValidator implements ValidatorInterface
                     }
 
                     $value = $row[$columnName];
-                    $celda = $this->referenciaCelda($posicionesColumna[$columnName] ?? null, $excelRow);
+                    $celda = $this->mapa !== null
+                        ? $this->mapa->celda($sheetName, $columnName, $excelRow)
+                        : $this->referenciaCelda($posicionesColumna[$columnName] ?? null, $excelRow);
 
                     /*
                      * Los valores vacíos son responsabilidad de
@@ -246,6 +263,11 @@ class FormatValidator implements ValidatorInterface
      * la descarta (ver adaptarHoja()) y la posición aquí calculada quedaría
      * desplazada respecto a la columna real de Excel. No se ha observado
      * este caso en ningún archivo real auditado hasta ahora.
+     *
+     * Sprint 3D: solo se usa cuando el validador se construye SIN
+     * `MapaColumnas` (compatibilidad con llamadas anteriores). El flujo
+     * real de prevalidación siempre pasa el mapa, que no tiene esta
+     * limitación.
      */
     private function referenciaCelda(?int $posicionColumnaBase0, int $excelRow): ?string
     {

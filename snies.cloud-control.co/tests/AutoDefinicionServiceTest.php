@@ -386,7 +386,15 @@ class AutoDefinicionServiceTest extends TestCase
 
         $institucionId = (int) $this->columnaUnica('SELECT id FROM instituciones LIMIT 1');
         $dependenciaId = (int) $this->columnaUnica('SELECT id FROM dependencias LIMIT 1');
-        $periodoId = (int) $this->columnaUnica('SELECT id FROM periodos LIMIT 1');
+        // Sprint 3D: periodo DETERMINISTA (el activo más antiguo; antes `LIMIT 1`
+        // sin orden) y, más abajo, el archivo se escribe con el AÑO/SEMESTRE de
+        // ESE periodo: desde el Sprint 3B toda plantilla con AÑO/SEMESTRE se
+        // compara contra el periodo de la carga, y un año fijo 2024 ya no es
+        // un dato correcto para una carga de otro periodo.
+        $periodo = $this->pdo
+            ->query('SELECT id, anio, semestre FROM periodos WHERE activo = 1 ORDER BY anio, semestre, id LIMIT 1')
+            ->fetch(PDO::FETCH_ASSOC);
+        $periodoId = $periodo === false ? 0 : (int) $periodo['id'];
 
         if ($institucionId === 0 || $dependenciaId === 0 || $periodoId === 0) {
             self::markTestSkipped('Requiere catálogos base ya sembrados (instituciones/dependencias/periodos).');
@@ -419,6 +427,12 @@ class AutoDefinicionServiceTest extends TestCase
         );
 
         $rutaDatos = $this->generarXlsxAdmitidosValido($sufijo);
+
+        // AÑO (A2) y SEMESTRE (B2) del mismo periodo de la carga; el resto del
+        // archivo válido no cambia.
+        $libro = \PhpOffice\PhpSpreadsheet\IOFactory::load($rutaDatos);
+        $libro->getSheetByName('ADMITIDO')->setCellValue('A2', (int) $periodo['anio'])->setCellValue('B2', (int) $periodo['semestre']);
+        (new Xlsx($libro))->save($rutaDatos);
 
         $cargaId = $this->crearCarga($plantillaVersionId, $periodoId, $institucionId, $dependenciaId, $rutaDatos);
 

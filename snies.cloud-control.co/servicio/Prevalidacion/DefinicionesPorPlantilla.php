@@ -127,17 +127,32 @@ class DefinicionesPorPlantilla
      * únicamente en el momento real de ejecutar una prevalidación
      * (`PrevalidacionController::ejecutar()`), nunca desde un listado.
      *
+     * Sprint 3B: tras el saneador, la definición (curada o automática) pasa
+     * por `ReglasNegocioDefinicion::aplicar()`, que declara las reglas de
+     * periodo, convenio y financiación internacional. `$moduloSlug` es
+     * opcional para conservar las llamadas existentes: sin él solo se
+     * aplica la regla de periodo (que no depende del módulo); las reglas
+     * de convenio y financiación exigen conocer el módulo de la plantilla.
+     *
      * @return array{definicion: ?array, origen: 'curada'|'auto'|'ninguna'}
      */
     public static function resolverParaPrevalidar(
         ?string $slug,
         string $nombrePlantilla,
-        ?string $archivoOficialPathRelativo
+        ?string $archivoOficialPathRelativo,
+        ?string $moduloSlug = null
     ): array {
         $curada = self::paraSlug($slug);
 
         if ($curada !== null) {
-            return ['definicion' => TransversalParticipantesSaneador::sanear($curada, $slug), 'origen' => 'curada'];
+            return [
+                'definicion' => ReglasNegocioDefinicion::aplicar(
+                    TransversalParticipantesSaneador::sanear($curada, $slug),
+                    $moduloSlug,
+                    $slug
+                ),
+                'origen' => 'curada',
+            ];
         }
 
         if ($archivoOficialPathRelativo === null) {
@@ -147,7 +162,14 @@ class DefinicionesPorPlantilla
         $auto = (new AutoDefinicionService())->generar(base_path($archivoOficialPathRelativo), $nombrePlantilla, $slug);
 
         return $auto !== null
-            ? ['definicion' => TransversalParticipantesSaneador::sanear($auto, $slug), 'origen' => 'auto']
+            ? [
+                'definicion' => ReglasNegocioDefinicion::aplicar(
+                    TransversalParticipantesSaneador::sanear($auto, $slug),
+                    $moduloSlug,
+                    $slug
+                ),
+                'origen' => 'auto',
+            ]
             : ['definicion' => null, 'origen' => 'ninguna'];
     }
 }

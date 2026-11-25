@@ -4,11 +4,21 @@ declare(strict_types=1);
 
 namespace Servicio\Prevalidacion\Validators;
 
+use Servicio\Prevalidacion\Excel\MapaColumnas;
 use Servicio\Prevalidacion\PrevalidationResult;
 use Servicio\Prevalidacion\ValidationError;
 
 class CompletenessValidator implements ValidatorInterface
 {
+    /**
+     * Sprint 3D: `$mapa` (opcional) solo aporta la celda física exacta del
+     * error CONDICIONAL (`COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY`). El
+     * error original `COMPLETENESS_REQUIRED_EMPTY` no cambia (sin celda).
+     */
+    public function __construct(private readonly ?MapaColumnas $mapa = null)
+    {
+    }
+
     public function validate(
         array $data,
         array $definition,
@@ -51,7 +61,20 @@ class CompletenessValidator implements ValidatorInterface
 
                     $columnName = $columnDefinition['name'];
 
-                    $required = $columnDefinition['required'] ?? false;
+                    /*
+                     * Sprint 3B: obligatoriedad condicional por fila. Si la
+                     * columna declara `required_when` (solo lo escribe
+                     * ReglasNegocioDefinicion), esa condición determina si
+                     * la columna es obligatoria EN ESTA FILA; `required`
+                     * se conserva en la definición pero no se usa para
+                     * ella. Sin `required_when`, el comportamiento es
+                     * exactamente el original.
+                     */
+                    $condicion = $columnDefinition['required_when'] ?? null;
+
+                    $required = $condicion !== null
+                        ? CondicionPorFila::cumple($condicion, $row)
+                        : ($columnDefinition['required'] ?? false);
 
                     if (!$required) {
                         continue;
@@ -78,6 +101,26 @@ class CompletenessValidator implements ValidatorInterface
                         $value === null ||
                         (is_string($value) && trim($value) === '')
                     ) {
+                        if ($condicion !== null) {
+                            $control = CondicionPorFila::columnaDeControl($condicion);
+
+                            $result->addError(
+                                new ValidationError(
+                                    code: 'COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY',
+                                    category: 'completitud',
+                                    severity: 'error',
+                                    sheet: $sheetName,
+                                    row: $excelRow,
+                                    column: $columnName,
+                                    value: $value,
+                                    message: "El campo {$columnName} es obligatorio cuando {$control} es {$row[$control]}.",
+                                    cell: $this->mapa?->celda($sheetName, $columnName, $excelRow),
+                                )
+                            );
+
+                            continue;
+                        }
+
                         $result->addError(
                             new ValidationError(
                                 code: 'COMPLETENESS_REQUIRED_EMPTY',
