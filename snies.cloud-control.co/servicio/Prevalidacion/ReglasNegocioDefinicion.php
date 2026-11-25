@@ -22,8 +22,9 @@ namespace Servicio\Prevalidacion;
  * Idempotente: aplicarlo dos veces produce la misma definición. Las reglas
  * se activan por los encabezados de la DEFINICIÓN esperada de la plantilla
  * (derivada del archivo oficial o curada), nunca por los del archivo que
- * sube el usuario: si el usuario elimina o renombra una columna, las
- * validaciones de estructura lo reportan y la regla no se evade.
+ * sube el usuario. Esta clase no impide por sí sola que una regla se evada
+ * borrando una columna: de eso se encarga `EstructuraOficialDefinicion`
+ * (`must_exist`) junto con `StructureValidator` (INC-001).
  *
  * Regla 01 — periodo (todos los módulos): toda columna con encabezado
  * EXACTO `AÑO`/`SEMESTRE` recibe `periodo_ref` salvo que ya lo declare

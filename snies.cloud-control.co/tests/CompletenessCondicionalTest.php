@@ -112,7 +112,7 @@ class CompletenessCondicionalTest extends TestCase
 
     // ===================== Sprint 3D: coordenadas =====================
 
-    public function test_con_mapa_el_error_condicional_lleva_la_celda_fisica_y_el_original_no_cambia(): void
+    public function test_con_mapa_el_error_condicional_y_el_original_llevan_la_celda_fisica(): void
     {
         // Archivo físico: A=CONTROL, B sin encabezado, C=DEPENDIENTE, D=FIJO, E=OPCIONAL.
         $mapa = MapaColumnas::desdeHojasCrudas(['HOJA' => ['headers' => ['CONTROL', null, 'DEPENDIENTE', 'FIJO', 'OPCIONAL'], 'rows' => []]]);
@@ -124,7 +124,8 @@ class CompletenessCondicionalTest extends TestCase
         self::assertSame(
             [
                 ['COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY', 2, 'DEPENDIENTE', 'C2'],
-                ['COMPLETENESS_REQUIRED_EMPTY', 5, 'FIJO', null],
+                // INC-001: el error original también señala su celda física.
+                ['COMPLETENESS_REQUIRED_EMPTY', 5, 'FIJO', 'D5'],
             ],
             array_map(static fn ($e) => [$e->code, $e->row, $e->column, $e->cell], $resultado->errors())
         );

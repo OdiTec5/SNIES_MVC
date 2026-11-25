@@ -69,13 +69,9 @@ use Servicio\Prevalidacion\Excel\PlantillaMetadataReader;
  *   decisión de negocio que no se puede inferir solo del nombre de la
  *   columna sin riesgo de equivocarse (p. ej. "ID_MUNICIPIO" no es un
  *   documento aunque empiece por "ID_").
- * - Las hojas de control no tabulares (p. ej. "INFO", presente en todos
- *   los archivos oficiales auditados con una sola celda de instrucciones)
- *   se incluyen igual, como una hoja opcional con una sola columna
- *   opcional: no se excluyen por nombre porque no hay ninguna garantía de
- *   que todas las plantillas llamen igual a su hoja de control (ver
- *   sección 3 de la tarea: "no asumir"). Esto es inofensivo: al ser
- *   `required => false` en hoja y columna, nunca genera un error.
+ * - La hoja INFO se incluye igual que las demás; su papel informativo y la
+ *   existencia obligatoria de hojas y encabezados (`must_exist`) los
+ *   declara después `EstructuraOficialDefinicion` (INC-001).
  *
  * Elegir `null` (en vez de lanzar una excepción) cuando el archivo no
  * existe o no se puede leer es deliberado: permite que el llamador
@@ -87,16 +83,27 @@ use Servicio\Prevalidacion\Excel\PlantillaMetadataReader;
 class AutoDefinicionService
 {
     /**
+     * INC-001: una hoja de datos sin encabezados ya no se descarta en
+     * silencio (dejaba una definición incompleta, incluso solo con INFO, que
+     * rechazaba todas las hojas oficiales del usuario): el archivo no sirve
+     * como referencia y se devuelve `null`.
+     *
+     * @param array<string, array{headers: list<mixed>, rows: list<list<mixed>>}>|null $hojasCrudas
+     *        lectura ya hecha de ese mismo archivo, para no releerlo
      * @return array{name:string,version:string,auto_generado:true,sheets:list<array<string,mixed>>}|null
      */
-    public function generar(string $archivoAbsoluto, string $nombrePlantilla, ?string $slug = null): ?array
-    {
+    public function generar(
+        string $archivoAbsoluto,
+        string $nombrePlantilla,
+        ?string $slug = null,
+        ?array $hojasCrudas = null
+    ): ?array {
         if (!is_file($archivoAbsoluto)) {
             return null;
         }
 
         try {
-            $hojasCrudas = (new ExcelReader())->read($archivoAbsoluto);
+            $hojasCrudas ??= (new ExcelReader())->read($archivoAbsoluto);
         } catch (ExcelReadException) {
             return null;
         }
@@ -109,9 +116,13 @@ class AutoDefinicionService
         $sheets = [];
 
         foreach ($hojasCrudas as $nombreHoja => $hoja) {
-            $encabezados = $this->encabezadosValidos($hoja['headers']);
+            $encabezados = EstructuraOficialDefinicion::encabezados($hoja['headers']);
 
             if ($encabezados === []) {
+                if (EstructuraOficialDefinicion::rolDeHoja((string) $nombreHoja) === EstructuraOficialDefinicion::ROL_DATOS) {
+                    return null;
+                }
+
                 continue;
             }
 
@@ -167,32 +178,5 @@ class AutoDefinicionService
             'auto_generado' => true,
             'sheets' => $sheets,
         ];
-    }
-
-    /**
-     * @param list<mixed> $encabezadosCrudos
-     * @return list<string>
-     */
-    private function encabezadosValidos(array $encabezadosCrudos): array
-    {
-        $vistos = [];
-        $resultado = [];
-
-        foreach ($encabezadosCrudos as $encabezado) {
-            if (!is_string($encabezado)) {
-                continue;
-            }
-
-            $nombre = trim($encabezado);
-
-            if ($nombre === '' || isset($vistos[$nombre])) {
-                continue;
-            }
-
-            $vistos[$nombre] = true;
-            $resultado[] = $nombre;
-        }
-
-        return $resultado;
     }
 }

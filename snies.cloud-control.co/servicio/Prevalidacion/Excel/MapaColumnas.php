@@ -70,6 +70,18 @@ final class MapaColumnas
         return new self($letras);
     }
 
+    /**
+     * INC-001: encabezados físicos de una hoja, en su orden, aunque la hoja
+     * no tenga filas de datos (los datos adaptados solo los conservan como
+     * claves de cada fila). `null` si la hoja no existe en el archivo.
+     *
+     * @return list<string>|null
+     */
+    public function encabezados(string $hoja): ?array
+    {
+        return isset($this->letras[$hoja]) ? array_map('strval', array_keys($this->letras[$hoja])) : null;
+    }
+
     /** Coordenada Excel exacta (p. ej. "N5") o null si no puede identificarse inequívocamente. */
     public function celda(string $hoja, string $columna, int $fila): ?string
     {

@@ -13,6 +13,7 @@ use Servicio\FileStorageService;
 use Servicio\MensajeService;
 use Servicio\Participantes\ParticipanteIncorporacionService;
 use Servicio\Prevalidacion\DefinicionesPorPlantilla;
+use Servicio\Prevalidacion\EstructuraOficialDefinicion;
 use Servicio\Prevalidacion\Excel\DuplicateHeaderDetector;
 use Servicio\Prevalidacion\Excel\ExcelAnnotator;
 use Servicio\Prevalidacion\Excel\ExcelReadException;
@@ -79,6 +80,25 @@ class PrevalidacionController extends Controller
         );
         $definicion = $resolucion['definicion'];
 
+        // INC-001: hay archivo oficial, pero no es una referencia válida de
+        // esta plantilla. Es un fallo de configuración, no del archivo del
+        // usuario: no se prevalida ni se cambia el estado de la carga.
+        if ($definicion === null && $resolucion['motivo'] !== null) {
+            ActivityLogger::log((int) $user['id'], 'prevalidacion_definicion_invalida', 'cargas', $cargaId);
+            PruebaLoggerService::error('prevalidacion', 'ejecutar.definicion_invalida', [
+                'carga_id' => $cargaId,
+                'usuario_id' => (int) $user['id'],
+                'plantilla_version_id' => (int) $carga['plantilla_version_id'],
+                'motivo' => $resolucion['motivo'],
+            ]);
+
+            http_response_code(422);
+            echo 'No fue posible iniciar la prevalidación porque la configuración de la plantilla oficial '
+                . 'presenta inconsistencias. Comuníquese con el administrador del sistema.';
+
+            return;
+        }
+
         if ($definicion === null) {
             http_response_code(422);
             echo 'Esta plantilla todavía no tiene una definición de prevalidación configurada '
@@ -140,7 +160,8 @@ class PrevalidacionController extends Controller
                 // vez por prevalidación, para las coordenadas de los errores.
                 $mapa = MapaColumnas::desdeHojasCrudas($hojasCrudas);
 
-                $resultado = $this->construirMotor($carga, $mapa)->validate($datos, $definicion);
+                $resultado = $this->construirMotor($carga, $mapa, EstructuraOficialDefinicion::identidad($hojasCrudas))
+                    ->validate($datos, $definicion);
             }
         } catch (ExcelReadException $e) {
             $estadoPendiente = $cargaService->buscarEstadoPorNombre('Pendiente');
@@ -501,12 +522,13 @@ class PrevalidacionController extends Controller
      *        `periodo_semestre` resueltos (ver ese método).
      * @param MapaColumnas|null $mapa Sprint 3D: coordenadas físicas reales; opcional
      *        (sin él, los validadores conservan su comportamiento anterior).
+     * @param array<string, mixed>|null $identidad INC-001: identidad declarada en la hoja INFO del archivo cargado.
      */
-    private function construirMotor(array $carga, ?MapaColumnas $mapa = null): PrevalidationEngine
+    private function construirMotor(array $carga, ?MapaColumnas $mapa = null, ?array $identidad = null): PrevalidationEngine
     {
         return (new PrevalidationEngine())
-            ->addValidator(new StructureValidator())
-            ->addValidator(new StrictStructureValidator())
+            ->addValidator(new StructureValidator($mapa, $identidad))
+            ->addValidator(new StrictStructureValidator($mapa))
             ->addValidator(new RepeatedHeaderRowValidator())
             ->addValidator(new CompletenessValidator($mapa))
             ->addValidator(new FormatValidator($mapa))

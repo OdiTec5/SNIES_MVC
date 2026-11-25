@@ -11,9 +11,9 @@ use Servicio\Prevalidacion\ValidationError;
 class CompletenessValidator implements ValidatorInterface
 {
     /**
-     * Sprint 3D: `$mapa` (opcional) solo aporta la celda física exacta del
-     * error CONDICIONAL (`COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY`). El
-     * error original `COMPLETENESS_REQUIRED_EMPTY` no cambia (sin celda).
+     * `$mapa` (opcional) solo aporta la celda física exacta de los errores:
+     * condicional (Sprint 3D) y original `COMPLETENESS_REQUIRED_EMPTY`
+     * (INC-001). Sin mapa, o si la posición es ambigua, no llevan celda.
      */
     public function __construct(private readonly ?MapaColumnas $mapa = null)
     {
@@ -130,7 +130,8 @@ class CompletenessValidator implements ValidatorInterface
                                 row: $excelRow,
                                 column: $columnName,
                                 value: $value,
-                                message: "El campo obligatorio {$columnName} está vacío."
+                                message: "El campo obligatorio {$columnName} está vacío.",
+                                cell: $this->mapa?->celda($sheetName, $columnName, $excelRow),
                             )
                         );
                     }

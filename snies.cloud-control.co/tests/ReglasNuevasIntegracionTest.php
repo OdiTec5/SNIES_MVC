@@ -14,6 +14,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Servicio\CargaService;
 use Servicio\Prevalidacion\DefinicionesPorPlantilla;
+use Servicio\Prevalidacion\EstructuraOficialDefinicion;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use Servicio\Prevalidacion\Excel\ExcelAnnotator;
@@ -147,6 +148,18 @@ class ReglasNuevasIntegracionTest extends TestCase
         foreach ($definicion['sheets'] as $hojaDef) {
             $hoja = $libro->createSheet();
             $hoja->setTitle($hojaDef['name']);
+
+            // INC-001: un archivo válido conserva la hoja INFO con la identidad oficial.
+            if ($hojaDef['name'] === 'INFO') {
+                $hoja->fromArray([
+                    ['Información de Control. No editar, mover o eliminar esta hoja.'],
+                    ['Nombre de la Plantilla', $definicion['identidad']['nombre'] ?? ''],
+                    ['Descripción de la Plantilla', $definicion['identidad']['nombre'] ?? ''],
+                    ['Código de la Plantilla', $definicion['identidad']['codigo'] ?? ''],
+                ]);
+                continue;
+            }
+
             $nombres = array_column($hojaDef['columns'], 'name');
 
             if ($invertirColumnas) {
@@ -210,7 +223,7 @@ class ReglasNuevasIntegracionTest extends TestCase
         $crudo = (new ExcelReader())->read($ruta);
         $datos = (new ExcelToDataAdapter())->adapt($crudo, $definicion);
         $controlador = new PrevalidacionController();
-        $motor = (new \ReflectionMethod($controlador, 'construirMotor'))->invoke($controlador, $carga, MapaColumnas::desdeHojasCrudas($crudo));
+        $motor = (new \ReflectionMethod($controlador, 'construirMotor'))->invoke($controlador, $carga, MapaColumnas::desdeHojasCrudas($crudo), EstructuraOficialDefinicion::identidad($crudo));
 
         return $motor->validate($datos, $definicion);
     }

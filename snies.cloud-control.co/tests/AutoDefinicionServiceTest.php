@@ -409,7 +409,9 @@ class AutoDefinicionServiceTest extends TestCase
             'INSERT INTO plantillas (modulo_id, nombre, slug, activa) VALUES (:modulo_id, :nombre, :slug, 1)',
             [
                 'modulo_id' => $moduloId,
-                'nombre' => "Admitidos Prueba $sufijo",
+                // INC-001: el nombre debe ser el que declara la hoja INFO del
+                // archivo oficial reutilizado (el módulo es nuevo: no colisiona).
+                'nombre' => 'Admitidos',
                 // Slug deliberadamente DISTINTO de 'admitidos' real: no debe
                 // existir en DefinicionesPorPlantilla::MAPA, para forzar la
                 // ruta de auto-generación (no la curada).
@@ -432,6 +434,10 @@ class AutoDefinicionServiceTest extends TestCase
         // archivo válido no cambia.
         $libro = \PhpOffice\PhpSpreadsheet\IOFactory::load($rutaDatos);
         $libro->getSheetByName('ADMITIDO')->setCellValue('A2', (int) $periodo['anio'])->setCellValue('B2', (int) $periodo['semestre']);
+
+        // INC-001: un archivo válido conserva la hoja INFO oficial.
+        $oficial = \PhpOffice\PhpSpreadsheet\IOFactory::load(base_path(self::ADMITIDOS));
+        $libro->createSheet()->setTitle('INFO')->fromArray($oficial->getSheetByName('INFO')->toArray(null, true, true, false));
         (new Xlsx($libro))->save($rutaDatos);
 
         $cargaId = $this->crearCarga($plantillaVersionId, $periodoId, $institucionId, $dependenciaId, $rutaDatos);

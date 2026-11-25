@@ -11,6 +11,8 @@ use Servicio\Prevalidacion\Definiciones\ParticipanteIncorporacionDemoTemplate;
 use Servicio\Prevalidacion\Definiciones\ParticipanteMaestroSinIdDemoTemplate;
 use Servicio\Prevalidacion\Definiciones\ParticipantesRefDemoTemplate;
 use Servicio\Prevalidacion\Definiciones\RelacionInscritosTemplate;
+use Servicio\Prevalidacion\Excel\ExcelReadException;
+use Servicio\Prevalidacion\Excel\ExcelReader;
 
 /**
  * SOLUCIÓN TEMPORAL: mapa en PHP de slug de plantilla -> definición de
@@ -68,6 +70,18 @@ class DefinicionesPorPlantilla
         // docblock de cada clase.
         'participante-casos-parciales-ref-demo' => [ParticipanteCasosParcialesRefDemoTemplate::class, 'get'],
         'participante-maestro-sin-id-ref-demo' => [ParticipanteMaestroSinIdDemoTemplate::class, 'get'],
+    ];
+
+    /**
+     * Entradas técnicas de demostración: no son plantillas oficiales del
+     * catálogo, así que no se les exige la estructura oficial (INC-001).
+     */
+    private const DEMOS = [
+        'participantes-ref-demo',
+        'participante-incorporacion-demo',
+        'participante-datos-ref-demo',
+        'participante-casos-parciales-ref-demo',
+        'participante-maestro-sin-id-ref-demo',
     ];
 
     public static function paraSlug(?string $slug): ?array
@@ -134,7 +148,15 @@ class DefinicionesPorPlantilla
      * aplica la regla de periodo (que no depende del módulo); las reglas
      * de convenio y financiación exigen conocer el módulo de la plantilla.
      *
-     * @return array{definicion: ?array, origen: 'curada'|'auto'|'ninguna'}
+     * INC-001: por último, `EstructuraOficialDefinicion::marcar()` declara qué
+     * hojas y encabezados deben existir. Si hay archivo oficial, se lee una
+     * sola vez y debe ser una referencia válida de ESTA plantilla (hojas con
+     * encabezados, INFO e identidad); si no lo es, no hay definición
+     * (`origen` 'invalida' y su `motivo`): nunca se prevalida contra una
+     * estructura incompleta o ajena. 'ninguna' queda para la plantilla sin
+     * archivo oficial asociado.
+     *
+     * @return array{definicion: ?array, origen: 'curada'|'auto'|'ninguna'|'invalida', motivo: ?string}
      */
     public static function resolverParaPrevalidar(
         ?string $slug,
@@ -144,32 +166,67 @@ class DefinicionesPorPlantilla
     ): array {
         $curada = self::paraSlug($slug);
 
-        if ($curada !== null) {
-            return [
-                'definicion' => ReglasNegocioDefinicion::aplicar(
-                    TransversalParticipantesSaneador::sanear($curada, $slug),
-                    $moduloSlug,
-                    $slug
-                ),
-                'origen' => 'curada',
-            ];
+        if ($curada !== null && in_array($slug, self::DEMOS, true)) {
+            return self::resuelta(self::conReglas($curada, $slug, $moduloSlug), 'curada');
         }
 
         if ($archivoOficialPathRelativo === null) {
-            return ['definicion' => null, 'origen' => 'ninguna'];
+            return $curada === null
+                ? ['definicion' => null, 'origen' => 'ninguna', 'motivo' => null]
+                : self::resuelta(EstructuraOficialDefinicion::marcar(self::conReglas($curada, $slug, $moduloSlug)), 'curada');
         }
 
-        $auto = (new AutoDefinicionService())->generar(base_path($archivoOficialPathRelativo), $nombrePlantilla, $slug);
+        $archivo = base_path($archivoOficialPathRelativo);
 
-        return $auto !== null
-            ? [
-                'definicion' => ReglasNegocioDefinicion::aplicar(
-                    TransversalParticipantesSaneador::sanear($auto, $slug),
-                    $moduloSlug,
-                    $slug
-                ),
-                'origen' => 'auto',
-            ]
-            : ['definicion' => null, 'origen' => 'ninguna'];
+        try {
+            $hojasCrudas = (new ExcelReader())->read($archivo);
+        } catch (ExcelReadException) {
+            return self::invalida(EstructuraOficialDefinicion::MOTIVO_ARCHIVO);
+        }
+
+        $motivo = EstructuraOficialDefinicion::motivoOficialInvalido($hojasCrudas, $nombrePlantilla, $slug);
+
+        if ($motivo !== null) {
+            return self::invalida($motivo);
+        }
+
+        if ($curada !== null && !EstructuraOficialDefinicion::coincideConOficial($curada, $hojasCrudas)) {
+            return self::invalida(EstructuraOficialDefinicion::MOTIVO_CURADA);
+        }
+
+        $base = $curada ?? (new AutoDefinicionService())->generar($archivo, $nombrePlantilla, $slug, $hojasCrudas);
+
+        if ($base === null) {
+            return self::invalida(EstructuraOficialDefinicion::MOTIVO_ESTRUCTURA);
+        }
+
+        return self::resuelta(
+            EstructuraOficialDefinicion::marcar(
+                self::conReglas($base, $slug, $moduloSlug),
+                EstructuraOficialDefinicion::identidad($hojasCrudas)
+            ),
+            $curada !== null ? 'curada' : 'auto'
+        );
+    }
+
+    private static function conReglas(array $definicion, ?string $slug, ?string $moduloSlug): array
+    {
+        return ReglasNegocioDefinicion::aplicar(
+            TransversalParticipantesSaneador::sanear($definicion, $slug),
+            $moduloSlug,
+            $slug
+        );
+    }
+
+    /** @return array{definicion: array, origen: string, motivo: null} */
+    private static function resuelta(array $definicion, string $origen): array
+    {
+        return ['definicion' => $definicion, 'origen' => $origen, 'motivo' => null];
+    }
+
+    /** @return array{definicion: null, origen: 'invalida', motivo: string} */
+    private static function invalida(string $motivo): array
+    {
+        return ['definicion' => null, 'origen' => 'invalida', 'motivo' => $motivo];
     }
 }

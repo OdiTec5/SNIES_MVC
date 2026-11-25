@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Servicio\Prevalidacion\Validators;
 
+use Servicio\Prevalidacion\EstructuraOficialDefinicion;
+use Servicio\Prevalidacion\Excel\MapaColumnas;
 use Servicio\Prevalidacion\PrevalidationResult;
 use Servicio\Prevalidacion\ValidationError;
 
@@ -23,16 +25,20 @@ use Servicio\Prevalidacion\ValidationError;
  * esta clase no necesita ningún caso especial para ella: simplemente nunca
  * aparece en `$data`.
  *
- * Una hoja de control no tabular (p. ej. "INFO", presente en los archivos
- * oficiales reales auditados) SÍ está declarada por
- * `AutoDefinicionService` (como hoja opcional sin columnas obligatorias —
- * ver su docblock), así que tampoco se rechaza aquí: esta regla solo
- * actúa sobre lo que la definición EFECTIVA (la que realmente se usó para
- * esta prevalidación) no declara, nunca sobre una lista de nombres de hoja
- * fija en código.
+ * La hoja oficial INFO está declarada en la definición con el papel
+ * informativo (`EstructuraOficialDefinicion`): no se rechaza y sus celdas
+ * no se interpretan como columnas.
+ *
+ * INC-001: con `$mapa` también se revisan las columnas de las hojas sin
+ * filas y la celda señalada es la física; sin él, se conserva el
+ * comportamiento anterior.
  */
 class StrictStructureValidator implements ValidatorInterface
 {
+    public function __construct(private readonly ?MapaColumnas $mapa = null)
+    {
+    }
+
     public function validate(
         array $data,
         array $definition,
@@ -61,15 +67,25 @@ class StrictStructureValidator implements ValidatorInterface
                 continue;
             }
 
-            if (empty($rows)) {
+            if (($hojasDeclaradas[$sheetName]['role'] ?? null) === EstructuraOficialDefinicion::ROL_INFORMACION) {
                 continue;
             }
 
-            // Sprint corrector "Precisión de filas...": $rows ya no es
-            // necesariamente una lista contigua de base 0 (ver docblock de
-            // ExcelToDataAdapter::adaptarHoja()) — se toma la primera fila
-            // REALMENTE presente, sin asumir que su clave es 0.
-            $this->validarColumnasDeLaHoja($sheetName, $hojasDeclaradas[$sheetName], reset($rows), $result);
+            $encabezados = $this->mapa?->encabezados((string) $sheetName);
+
+            if ($encabezados === null) {
+                if (empty($rows)) {
+                    continue;
+                }
+
+                // Sprint corrector "Precisión de filas...": $rows ya no es
+                // necesariamente una lista contigua de base 0 (ver docblock de
+                // ExcelToDataAdapter::adaptarHoja()) — se toma la primera fila
+                // REALMENTE presente, sin asumir que su clave es 0.
+                $encabezados = array_map('strval', array_keys(reset($rows)));
+            }
+
+            $this->validarColumnasDeLaHoja((string) $sheetName, $hojasDeclaradas[$sheetName], $encabezados, $result);
         }
     }
 
@@ -79,18 +95,22 @@ class StrictStructureValidator implements ValidatorInterface
      *        del archivo — ver `ExcelToDataAdapter`); da igual cuál fila
      *        de datos se use porque todas comparten las mismas claves.
      */
-    private function validarColumnasDeLaHoja(string $sheetName, array $sheetDefinition, array $primeraFila, PrevalidationResult $result): void
+    private function validarColumnasDeLaHoja(string $sheetName, array $sheetDefinition, array $encabezados, PrevalidationResult $result): void
     {
         $columnasDeclaradas = array_column($sheetDefinition['columns'] ?? [], 'name');
-        $posicionesColumna = array_flip(array_keys($primeraFila));
 
-        foreach ($primeraFila as $columnName => $valor) {
+        foreach ($encabezados as $posicion => $columnName) {
 
             if (in_array($columnName, $columnasDeclaradas, true)) {
                 continue;
             }
 
-            $letra = $this->letraColumna($posicionesColumna[$columnName]);
+            $celda = $this->mapa !== null
+                ? $this->mapa->celda($sheetName, $columnName, 1)
+                : $this->letraColumna($posicion) . '1';
+            $ubicacion = $celda === null
+                ? "hoja {$sheetName}"
+                : 'columna ' . substr($celda, 0, -1) . " de la hoja {$sheetName}";
 
             $result->addError(
                 new ValidationError(
@@ -99,9 +119,9 @@ class StrictStructureValidator implements ValidatorInterface
                     severity: 'error',
                     sheet: $sheetName,
                     column: (string) $columnName,
-                    message: "La columna \"{$columnName}\" (columna {$letra} de la hoja {$sheetName}) no está "
+                    message: "La columna \"{$columnName}\" ({$ubicacion}) no está "
                         . 'definida en la plantilla oficial. Elimínela del archivo antes de volver a subirlo.',
-                    cell: $letra . '1',
+                    cell: $celda,
                 )
             );
         }

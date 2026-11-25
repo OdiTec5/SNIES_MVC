@@ -10,6 +10,7 @@ use PHPUnit\Framework\TestCase;
 use Servicio\Prevalidacion\Definiciones\InscritosTemplate;
 use Servicio\Prevalidacion\Definiciones\RelacionInscritosTemplate;
 use Servicio\Prevalidacion\DefinicionesPorPlantilla;
+use Servicio\Prevalidacion\EstructuraOficialDefinicion;
 use Servicio\Prevalidacion\ReglasNegocioDefinicion;
 use Servicio\Prevalidacion\TransversalParticipantesSaneador;
 
@@ -307,7 +308,9 @@ class ReglasNegocioDefinicionTest extends TestCase
         $original = TransversalParticipantesSaneador::sanear(InscritosTemplate::get(), 'inscritos');
         foreach ($original['sheets'][0]['columns'] as $j => $columna) {
             $resultante = $resuelta['definicion']['sheets'][0]['columns'][$j];
-            unset($resultante['periodo_ref']);
+            // INC-001: toda columna oficial lleva además la marca estructural.
+            self::assertTrue($resultante['must_exist']);
+            unset($resultante['periodo_ref'], $resultante['must_exist']);
             self::assertSame($columna, $resultante);
         }
     }
@@ -316,10 +319,16 @@ class ReglasNegocioDefinicionTest extends TestCase
     {
         $resuelta = DefinicionesPorPlantilla::resolverParaPrevalidar('relacion', 'Inscritos - relación de inscritos', null, 'estudiantil');
 
+        // INC-001: lo único que se añade es la marca estructural (hojas, columnas e INFO).
         self::assertSame(
-            TransversalParticipantesSaneador::sanear(RelacionInscritosTemplate::get(), 'relacion'),
+            EstructuraOficialDefinicion::marcar(TransversalParticipantesSaneador::sanear(RelacionInscritosTemplate::get(), 'relacion')),
             $resuelta['definicion']
         );
+        self::assertSame(['INSCRITO', 'INFO'], array_column($resuelta['definicion']['sheets'], 'name'));
+
+        foreach (TransversalParticipantesSaneador::sanear(RelacionInscritosTemplate::get(), 'relacion')['sheets'][0]['columns'] as $j => $columna) {
+            self::assertSame($columna + ['must_exist' => true], $resuelta['definicion']['sheets'][0]['columns'][$j]);
+        }
     }
 
     public function test_llamada_anterior_sin_modulo_sigue_funcionando(): void
