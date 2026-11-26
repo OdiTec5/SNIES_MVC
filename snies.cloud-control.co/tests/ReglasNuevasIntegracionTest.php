@@ -472,11 +472,14 @@ class ReglasNuevasIntegracionTest extends TestCase
 
         self::assertArrayNotHasKey('periodo_ref', $columnas['AÑO']);
 
+        // Sprint 4, regla 04: el espacio en '2015 ' ya no es error (antes,
+        // FORMAT_UNNECESSARY_SPACES). Las demás reglas siguen: longitud máxima.
+        $conLongitud = array_values(array_filter($columnas, static fn ($c) => isset($c['max_length']) && $c['name'] !== 'AÑO'))[0];
         $resultado = $this->prevalidar($definicion, $this->escribirCarga($definicion, [
-            'DERECHOS_PECUNIARIOS' => [['AÑO' => '2015'], ['AÑO' => '2015 ']],
+            'DERECHOS_PECUNIARIOS' => [['AÑO' => '2015'], ['AÑO' => '2015 '], [$conLongitud['name'] => str_repeat('9', $conLongitud['max_length'] + 1)]],
         ]));
 
-        self::assertSame(['FORMAT_UNNECESSARY_SPACES|DERECHOS_PECUNIARIOS|3|AÑO'], $this->errores($resultado));
+        self::assertSame(["FORMAT_MAX_LENGTH|DERECHOS_PECUNIARIOS|4|{$conLongitud['name']}"], $this->errores($resultado));
     }
 
     public function test_plantilla_financiera_anual_solo_con_anio_valida_el_anio(): void

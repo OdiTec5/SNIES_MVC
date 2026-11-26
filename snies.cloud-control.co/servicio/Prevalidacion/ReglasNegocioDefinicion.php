@@ -97,6 +97,21 @@ final class ReglasNegocioDefinicion
         ],
     ];
 
+    /**
+     * Regla 05 (Sprint 4): reintegro de estudiantes antes de 1998. Solo la
+     * plantilla oficial "Matriculados" (slug real del catálogo) del módulo
+     * estudiantil, hoja MATRICULADO. Con "S", año y semestre de primer curso
+     * son obligatorios; con "N" son opcionales (no se exige que estén vacíos).
+     * El comentario oficial del control dice "(S/N)".
+     */
+    private const REINTEGRO = [
+        'modulo' => 'estudiantil',
+        'plantilla' => 'matriculados',
+        'hoja' => 'MATRICULADO',
+        'control' => 'ES_REINTEGRO_ESTD_ANTES_DE1998',
+        'dependientes' => ['AÑO_PRIMER_CURSO', 'SEMESTRE_PRIMER_CURSO'],
+    ];
+
     private const MOVILIDAD_VALIDOS = ['S', 'N'];
 
     private const FUENTES_VALIDAS = ['1', '2', '3', '4', '5', '6', '7', '8'];
@@ -120,6 +135,10 @@ final class ReglasNegocioDefinicion
                 $hoja = self::aplicarPeriodo($hoja, $indice);
             }
 
+            if ($moduloSlug === self::REINTEGRO['modulo'] && $plantillaSlug === self::REINTEGRO['plantilla']) {
+                $hoja = self::aplicarReintegro($hoja, $indice);
+            }
+
             if ($aplicaCondicionales) {
                 $hoja = self::aplicarConvenio($hoja, $indice);
                 $hoja = self::aplicarFinanciacionInternacional($hoja, $indice, (string) $moduloSlug);
@@ -138,6 +157,30 @@ final class ReglasNegocioDefinicion
             if (isset($indice[$nombre]) && !isset($hoja['columns'][$indice[$nombre]]['periodo_ref'])) {
                 $hoja['columns'][$indice[$nombre]]['periodo_ref'] = $campo;
             }
+        }
+
+        return $hoja;
+    }
+
+    /** @param array<string, int> $indice */
+    private static function aplicarReintegro(array $hoja, array $indice): array
+    {
+        $regla = self::REINTEGRO;
+
+        if (($hoja['name'] ?? null) !== $regla['hoja'] || !isset($indice[$regla['control']])) {
+            return $hoja;
+        }
+
+        foreach ($regla['dependientes'] as $dependiente) {
+            if (!isset($indice[$dependiente])) {
+                return $hoja;
+            }
+        }
+
+        $hoja['columns'][$indice[$regla['control']]]['allowed_values'] ??= self::MOVILIDAD_VALIDOS;
+
+        foreach ($regla['dependientes'] as $dependiente) {
+            $hoja['columns'][$indice[$dependiente]]['required_when'] = ['column' => $regla['control'], 'in' => ['S']];
         }
 
         return $hoja;

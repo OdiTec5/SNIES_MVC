@@ -52,10 +52,17 @@ final class CondicionPorFila
         return self::partes($condicion)[0];
     }
 
-    /** Vacío = null, '' o solo espacios. El valor 0 (int o '0') NO es vacío. */
+    /**
+     * Espacios en blanco: espacio, tabulación, saltos de línea y los espacios
+     * Unicode (p. ej. el no separable U+00A0). Criterio único de "vacío" y de
+     * longitud para los validadores (Sprint 4, regla 04).
+     */
+    public const ESPACIOS = '[\s\p{Z}\x{0085}]';
+
+    /** Vacío = null, '' o solo espacios en blanco. El valor 0 (int o '0') NO es vacío. */
     public static function estaVacio(mixed $valor): bool
     {
-        return $valor === null || (is_string($valor) && trim($valor) === '');
+        return $valor === null || (is_string($valor) && preg_match('/^' . self::ESPACIOS . '*$/u', $valor) === 1);
     }
 
     /**

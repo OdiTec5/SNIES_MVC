@@ -28,7 +28,7 @@ class PrevalidationEngineTest extends TestCase
             ->addValidator(new ConsistencyValidator());
     }
 
-    public function test_demo_template_produces_four_known_errors(): void
+    public function test_demo_template_produces_three_known_errors(): void
     {
         $definition = DemoTemplate::get();
 
@@ -59,7 +59,8 @@ class PrevalidationEngineTest extends TestCase
 
         $result = $this->buildEngine()->validate($data, $definition);
 
-        self::assertSame(4, $result->totalErrors());
+        // Sprint 4, regla 04: ' ABC001 ' ya no da error por espacios (antes eran 4).
+        self::assertSame(3, $result->totalErrors());
         self::assertSame(0, $result->totalWarnings());
         self::assertFalse($result->isValid());
 
@@ -70,7 +71,7 @@ class PrevalidationEngineTest extends TestCase
 
         self::assertContains('COMPLETENESS_REQUIRED_EMPTY', $codes);
         self::assertContains('FORMAT_INVALID_TYPE', $codes);
-        self::assertContains('FORMAT_UNNECESSARY_SPACES', $codes);
+        self::assertNotContains('FORMAT_UNNECESSARY_SPACES', $codes);
         self::assertContains('CONSISTENCY_REFERENCE_NOT_FOUND', $codes);
     }
 

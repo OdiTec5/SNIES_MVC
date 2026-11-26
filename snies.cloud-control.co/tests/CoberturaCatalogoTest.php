@@ -305,7 +305,13 @@ class CoberturaCatalogoTest extends TestCase
                 $malo[$nombre]['f'][0][$columna['name']] = '';
                 $vaciados[$nombre] = $columna;
             } else {
-                $malo[$nombre]['f'][0][$hoja['columns'][0]['name']] = ' con espacio';
+                // Sprint 4: los espacios ya no son error; se excede la longitud
+                // oficial. Una hoja sin ninguna regla de contenido queda válida.
+                $larga = array_values(array_filter($hoja['columns'], static fn ($c) => isset($c['max_length']) && !isset($c['periodo_ref']) && !isset($c['allowed_values'])))[0] ?? null;
+
+                if ($larga !== null) {
+                    $malo[$nombre]['f'][0][$larga['name']] = str_repeat('9', $larga['max_length'] + 1);
+                }
             }
         }
 
@@ -388,12 +394,16 @@ class CoberturaCatalogoTest extends TestCase
         $wb = IOFactory::load(base_path($p['archivo']));
         $oficiales = $wb->getSheetNames();
         $texto = \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING;
-        $errores = []; // [hoja, celda, valor correcto, fila]
+        $errores = []; // [hoja, celda, valor correcto, fila, valor inválido]
 
         foreach ($hojas as $nombre => $hoja) {
             $encabezados = array_map(static fn ($v) => trim((string) $v), $wb->getSheetByName($nombre)->toArray(null, true, true, false)[0]);
             $candidatas = array_values(array_filter($hoja['columns'], static fn ($c) => ($c['required'] ?? false) && !isset($c['required_when'])));
-            $columna = $candidatas[0] ?? $hoja['columns'][0];
+            // Sprint 4: sin obligatorias, el error es exceder la longitud oficial
+            // (los espacios ya no son error). Sin ninguna regla aplicable, la hoja
+            // se diligencia válida y no aporta errores.
+            $larga = array_values(array_filter($hoja['columns'], static fn ($c) => isset($c['max_length']) && !isset($c['periodo_ref']) && !isset($c['allowed_values'])))[0] ?? null;
+            $columna = $candidatas[0] ?? $larga ?? ['name' => null];
 
             foreach ([2, 3] as $fila) {
                 foreach ($hoja['columns'] as $c) {
@@ -402,8 +412,8 @@ class CoberturaCatalogoTest extends TestCase
                     $valor = $correcto;
 
                     if ($c['name'] === $columna['name']) {
-                        $errores[] = [$nombre, $celda, $correcto, $fila];
-                        $valor = $candidatas === [] ? ' con espacio' : '';
+                        $valor = $candidatas === [] ? str_repeat('9', $larga['max_length'] + 1) : '';
+                        $errores[] = [$nombre, $celda, $correcto, $fila, $valor];
                     }
 
                     $wb->getSheetByName($nombre)->setCellValueExplicit($celda, $valor, $texto);
@@ -415,7 +425,7 @@ class CoberturaCatalogoTest extends TestCase
         (new Xlsx($wb))->save($ruta);
         $inicial = IOFactory::load($ruta);
         $ubicaciones = static function (array $lista): array {
-            // Una celda puede tener varios hallazgos (espacio, longitud, tipo).
+            // Una celda puede tener varios hallazgos (longitud, tipo...).
             $u = array_unique(array_map(static fn (array $e) => "{$e[0]}!{$e[1]}", $lista));
             sort($u);
 
@@ -437,8 +447,9 @@ class CoberturaCatalogoTest extends TestCase
             return $libro;
         };
         $corregir = function (\PhpOffice\PhpSpreadsheet\Spreadsheet $libro, array $lista, bool $mal = false) use (&$ruta, $texto): void {
-            foreach ($lista as [$hoja, $celda, $correcto]) {
-                $libro->getSheetByName($hoja)->setCellValueExplicit($celda, $mal ? ' ' . $correcto : $correcto, $texto);
+            foreach ($lista as [$hoja, $celda, $correcto, , $invalido]) {
+                // Sprint 4: el error nuevo reutiliza el valor inválido original (un espacio ya no es error).
+                $libro->getSheetByName($hoja)->setCellValueExplicit($celda, $mal ? $invalido : $correcto, $texto);
             }
 
             $ruta = $this->temporal();
@@ -583,5 +594,55 @@ class CoberturaCatalogoTest extends TestCase
 
         self::assertSame([], $sin, 'Plantillas activas sin Excel de referencia verificable.');
         self::assertSame(count($usados), count(array_unique($usados)), 'Cada plantilla tiene su propio Excel.');
+    }
+    /**
+     * Sprint 4, regla 04, en todas las hojas de datos de las 57 plantillas:
+     * los espacios al inicio, al final y entre palabras no generan error y la
+     * longitud máxima cuenta solo caracteres que no son espacio. Se usan las
+     * columnas de texto libre (sin catálogo, periodo ni condición), donde la
+     * comparación exacta no aplica.
+     */
+    #[DataProvider('plantillas')]
+    public function test_espacios_no_son_error_y_la_longitud_no_los_cuenta(int $id): void
+    {
+        $def = $this->definicionOficial($this->plantilla($id));
+        $base = $this->libroValido($def);
+        $libres = 0;
+
+        foreach ($this->hojasDeDatos($def) as $nombre => $hoja) {
+            $texto = array_filter($hoja['columns'], static fn ($c) => ($c['type'] ?? 'string') === 'string'
+                && !isset($c['allowed_values']) && !isset($c['periodo_ref']) && !isset($c['required_when']) && !isset($c['empty_when']));
+            $espaciada = $this->filaValida($hoja, 1);
+            $justa = $this->filaValida($hoja, 2);
+            $larga = $this->filaValida($hoja, 3);
+            $esperado = [];
+
+            foreach ($texto as $c) {
+                $espaciada[$c['name']] = ($c['max_length'] ?? 99) >= 3 ? "  A B\u{00A0}C\t " : ' A ';
+
+                if (isset($c['max_length'])) {
+                    $justa[$c['name']] = ' ' . implode(' ', str_split(str_repeat('9', $c['max_length']))) . "\u{00A0}";
+                    $larga[$c['name']] = ' ' . implode(' ', str_split(str_repeat('8', $c['max_length'] + 1))) . ' ';
+                    $esperado[] = "FORMAT_MAX_LENGTH|{$nombre}|4|{$c['name']}";
+                }
+            }
+
+            $libres += count($texto);
+            $libro = $base;
+            $libro[$nombre]['f'] = [$espaciada, $justa, $larga];
+            sort($esperado);
+            self::assertSame($esperado, $this->clavesDe($libro, $def), "{$id} {$nombre}");
+
+            // Obligatoria con solo espacios (incluido NBSP) = vacía.
+            foreach (array_filter($hoja['columns'], static fn ($c) => ($c['required'] ?? false) === true) as $c) {
+                $vacia = $this->filaValida($hoja, 1);
+                $vacia[$c['name']] = " \u{00A0}\t";
+                $libro[$nombre]['f'] = [$vacia];
+                self::assertSame(["COMPLETENESS_REQUIRED_EMPTY|{$nombre}|2|{$c['name']}"], $this->clavesDe($libro, $def), "{$id} {$nombre}.{$c['name']} vacía");
+                break;
+            }
+        }
+
+        self::assertGreaterThan(0, $libres, "{$id}: sin columnas de texto libre que probar.");
     }
 }

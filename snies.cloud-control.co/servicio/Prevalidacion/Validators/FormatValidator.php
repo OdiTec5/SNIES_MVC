@@ -78,37 +78,23 @@ class FormatValidator implements ValidatorInterface
                      * el comentario real de la plantilla oficial — ver
                      * InscritosTemplate).
                      */
-                    if ($value === null || $value === '' || (is_string($value) && trim($value) === '')) {
+                    if (CondicionPorFila::estaVacio($value)) {
                         continue;
                     }
 
                     /*
-                     * 1. Espacios al inicio o al final
-                     */
-                    if (is_string($value) && trim($value) !== $value) {
-
-                        $result->addError(
-                            new ValidationError(
-                                code: 'FORMAT_UNNECESSARY_SPACES',
-                                category: 'formato',
-                                severity: 'error',
-                                sheet: $sheetName,
-                                row: $excelRow,
-                                column: $columnName,
-                                value: $value,
-                                message: $this->mensajeEspacios($columnName, $value),
-                                cell: $celda,
-                            )
-                        );
-                    }
-
-                    /*
-                     * 2. Longitud máxima
+                     * Sprint 4, regla 04: los espacios en blanco (al inicio, al
+                     * final o entre palabras) ya no son un error por sí solos.
+                     * Se eliminó FORMAT_UNNECESSARY_SPACES. El valor no se
+                     * modifica: el resto de reglas lo evalúan tal como llega.
+                     *
+                     * 1. Longitud máxima: cuenta caracteres (no bytes) distintos
+                     *    de espacios en blanco.
                      */
                     if (
                         isset($columnDefinition['max_length']) &&
                         is_string($value) &&
-                        mb_strlen($value) > $columnDefinition['max_length']
+                        $this->longitudSinEspacios($value) > $columnDefinition['max_length']
                     ) {
                         $maxLength = $columnDefinition['max_length'];
 
@@ -128,7 +114,7 @@ class FormatValidator implements ValidatorInterface
                     }
 
                     /*
-                     * 3. Tipo de dato
+                     * 2. Tipo de dato
                      */
                     $type = $columnDefinition['type'] ?? 'string';
 
@@ -144,7 +130,7 @@ class FormatValidator implements ValidatorInterface
                     );
 
                     /*
-                     * 4. Valores permitidos
+                     * 3. Valores permitidos
                      */
                     if (isset($columnDefinition['allowed_values'])) {
 
@@ -226,28 +212,11 @@ class FormatValidator implements ValidatorInterface
         }
     }
 
-    /**
-     * Mensaje específico según qué lado del valor tiene espacios, en vez
-     * de un mensaje genérico "contiene espacios al inicio o al final"
-     * (Sprint 4H.1). Solo se llama cuando el valor SÍ tiene contenido
-     * visible además de los espacios — un valor compuesto únicamente por
-     * espacios ya se descarta antes (ver Sprint 4H.2), por eso ese caso ya
-     * no se contempla aquí.
-     */
-    private function mensajeEspacios(string $columnName, string $value): string
+    /** Caracteres UTF-8 (no bytes) que no son espacios en blanco: "DE LA CRUZ" = 8. */
+    private function longitudSinEspacios(string $value): int
     {
-        $tieneEspacioInicio = $value !== ltrim($value);
-        $tieneEspacioFin = $value !== rtrim($value);
-
-        if ($tieneEspacioInicio && $tieneEspacioFin) {
-            return "El campo {$columnName} contiene espacios al inicio y al final.";
-        }
-
-        if ($tieneEspacioInicio) {
-            return "El campo {$columnName} contiene un espacio al inicio.";
-        }
-
-        return "El campo {$columnName} contiene un espacio al final.";
+        // UTF-8 inválido: preg_replace devuelve null; se cuenta el valor completo.
+        return mb_strlen(preg_replace('/' . CondicionPorFila::ESPACIOS . '+/u', '', $value) ?? $value);
     }
 
     /**

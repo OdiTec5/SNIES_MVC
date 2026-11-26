@@ -56,32 +56,16 @@ class FormatValidatorTest extends TestCase
         self::assertSame(0, $resultado->totalErrors());
     }
 
-    /** Caso 2: espacio al inicio. */
-    public function test_espacio_al_inicio_genera_error_con_mensaje_especifico(): void
+    /**
+     * Sprint 4, regla 04 (cambio funcional autorizado): los espacios al
+     * inicio, al final o entre palabras ya no son un error por sí solos.
+     * Antes estos tres casos esperaban FORMAT_UNNECESSARY_SPACES.
+     */
+    public function test_espacios_al_inicio_al_final_o_internos_no_generan_error(): void
     {
-        $resultado = $this->validar(' Juan');
-
-        self::assertSame(1, $resultado->totalErrors());
-        $error = $resultado->errors()[0];
-        self::assertSame('FORMAT_UNNECESSARY_SPACES', $error->code);
-        self::assertSame('El campo NOMBRE contiene un espacio al inicio.', $error->message);
-    }
-
-    /** Caso 3: espacio al final. */
-    public function test_espacio_al_final_genera_error_con_mensaje_especifico(): void
-    {
-        $resultado = $this->validar('Juan ');
-
-        self::assertSame(1, $resultado->totalErrors());
-        self::assertSame('El campo NOMBRE contiene un espacio al final.', $resultado->errors()[0]->message);
-    }
-
-    /** Espacio al inicio Y al final a la vez: mensaje distingue ambos lados. */
-    public function test_espacio_al_inicio_y_al_final_genera_mensaje_combinado(): void
-    {
-        $resultado = $this->validar(' Juan ');
-
-        self::assertSame('El campo NOMBRE contiene espacios al inicio y al final.', $resultado->errors()[0]->message);
+        foreach ([' Juan', 'Juan ', ' Juan ', 'Juan Carlos', "\tJuan\n"] as $valor) {
+            self::assertSame(0, $this->validar($valor)->totalErrors(), json_encode($valor));
+        }
     }
 
     /**
@@ -102,16 +86,22 @@ class FormatValidatorTest extends TestCase
         self::assertSame(0, $resultado->totalErrors());
     }
 
-    /** Caso 6: el error debe traer hoja, fila, celda, columna, valor y mensaje. */
+    /**
+     * Caso 6: el error debe traer hoja, fila, celda, columna, valor y mensaje.
+     * Sprint 4: el error de referencia pasa a ser de tipo (un número en una
+     * columna de texto), porque los espacios ya no generan error.
+     */
     public function test_error_incluye_celda_calculada_correctamente(): void
     {
-        $resultado = $this->validar(' Juan');
+        $resultado = new PrevalidationResult();
+        (new FormatValidator())->validate(['INSCRITO' => [['AÑO' => 2026, 'NOMBRE' => 123]]], $this->definicion(), $resultado);
         $error = $resultado->errors()[0];
 
+        self::assertSame('FORMAT_INVALID_TYPE', $error->code);
         self::assertSame('INSCRITO', $error->sheet);
         self::assertSame(2, $error->row);
         self::assertSame('NOMBRE', $error->column);
-        self::assertSame(' Juan', $error->value);
+        self::assertSame(123, $error->value);
         // NOMBRE es la 2a columna de la definición (AÑO=A, NOMBRE=B) -> B2.
         self::assertSame('B2', $error->cell);
     }
@@ -121,7 +111,7 @@ class FormatValidatorTest extends TestCase
     {
         $resultado = new PrevalidationResult();
         (new FormatValidator())->validate(
-            ['H' => [['A' => 'x', 'B' => 'x', 'C' => 'x', 'D' => 'x', 'E' => 'x', 'F' => ' con espacio ']]],
+            ['H' => [['A' => 'x', 'B' => 'x', 'C' => 'x', 'D' => 'x', 'E' => 'x', 'F' => 123]]],
             ['sheets' => [['name' => 'H', 'columns' => [['name' => 'F', 'type' => 'string']]]]],
             $resultado
         );
@@ -145,7 +135,8 @@ class FormatValidatorTest extends TestCase
                 ],
             ]]],
             // Como la entrega ExcelToDataAdapter: sin la columna B.
-            'datos' => ['H' => [1 => ['AÑO' => ' 2026', 'MOVILIDAD_POR_CONVENIO' => 'X', 'NOMBRE' => 'ABCD']]],
+            // Sprint 4: AÑO lleva un número en una columna de texto (antes, un espacio).
+            'datos' => ['H' => [1 => ['AÑO' => 2026, 'MOVILIDAD_POR_CONVENIO' => 'X', 'NOMBRE' => 'ABCD']]],
         ];
     }
 
@@ -161,7 +152,7 @@ class FormatValidatorTest extends TestCase
         (new FormatValidator($mapa))->validate($datos, $definicion, $resultado);
 
         self::assertSame([
-            ['FORMAT_UNNECESSARY_SPACES', 'AÑO', 'A3'],
+            ['FORMAT_INVALID_TYPE', 'AÑO', 'A3'],
             ['FORMAT_INVALID_VALUE', 'MOVILIDAD_POR_CONVENIO', 'C3'],
             ['FORMAT_MAX_LENGTH', 'NOMBRE', 'D3'],
         ], $this->celdas($resultado));
@@ -179,7 +170,7 @@ class FormatValidatorTest extends TestCase
         (new FormatValidator())->validate($datos, $definicion, $resultado);
 
         self::assertSame([
-            ['FORMAT_UNNECESSARY_SPACES', 'AÑO', 'A3'],
+            ['FORMAT_INVALID_TYPE', 'AÑO', 'A3'],
             ['FORMAT_INVALID_VALUE', 'MOVILIDAD_POR_CONVENIO', 'B3'],
             ['FORMAT_MAX_LENGTH', 'NOMBRE', 'C3'],
         ], $this->celdas($resultado));

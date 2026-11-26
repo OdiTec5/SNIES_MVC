@@ -90,17 +90,8 @@ class CompletenessValidator implements ValidatorInterface
 
                     $value = $row[$columnName];
 
-                    /*
-                     * Consideramos vacío:
-                     *
-                     * null
-                     * ""
-                     * espacios
-                     */
-                    if (
-                        $value === null ||
-                        (is_string($value) && trim($value) === '')
-                    ) {
+                    // Vacío: null, "" o solo espacios en blanco (también Unicode).
+                    if (CondicionPorFila::estaVacio($value)) {
                         if ($condicion !== null) {
                             $control = CondicionPorFila::columnaDeControl($condicion);
 
