@@ -66,7 +66,7 @@
                         </span>
                     </td>
                     <td>
-                        <a class="btn btn-secondary btn-sm" href="<?= e(url('plantillas/versiones/' . (int) $version['id'] . '/descargar')) ?>">Descargar</a>
+                        <a class="btn btn-secondary btn-sm" data-descarga href="<?= e(url('plantillas/versiones/' . (int) $version['id'] . '/descargar')) ?>">Descargar</a>
                         <a class="btn btn-secondary btn-sm" href="<?= e(url('plantillas/versiones/' . (int) $version['id'] . '/editar')) ?>">Editar</a>
 
                         <form method="post" action="<?= e(url('plantillas/versiones/' . (int) $version['id'] . '/estado')) ?>" class="btn-form">

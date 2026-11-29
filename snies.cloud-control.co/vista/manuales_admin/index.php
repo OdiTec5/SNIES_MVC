@@ -62,7 +62,7 @@ $manualesRutasDescarga = [
                         Última actualización: <?= e((string) $registro['fecha_publicacion']) ?>
                     </p>
                     <div class="card__actions">
-                        <a class="btn btn-secondary btn-sm" href="<?= e(url($manualesRutasDescarga[$documento['tipo']])) ?>">Descargar</a>
+                        <a class="btn btn-secondary btn-sm" data-descarga href="<?= e(url($manualesRutasDescarga[$documento['tipo']])) ?>">Descargar</a>
                     </div>
                 <?php else: ?>
                     <p class="card__meta">Todavía no se ha cargado ningún documento.</p>

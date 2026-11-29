@@ -48,7 +48,7 @@
                                 <p class="card__meta">Publicada: <?= e((string) $plantilla['fecha_publicacion']) ?></p>
                             <?php endif; ?>
                             <div class="card__actions">
-                                <a class="btn btn-primary btn-sm"
+                                <a class="btn btn-primary btn-sm" data-descarga
                                    href="<?= e(url('plantillas/versiones/' . (int) $plantilla['version_activa_id'] . '/descargar')) ?>">
                                     Descargar
                                 </a>

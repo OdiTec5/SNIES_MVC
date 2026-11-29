@@ -26,7 +26,7 @@
 
     <p>
         <a class="btn btn-primary" href="<?= e(url('participantes/crear')) ?>">+ Nuevo participante</a>
-        <a class="btn btn-secondary" href="<?= e(url('participantes/maestro/descargar')) ?>">Descargar maestro de participantes</a>
+        <a class="btn btn-secondary" data-descarga="nativa" href="<?= e(url('participantes/maestro/descargar')) ?>">Descargar maestro de participantes</a>
     </p>
     <p class="helper-text">
         La descarga genera una fotografía de solo lectura de todo el maestro en formato CSV (compatible

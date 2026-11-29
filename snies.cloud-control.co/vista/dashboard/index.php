@@ -223,7 +223,7 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
                 participantes y mensajería.
             </p>
             <div class="card__actions">
-                <a class="btn btn-primary btn-sm" href="<?= e(url('manuales/prevalidador')) ?>">Descargar</a>
+                <a class="btn btn-primary btn-sm" data-descarga href="<?= e(url('manuales/prevalidador')) ?>">Descargar</a>
             </div>
         </article>
 
@@ -232,7 +232,7 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
             <?php if ($manualValidacionDisponible): ?>
                 <p class="card__meta"><span class="badge badge-success">Disponible</span></p>
                 <div class="card__actions">
-                    <a class="btn btn-primary btn-sm" href="<?= e(url('manuales/validacion/descargar')) ?>">Descargar</a>
+                    <a class="btn btn-primary btn-sm" data-descarga href="<?= e(url('manuales/validacion/descargar')) ?>">Descargar</a>
                 </div>
             <?php else: ?>
                 <p class="card__meta"><span class="badge badge-muted">No disponible</span></p>
@@ -245,7 +245,7 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
             <?php if ($manualConceptosDisponible): ?>
                 <p class="card__meta"><span class="badge badge-success">Disponible</span></p>
                 <div class="card__actions">
-                    <a class="btn btn-primary btn-sm" href="<?= e(url('manuales/conceptos/descargar')) ?>">Descargar</a>
+                    <a class="btn btn-primary btn-sm" data-descarga href="<?= e(url('manuales/conceptos/descargar')) ?>">Descargar</a>
                 </div>
             <?php else: ?>
                 <p class="card__meta"><span class="badge badge-muted">No disponible</span></p>
@@ -284,7 +284,7 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
                                 </td>
                                 <td>
                                     <?php if ($documento['disponible']): ?>
-                                        <a class="btn btn-secondary btn-sm" href="<?= e(url($documento['ruta_descarga'])) ?>">Descargar</a>
+                                        <a class="btn btn-secondary btn-sm" data-descarga href="<?= e(url($documento['ruta_descarga'])) ?>">Descargar</a>
                                     <?php endif; ?>
                                     <?php if ($esAdmin): ?>
                                         <a class="btn btn-primary btn-sm" href="<?= e(url('admin/manuales')) ?>">
@@ -319,7 +319,7 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
                             <tr>
                                 <td><?= e((string) $tabla['titulo']) ?></td>
                                 <td>
-                                    <a class="btn btn-secondary btn-sm" href="<?= e(url('tablas-referencia/' . (int) $tabla['id'] . '/descargar')) ?>">Descargar</a>
+                                    <a class="btn btn-secondary btn-sm" data-descarga href="<?= e(url('tablas-referencia/' . (int) $tabla['id'] . '/descargar')) ?>">Descargar</a>
                                     <?php if ($esAdmin): ?>
                                         <a class="btn btn-primary btn-sm" href="<?= e(url('admin/tablas-referencia')) ?>">Administrar</a>
                                     <?php endif; ?>

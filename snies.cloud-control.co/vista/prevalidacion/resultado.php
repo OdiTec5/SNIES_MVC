@@ -83,7 +83,7 @@ $valorLegible = static function (?string $valor): string {
 
     <?php if ($estado === 'COMPLETADA'): ?>
         <p>
-            <a class="btn btn-primary"
+            <a class="btn btn-primary" data-descarga
                href="<?= e(url('cargas/' . (int) $carga['id'] . '/prevalidacion/descargar')) ?>">
                 Descargar archivo <?= $detalles === [] ? '' : 'con errores marcados ' ?>
             </a>

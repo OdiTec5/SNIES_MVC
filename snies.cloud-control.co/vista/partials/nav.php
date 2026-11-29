@@ -308,4 +308,5 @@ $navMisModulosActiva = $navEsActivo('/mis-modulos');
     </header>
     <script src="<?= e(url('assets/js/theme.js')) ?>"></script>
     <script src="<?= e(url('assets/js/sidebar.js')) ?>"></script>
+    <script src="<?= e(url('assets/js/descargas.js')) ?>?v=<?= asset_version('assets/js/descargas.js') ?>" defer></script>
 <?php endif; ?>

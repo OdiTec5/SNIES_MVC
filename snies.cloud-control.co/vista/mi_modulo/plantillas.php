@@ -49,7 +49,7 @@
 
                     <div class="card__actions">
                         <?php if ($plantilla['tiene_archivo_activo']): ?>
-                            <a class="btn btn-secondary btn-sm" href="<?= e(url('plantillas/versiones/' . (int) $plantilla['version_activa_id'] . '/descargar')) ?>">Descargar</a>
+                            <a class="btn btn-secondary btn-sm" data-descarga href="<?= e(url('plantillas/versiones/' . (int) $plantilla['version_activa_id'] . '/descargar')) ?>">Descargar</a>
                         <?php endif; ?>
                         <a class="btn btn-primary btn-sm" href="<?= e(url('mis-modulos/' . (int) $modulo['id'] . '/cargar?plantilla_id=' . (int) $plantilla['id'])) ?>">Cargar archivo</a>
                         <a class="btn btn-secondary btn-sm" href="<?= e(url('mis-modulos/' . (int) $modulo['id'] . '/cargas?plantilla_id=' . (int) $plantilla['id'])) ?>">Historial</a>

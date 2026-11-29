@@ -78,7 +78,7 @@ $badgePorEstado = static function (string $estado): string {
                     </td>
                     <td><?= e((string) $carga['created_at']) ?></td>
                     <td>
-                        <a class="btn btn-secondary btn-sm" href="<?= e(url('cargas/' . (int) $carga['id'] . '/descargar')) ?>">Descargar</a>
+                        <a class="btn btn-secondary btn-sm" data-descarga href="<?= e(url('cargas/' . (int) $carga['id'] . '/descargar')) ?>">Descargar</a>
                         <a class="btn btn-secondary btn-sm" href="<?= e(url('cargas/' . (int) $carga['id'] . '/prevalidaciones')) ?>">Historial</a>
 
                         <form method="post" action="<?= e(url('cargas/' . (int) $carga['id'] . '/prevalidar')) ?>" class="btn-form">

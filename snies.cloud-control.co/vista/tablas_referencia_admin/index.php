@@ -59,7 +59,7 @@
                 <?php endif; ?>
 
                 <div class="card__actions">
-                    <a class="btn btn-secondary btn-sm" href="<?= e(url('tablas-referencia/' . $id . '/descargar')) ?>">Descargar</a>
+                    <a class="btn btn-secondary btn-sm" data-descarga href="<?= e(url('tablas-referencia/' . $id . '/descargar')) ?>">Descargar</a>
                 </div>
 
                 <form method="post" action="<?= e(url('admin/tablas-referencia/' . $id . '/renombrar')) ?>" class="form-card">
