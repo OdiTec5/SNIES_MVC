@@ -537,22 +537,21 @@ class PrevalidacionController extends Controller
      */
     private function construirMotor(array $carga, ?MapaColumnas $mapa = null, ?array $identidad = null): PrevalidationEngine
     {
+        $periodoAnio = isset($carga['periodo_anio']) ? (int) $carga['periodo_anio'] : null;
+        $periodoSemestre = isset($carga['periodo_semestre']) ? (int) $carga['periodo_semestre'] : null;
+
         return (new PrevalidationEngine())
             ->addValidator(new StructureValidator($mapa, $identidad))
             ->addValidator(new StrictStructureValidator($mapa))
             ->addValidator(new RepeatedHeaderRowValidator())
-            ->addValidator(new CompletenessValidator($mapa))
+            ->addValidator(new CompletenessValidator($mapa, $periodoAnio, $periodoSemestre))
             ->addValidator(new FormatValidator($mapa))
             ->addValidator(new UniqueCodeValidator())
             ->addValidator(new ConsistencyValidator())
             ->addValidator(new CampoCondicionalValidator($mapa))
             ->addValidator(new ParticipantesValidator())
             ->addValidator(new ParticipanteDatosValidator())
-            ->addValidator(new PeriodoValidator(
-                isset($carga['periodo_anio']) ? (int) $carga['periodo_anio'] : null,
-                isset($carga['periodo_semestre']) ? (int) $carga['periodo_semestre'] : null,
-                $mapa,
-            ))
+            ->addValidator(new PeriodoValidator($periodoAnio, $periodoSemestre, $mapa))
             // Sprint 6.1: advertencias no bloqueantes (addWarning); al final,
             // sin efecto sobre los errores de los validadores anteriores.
             ->addValidator(new AdvertenciaDocumentalValidator());

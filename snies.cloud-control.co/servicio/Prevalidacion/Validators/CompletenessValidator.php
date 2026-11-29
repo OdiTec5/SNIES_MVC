@@ -14,9 +14,17 @@ class CompletenessValidator implements ValidatorInterface
      * `$mapa` (opcional) solo aporta la celda física exacta de los errores:
      * condicional (Sprint 3D) y original `COMPLETENESS_REQUIRED_EMPTY`
      * (INC-001). Sin mapa, o si la posición es ambigua, no llevan celda.
+     *
+     * Sprint 6.2: `$periodoAnio`/`$periodoSemestre` son el periodo de la
+     * carga (el mismo que recibe `PeriodoValidator`), solo para evaluar
+     * `required_from`. Sin periodo conocido no se exige: nunca se usa la
+     * fecha del servidor ni se supone un periodo.
      */
-    public function __construct(private readonly ?MapaColumnas $mapa = null)
-    {
+    public function __construct(
+        private readonly ?MapaColumnas $mapa = null,
+        private readonly ?int $periodoAnio = null,
+        private readonly ?int $periodoSemestre = null,
+    ) {
     }
 
     public function validate(
@@ -71,10 +79,13 @@ class CompletenessValidator implements ValidatorInterface
                      * exactamente el original.
                      */
                     $condicion = $columnDefinition['required_when'] ?? null;
+                    $desde = $columnDefinition['required_from'] ?? null;
 
-                    $required = $condicion !== null
-                        ? CondicionPorFila::cumple($condicion, $row)
-                        : ($columnDefinition['required'] ?? false);
+                    $required = match (true) {
+                        $condicion !== null => CondicionPorFila::cumple($condicion, $row),
+                        $desde !== null => $this->exigibleDesde($desde),
+                        default => $columnDefinition['required'] ?? false,
+                    };
 
                     if (!$required) {
                         continue;
@@ -121,7 +132,9 @@ class CompletenessValidator implements ValidatorInterface
                                 row: $excelRow,
                                 column: $columnName,
                                 value: $value,
-                                message: "El campo obligatorio {$columnName} está vacío.",
+                                message: $desde !== null
+                                    ? "El campo {$columnName} es obligatorio a partir del periodo {$desde['anio']}-{$desde['semestre']} y está vacío."
+                                    : "El campo obligatorio {$columnName} está vacío.",
                                 cell: $this->mapa?->celda($sheetName, $columnName, $excelRow),
                             )
                         );
@@ -129,5 +142,20 @@ class CompletenessValidator implements ValidatorInterface
                 }
             }
         }
+    }
+
+    /**
+     * Sprint 6.2: el periodo de la carga es igual o posterior al periodo
+     * desde el que la nota exige el campo (año, y semestre dentro del año).
+     *
+     * @param array{anio: int, semestre: int} $desde
+     */
+    private function exigibleDesde(array $desde): bool
+    {
+        if ($this->periodoAnio === null || $this->periodoSemestre === null) {
+            return false;
+        }
+
+        return [$this->periodoAnio, $this->periodoSemestre] >= [$desde['anio'], $desde['semestre']];
     }
 }

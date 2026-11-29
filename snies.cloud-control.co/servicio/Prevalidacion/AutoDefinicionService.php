@@ -32,7 +32,9 @@ use Servicio\Prevalidacion\Excel\PlantillaMetadataReader;
  *   usado y probado para construir `InscritosTemplate` a mano — ver su
  *   docblock). Una columna sin comentario, o cuyo comentario no contiene
  *   la palabra "obligat(a/o)rio", queda `required => false`: nunca se
- *   inventa una obligatoriedad que el archivo no declara.
+ *   inventa una obligatoriedad que el archivo no declara. Desde el Sprint
+ *   6.2, si la nota es condicional según la clasificación documental
+ *   (`ObligatoriedadDocumental`), tampoco es obligatoria absoluta.
  *
  * Qué SÍ se deriva desde el sprint "Nuevas reglas de validación para
  * Investigación, Internacionalización, Extensión y Bienestar":
@@ -139,11 +141,13 @@ class AutoDefinicionService
             $columnas = [];
 
             foreach ($encabezados as $nombreColumna) {
-                $columna = [
+                // Sprint 6.2: una nota «Obligatorio…» con condición documentada
+                // no es obligatoriedad absoluta (ver ObligatoriedadDocumental).
+                $columna = ObligatoriedadDocumental::aplicar([
                     'name' => $nombreColumna,
                     'required' => (bool) ($metadata[$nombreColumna]['required'] ?? false),
                     'read_as' => 'text',
-                ];
+                ], (string) $nombreHoja);
 
                 $maxLength = $metadata[$nombreColumna]['max_length'] ?? null;
 

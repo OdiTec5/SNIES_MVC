@@ -69,6 +69,11 @@ class PlantillaMetadataReaderTest extends TestCase
             'Obligatario, numérico (2). Tipo de dato. Los valores válidos son: | 1 Opción uno | 2 Opción dos | 3 Opción tres'
         );
 
+        // CAMPO_J: nota condicional real (Sprint 6.2). El lector la informa
+        // literalmente; la clasificación vive en ObligatoriedadDocumental.
+        $sheet->setCellValue('J1', 'CAMPO_J');
+        $sheet->getComment('J1')->getText()->createTextRun('Obligatorio para fuente internacional, numérico (3). País financiador.');
+
         $this->ruta = sys_get_temp_dir() . '/phpunit_metadata_' . uniqid() . '.xlsx';
         (new Xlsx($spreadsheet))->save($this->ruta);
     }
@@ -99,6 +104,19 @@ class PlantillaMetadataReaderTest extends TestCase
 
         self::assertNull($meta['CAMPO_D']['required']);
         self::assertNull($meta['CAMPO_D']['comentario']);
+    }
+
+    /**
+     * Sprint 6.2: el lector no interpreta condiciones (sin heurística de
+     * calificadores); conserva la señal de la nota y la longitud.
+     */
+    public function test_nota_condicional_se_informa_literalmente_con_su_longitud(): void
+    {
+        $meta = (new PlantillaMetadataReader())->leerObligatoriedadDeEncabezados($this->ruta, 'HOJA');
+
+        self::assertTrue($meta['CAMPO_J']['required']);
+        self::assertSame(3, $meta['CAMPO_J']['max_length']);
+        self::assertStringStartsWith('Obligatorio para fuente internacional', (string) $meta['CAMPO_J']['comentario']);
     }
 
     /** Hallazgo real (plantilla "Cupos proyectados"): "obligat" no siempre está al inicio del comentario. */

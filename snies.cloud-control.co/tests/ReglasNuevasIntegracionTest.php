@@ -421,7 +421,11 @@ class ReglasNuevasIntegracionTest extends TestCase
         ]));
 
         self::assertContains('COMPLETENESS_REQUIRED_EMPTY|PROY_INVEST_FTE_INTERNACIONAL|2|ID_FUENTE_INTERNACIONAL', $this->errores($resultado));
-        self::assertContains('COMPLETENESS_REQUIRED_EMPTY|PROY_INVEST_FTE_INTERNACIONAL|2|ID_PAIS_FINANCIADOR', $this->errores($resultado));
+        // Sprint 6.2 (D-02): ID_PAIS_FINANCIADOR es condicional documental de clase A; su
+        // required_when llega en el Sprint 6.3. R03 sigue sin aplicarse en esta hoja.
+        self::assertArrayNotHasKey('required_when', $columnas['ID_PAIS_FINANCIADOR']);
+        self::assertSame('A', $columnas['ID_PAIS_FINANCIADOR']['condicional_documental']);
+        self::assertNotContains('COMPLETENESS_REQUIRED_EMPTY|PROY_INVEST_FTE_INTERNACIONAL|2|ID_PAIS_FINANCIADOR', $this->errores($resultado));
     }
 
     public function test_bienestar_con_encabezado_alternativo_conserva_el_comportamiento_original(): void
@@ -436,7 +440,11 @@ class ReglasNuevasIntegracionTest extends TestCase
 
         $resultado = $this->prevalidar($definicion, $this->escribirCarga($definicion, ['ACTIVIDAD_BIENESTAR' => [[]]]));
 
-        self::assertContains('COMPLETENESS_REQUIRED_EMPTY|ACTIVIDAD_BIENESTAR|2|ID_PAIS_FINANCIADOR', $this->errores($resultado));
+        // ID_FUENTE_INTERNACIONAL es de clase C (sin cambios en 6.2): sigue obligatoria y R03 no se aplica.
+        self::assertContains('COMPLETENESS_REQUIRED_EMPTY|ACTIVIDAD_BIENESTAR|2|ID_FUENTE_INTERNACIONAL', $this->errores($resultado));
+        // Sprint 6.2 (D-02): ID_PAIS_FINANCIADOR es condicional de clase A, pendiente del Sprint 6.3.
+        self::assertSame('A', $columnas['ID_PAIS_FINANCIADOR']['condicional_documental']);
+        self::assertNotContains('COMPLETENESS_REQUIRED_EMPTY|ACTIVIDAD_BIENESTAR|2|ID_PAIS_FINANCIADOR', $this->errores($resultado));
     }
 
     // ===================== Equivalencia verificada (D8): Consultoría, varias hojas =====================

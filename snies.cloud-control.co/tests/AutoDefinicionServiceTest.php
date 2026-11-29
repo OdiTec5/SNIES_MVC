@@ -121,7 +121,11 @@ class AutoDefinicionServiceTest extends TestCase
         self::assertArrayHasKey('ID_TIPO_DOCUMENTO', $columnas);
         self::assertTrue($columnas['ID_TIPO_DOCUMENTO']['required']);
         self::assertTrue($columnas['NUM_DOCUMENTO']['required']);
-        self::assertTrue($columnas['TELEFONO_CONTACTO']['required']);
+        // Sprint 6.2: «Obligatorio para admitidos de IES públicas…» es condicional (clase B).
+        self::assertFalse($columnas['TELEFONO_CONTACTO']['required']);
+        self::assertSame('B', $columnas['TELEFONO_CONTACTO']['condicional_documental']);
+        self::assertSame(['anio' => 2022, 'semestre' => 1], $columnas['ID_ESTRATO']['required_from']);
+        self::assertSame(1, $columnas['ID_ESTRATO']['max_length'], 'La longitud se conserva.');
         self::assertFalse($columnas['AÑO']['required'], 'AÑO es opcional según su comentario real, igual que en Inscritos.');
 
         foreach ($columnas as $columna) {
@@ -333,13 +337,14 @@ class AutoDefinicionServiceTest extends TestCase
         self::assertNotNull($definicion);
 
         // Fila 1: válida (todos los campos obligatorios reales presentes).
-        // Fila 2: ID_MUNICIPIO (obligatorio real) vacío; AÑO (opcional real) también vacío.
+        // Fila 2: PRO_CONSECUTIVO (obligatorio real) vacío; AÑO (opcional real) también vacío;
+        // ID_MUNICIPIO vacío: desde el Sprint 6.2 es condicional (clase B), no se reporta.
         $datosCrudos = [
             'ADMITIDO' => [
                 'headers' => ['AÑO', 'SEMESTRE', 'ID_TIPO_DOCUMENTO', 'NUM_DOCUMENTO', 'PRO_CONSECUTIVO', 'ID_MUNICIPIO', 'TELEFONO_CONTACTO', 'EMAIL_PERSONAL', 'FECHA_NACIMIENTO', 'ID_ESTRATO', 'ID_BENEFICIARIO_LEY_VETERANOS'],
                 'rows' => [
                     [2024, 1, 'CC', '1000000001', 123456, 8001, '3000000000', 'a@b.com', '01/01/2000', 2, 1],
-                    [null, 1, 'CC', '1000000002', 123456, null, '3000000000', 'a@b.com', '01/01/2000', 2, 1],
+                    [null, 1, 'CC', '1000000002', null, null, '3000000000', 'a@b.com', '01/01/2000', 2, 1],
                 ],
             ],
         ];
@@ -359,7 +364,8 @@ class AutoDefinicionServiceTest extends TestCase
 
         $codigos = array_map(static fn ($e) => $e->code . ':' . $e->column, $resultado->errors());
 
-        self::assertContains('COMPLETENESS_REQUIRED_EMPTY:ID_MUNICIPIO', $codigos, 'El campo obligatorio real vacío debe reportarse.');
+        self::assertContains('COMPLETENESS_REQUIRED_EMPTY:PRO_CONSECUTIVO', $codigos, 'El campo obligatorio real vacío debe reportarse.');
+        self::assertNotContains('COMPLETENESS_REQUIRED_EMPTY:ID_MUNICIPIO', $codigos, 'Condicional documental (clase B): no es obligatorio absoluto.');
 
         foreach ($codigos as $codigo) {
             self::assertStringNotContainsString('AÑO', $codigo, 'AÑO es opcional: no debe reportarse vacío como error.');

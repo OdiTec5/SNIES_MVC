@@ -254,6 +254,10 @@ class CoberturaCatalogoTest extends TestCase
 
                 $agregar($vacia, match (true) {
                     isset($columna['required_when']) => 'COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY',
+                    // Sprint 6.2: exigible si el periodo de la carga (2026-1, prevalidarRuta) alcanza el de inicio.
+                    isset($columna['required_from']) => [2026, 1] >= [$columna['required_from']['anio'], $columna['required_from']['semestre']]
+                        ? 'COMPLETENESS_REQUIRED_EMPTY'
+                        : null,
                     (bool) ($columna['required'] ?? false) => 'COMPLETENESS_REQUIRED_EMPTY',
                     default => null,
                 }, $columna);
