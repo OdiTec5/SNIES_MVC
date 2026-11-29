@@ -211,8 +211,14 @@ class DefinicionesPorPlantilla
 
     private static function conReglas(array $definicion, ?string $slug, ?string $moduloSlug): array
     {
-        return ReglasNegocioDefinicion::aplicar(
-            TransversalParticipantesSaneador::sanear($definicion, $slug),
+        // Sprint 6.1: las advertencias documentales van después de las
+        // reglas, porque solo aplican donde la regla local está activa.
+        return AdvertenciasDocumentales::aplicar(
+            ReglasNegocioDefinicion::aplicar(
+                TransversalParticipantesSaneador::sanear($definicion, $slug),
+                $moduloSlug,
+                $slug
+            ),
             $moduloSlug,
             $slug
         );

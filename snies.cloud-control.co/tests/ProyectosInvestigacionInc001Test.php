@@ -25,6 +25,9 @@ class ProyectosInvestigacionInc001Test extends TestCase
 {
     use LibroOficialTrait;
 
+    /** Sprint 6.1: advertencias de la última ejecución real del controlador. */
+    private int $advertenciasUltimaEjecucion = 0;
+
     private \PDO $pdo;
 
     private string $marca;
@@ -157,11 +160,17 @@ class ProyectosInvestigacionInc001Test extends TestCase
         $p = $this->ultimaPrevalidacion($carga);
         self::assertNotFalse($p);
         self::assertSame('COMPLETADA', $p['estado']);
+        $detalles = (new PrevalidationResultService())->detalles((int) $p['id']);
+        // Sprint 6.1: las advertencias se cuentan aparte y no cambian el estado.
+        $advertencias = array_values(array_filter($detalles, static fn ($d) => $d['tipo'] === 'advertencia'));
         $claves = array_map(
             static fn ($d) => "{$d['codigo']}|{$d['hoja']}|" . ($d['fila'] ?? '-') . '|' . ($d['columna'] ?? '-'),
-            (new PrevalidationResultService())->detalles((int) $p['id'])
+            array_values(array_filter($detalles, static fn ($d) => $d['tipo'] === 'error'))
         );
         self::assertSame(count($claves), (int) $p['total_errores']);
+        self::assertSame(count($advertencias), (int) $this->pdo->query("SELECT total_advertencias FROM prevalidaciones WHERE id = {$p['id']}")->fetchColumn());
+        self::assertSame($advertencias === [] ? [] : ['ADV_PERIODO_ABIERTO_HECAA'], array_values(array_unique(array_column($advertencias, 'codigo'))));
+        $this->advertenciasUltimaEjecucion = count($advertencias);
         self::assertSame($claves === [] ? 'Prevalidada' : 'Con errores', $this->estado($carga));
         sort($claves);
 
@@ -178,6 +187,7 @@ class ProyectosInvestigacionInc001Test extends TestCase
         self::assertCount(10, $hojas);
 
         self::assertSame([], $this->ejecutarYLeer($base, $version), 'Una definición válida no rechaza sus hojas.');
+        self::assertSame(8, $this->advertenciasUltimaEjecucion, 'Sprint 6.1: cero errores y 8 advertencias (hojas del piloto): Prevalidada.');
 
         $obligatoria = static fn (array $h) => array_values(array_filter($h['columns'], static fn ($c) => ($c['required'] ?? false) && !($c['unique_within_sheet'] ?? false)))[0]['name'];
         $todas = $base;
@@ -221,9 +231,21 @@ class ProyectosInvestigacionInc001Test extends TestCase
         self::assertSame([...array_keys($base), 'Errores'], $wb->getSheetNames());
 
         foreach ($detalles as $d) {
+            if ($d['tipo'] === 'advertencia') {
+                // Sprint 6.1: advertencia general de hoja, sin coordenadas inventadas.
+                self::assertSame([null, null], [$d['fila'], $d['celda']]);
+                continue;
+            }
+
             self::assertNotNull($d['celda']);
             self::assertSame(Fill::FILL_SOLID, $wb->getSheetByName($d['hoja'])->getStyle($d['celda'])->getFill()->getFillType(), $d['hoja']);
         }
+
+        self::assertSame(
+            count($detalles),
+            count(array_filter(array_slice($wb->getSheetByName('Errores')->toArray(null, false, false, false), 1), static fn ($f) => $f[0] !== null)),
+            'Errores y advertencias en la única hoja Errores.'
+        );
 
         self::assertSame('123', (string) $wb->getSheetByName('INFO')->getCell('B4')->getValue());
 

@@ -858,16 +858,22 @@ class ReglasNuevasIntegracionTest extends TestCase
         self::assertSame('COMPLETADA', $prevalidacion['estado']);
 
         $detalles = (new PrevalidationResultService())->detalles((int) $prevalidacion['id']);
+        $errores = array_values(array_filter($detalles, static fn ($d) => $d['tipo'] === 'error'));
         // Columnas físicas: J y O sin encabezado -> CODIGO_CONVENIO en K, ID_PAIS_FINANCIADOR en P.
         self::assertSame(
             [
                 ['COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY', $hoja, 2, 'K2', 'CODIGO_CONVENIO'],
                 ['COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY', $hoja, 4, 'P4', 'ID_PAIS_FINANCIADOR'],
             ],
-            array_map(static fn ($d) => [$d['codigo'], $d['hoja'], (int) $d['fila'], $d['celda'], $d['columna']], $detalles),
+            array_map(static fn ($d) => [$d['codigo'], $d['hoja'], (int) $d['fila'], $d['celda'], $d['columna']], $errores),
             'Con el módulo transmitido no aparecen los falsos errores originales (fila 3 con N, filas sin fuente).'
         );
         self::assertSame(2, (int) $prevalidacion['total_errores']);
+        // Sprint 6.1: la hoja está en el piloto de periodo abierto (manual 9.1): una advertencia general, sin coordenadas.
+        self::assertSame(
+            [['advertencia', 'ADV_PERIODO_ABIERTO_HECAA', $hoja, null, null]],
+            array_values(array_map(static fn ($d) => [$d['tipo'], $d['codigo'], $d['hoja'], $d['fila'], $d['celda']], array_filter($detalles, static fn ($d) => $d['tipo'] !== 'error')))
+        );
 
         $estado = $pdo->prepare('SELECT e.nombre FROM cargas c JOIN estados e ON e.id = c.estado_id WHERE c.id = :id');
         $estado->execute(['id' => $cargaId]);

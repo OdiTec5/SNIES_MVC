@@ -320,9 +320,13 @@ class ReglasNegocioDefinicionTest extends TestCase
         $resuelta = DefinicionesPorPlantilla::resolverParaPrevalidar('relacion', 'Inscritos - relación de inscritos', null, 'estudiantil');
 
         // INC-001: lo único que se añade es la marca estructural (hojas, columnas e INFO).
+        // Sprint 6.1: y la advertencia documental de periodo abierto (manual 3.1), que no toca columnas ni relaciones.
+        $sinAdvertencias = $resuelta['definicion'];
+        self::assertSame(['ADV_PERIODO_ABIERTO_HECAA'], array_column($sinAdvertencias['sheets'][0]['advertencias'] ?? [], 'id'));
+        unset($sinAdvertencias['sheets'][0]['advertencias']);
         self::assertSame(
             EstructuraOficialDefinicion::marcar(TransversalParticipantesSaneador::sanear(RelacionInscritosTemplate::get(), 'relacion')),
-            $resuelta['definicion']
+            $sinAdvertencias
         );
         self::assertSame(['INSCRITO', 'INFO'], array_column($resuelta['definicion']['sheets'], 'name'));
 

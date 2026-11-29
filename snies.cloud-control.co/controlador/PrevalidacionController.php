@@ -24,6 +24,7 @@ use Servicio\Prevalidacion\PrevalidationEngine;
 use Servicio\Prevalidacion\PrevalidationResult;
 use Servicio\Prevalidacion\PrevalidationResultService;
 use Servicio\Prevalidacion\TransversalParticipantesSaneador;
+use Servicio\Prevalidacion\Validators\AdvertenciaDocumentalValidator;
 use Servicio\Prevalidacion\Validators\CampoCondicionalValidator;
 use Servicio\Prevalidacion\Validators\CompletenessValidator;
 use Servicio\Prevalidacion\Validators\ConsistencyValidator;
@@ -492,7 +493,11 @@ class PrevalidacionController extends Controller
             ob_end_clean();
         }
 
-        $nombreDescarga = $this->nombreDescargaAnotado((string) $carga['nombre_archivo_original']);
+        $nombreDescarga = $this->nombreDescargaAnotado(
+            (string) $carga['nombre_archivo_original'],
+            (int) ($prevalidacion['total_errores'] ?? 0),
+            (int) ($prevalidacion['total_advertencias'] ?? 0)
+        );
 
         header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         header('Content-Length: ' . (string) filesize($rutaDestino));
@@ -504,7 +509,12 @@ class PrevalidacionController extends Controller
         exit;
     }
 
-    private function nombreDescargaAnotado(string $nombreOriginal): string
+    /**
+     * Sprint 6.1: el sufijo refleja los contadores persistidos. Solo
+     * advertencias: `_con_advertencias`; con algún error, o sin hallazgos
+     * (comportamiento anterior), `_con_errores`.
+     */
+    private function nombreDescargaAnotado(string $nombreOriginal, int $totalErrores = 0, int $totalAdvertencias = 0): string
     {
         $nombre = basename($nombreOriginal);
         $extension = pathinfo($nombre, PATHINFO_EXTENSION);
@@ -512,8 +522,9 @@ class PrevalidacionController extends Controller
 
         $baseSeguro = preg_replace('/[^A-Za-z0-9._-]/', '_', $base);
         $baseSeguro = $baseSeguro !== null && $baseSeguro !== '' ? $baseSeguro : 'archivo';
+        $sufijo = $totalErrores === 0 && $totalAdvertencias > 0 ? '_con_advertencias.' : '_con_errores.';
 
-        return $baseSeguro . '_con_errores.' . ($extension !== '' ? $extension : 'xlsx');
+        return $baseSeguro . $sufijo . ($extension !== '' ? $extension : 'xlsx');
     }
 
     /**
@@ -541,7 +552,10 @@ class PrevalidacionController extends Controller
                 isset($carga['periodo_anio']) ? (int) $carga['periodo_anio'] : null,
                 isset($carga['periodo_semestre']) ? (int) $carga['periodo_semestre'] : null,
                 $mapa,
-            ));
+            ))
+            // Sprint 6.1: advertencias no bloqueantes (addWarning); al final,
+            // sin efecto sobre los errores de los validadores anteriores.
+            ->addValidator(new AdvertenciaDocumentalValidator());
     }
 
     /**

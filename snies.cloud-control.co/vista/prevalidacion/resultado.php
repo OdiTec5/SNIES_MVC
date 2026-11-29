@@ -5,6 +5,9 @@
 /** @var string $origenDefinicion 'curada'|'auto'|'ninguna' */
 /** @var bool $tieneValidacionTransversalActiva */
 $estado = (string) $prevalidacion['estado'];
+// Sprint 6.1: contadores independientes; las advertencias no cambian el estado.
+$totalErrores = (int) $prevalidacion['total_errores'];
+$totalAdvertencias = (int) $prevalidacion['total_advertencias'];
 $badgeEstado = match ($estado) {
     'COMPLETADA' => ((int) $prevalidacion['total_errores']) === 0 ? 'badge-success' : 'badge-danger',
     'ERROR_TECNICO' => 'badge-danger',
@@ -75,8 +78,14 @@ $valorLegible = static function (?string $valor): string {
                 <td><?= $prevalidacion['duracion_ms'] !== null ? e((string) $prevalidacion['duracion_ms']) . ' ms' : '-' ?></td>
             </tr>
             <?php if ($estado === 'COMPLETADA'): ?>
-                <tr><th>Errores</th><td><?= (int) $prevalidacion['total_errores'] ?></td></tr>
-                <tr><th>Advertencias</th><td><?= (int) $prevalidacion['total_advertencias'] ?></td></tr>
+                <tr>
+                    <th>Errores</th>
+                    <td><span class="badge <?= $totalErrores > 0 ? 'badge-danger' : 'badge-success' ?>"><?= $totalErrores ?></span></td>
+                </tr>
+                <tr>
+                    <th>Advertencias</th>
+                    <td><span class="badge <?= $totalAdvertencias > 0 ? 'badge-warning' : 'badge-muted' ?>"><?= $totalAdvertencias ?></span></td>
+                </tr>
             <?php endif; ?>
         </table>
     </div>
@@ -85,7 +94,7 @@ $valorLegible = static function (?string $valor): string {
         <p>
             <a class="btn btn-primary" data-descarga
                href="<?= e(url('cargas/' . (int) $carga['id'] . '/prevalidacion/descargar')) ?>">
-                Descargar archivo <?= $detalles === [] ? '' : 'con errores marcados ' ?>
+                Descargar archivo <?= $totalErrores > 0 ? 'con errores marcados ' : ($totalAdvertencias > 0 ? 'con advertencias marcadas ' : '') ?>
             </a>
         </p>
     <?php endif; ?>
@@ -101,6 +110,17 @@ $valorLegible = static function (?string $valor): string {
     <?php elseif ($detalles === []): ?>
         <p class="alert alert-success">El archivo no presentó errores ni advertencias según las validaciones implementadas.</p>
     <?php else: ?>
+        <?php if ($totalAdvertencias > 0): ?>
+            <div class="alert alert-warning" role="note">
+                <?php if ($totalErrores === 0): ?>
+                    <p>No se encontraron errores en las validaciones locales.</p>
+                <?php endif; ?>
+                <p>
+                    Las advertencias no impiden la prevalidación local. Las comprobaciones pendientes deberán
+                    realizarse en el SNIES oficial. La prevalidación local no equivale a la aceptación del Ministerio.
+                </p>
+            </div>
+        <?php endif; ?>
         <h2 class="section-title">Detalle</h2>
         <div class="table-wrap">
             <table class="table">
@@ -121,7 +141,7 @@ $valorLegible = static function (?string $valor): string {
                 <?php foreach ($detalles as $detalle): ?>
                     <tr>
                         <td>
-                            <span class="badge <?= $detalle['tipo'] === 'error' ? 'badge-danger' : 'badge-muted' ?>">
+                            <span class="badge <?= $detalle['tipo'] === 'error' ? 'badge-danger' : ($detalle['tipo'] === 'advertencia' ? 'badge-warning' : 'badge-muted') ?>">
                                 <?= e((string) $detalle['tipo']) ?>
                             </span>
                         </td>

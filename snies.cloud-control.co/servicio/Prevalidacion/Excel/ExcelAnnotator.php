@@ -182,8 +182,18 @@ class ExcelAnnotator
             return;
         }
 
-        $ultimo = $hallazgos[count($hallazgos) - 1];
-        $color = ($ultimo['tipo'] ?? 'error') === 'advertencia' ? self::COLOR_ADVERTENCIA : self::COLOR_ERROR;
+        // Sprint 6.1: el color lo decide el hallazgo más grave, no el orden en
+        // que llegaron. Un error activo siempre deja la celda en rojo; solo
+        // advertencias, en amarillo. Los mensajes van primero los errores.
+        $hayError = false;
+
+        foreach ($hallazgos as $hallazgo) {
+            $hayError = $hayError || ($hallazgo['tipo'] ?? 'error') !== 'advertencia';
+        }
+
+        $color = $hayError ? self::COLOR_ERROR : self::COLOR_ADVERTENCIA;
+        usort($hallazgos, static fn (array $a, array $b): int
+            => (($a['tipo'] ?? 'error') === 'advertencia') <=> (($b['tipo'] ?? 'error') === 'advertencia'));
         $relleno = $hoja->getStyle($celda)->getFill();
         $original = $this->codificarRelleno($relleno);
 
