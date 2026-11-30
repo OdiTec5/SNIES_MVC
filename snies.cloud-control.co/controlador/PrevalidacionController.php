@@ -16,6 +16,7 @@ use Servicio\Prevalidacion\DefinicionesPorPlantilla;
 use Servicio\Prevalidacion\EstructuraOficialDefinicion;
 use Servicio\Prevalidacion\Excel\DuplicateHeaderDetector;
 use Servicio\Prevalidacion\Excel\ExcelAnnotator;
+use Servicio\Prevalidacion\Excel\ExcelLimiteException;
 use Servicio\Prevalidacion\Excel\ExcelReadException;
 use Servicio\Prevalidacion\Excel\ExcelReader;
 use Servicio\Prevalidacion\Excel\ExcelToDataAdapter;
@@ -40,8 +41,15 @@ use Servicio\PruebaLoggerService;
 
 class PrevalidacionController extends Controller
 {
+    /** LIB-C (PER-002): mensajes al usuario, sin detalles técnicos internos. */
+    private const MENSAJE_ERROR_INTERNO = 'Se produjo un error interno al procesar el archivo. El detalle técnico quedó registrado para el administrador.';
+    private const MENSAJE_INTERRUPCION = 'La prevalidación se interrumpió porque el procesamiento superó los recursos disponibles. Intente con un archivo más pequeño o comuníquese con el administrador.';
+
     public function ejecutar(string $id): void
     {
+        // LIB-C (PER-002): ni trazas ni rutas físicas en la respuesta, también con APP_DEBUG.
+        ini_set('display_errors', '0');
+
         require_permission('prevalidacion.ejecutar');
         $this->verifyCsrfOrFail();
 
@@ -127,6 +135,38 @@ class PrevalidacionController extends Controller
         $rutaAbsoluta = $storage->absolutePath($carga['archivo_path']);
         $inicioMicrotime = microtime(true);
 
+        // LIB-C (PER-002): si el proceso termina de forma fatal (memoria o
+        // tiempo agotados) antes de cerrar la ejecución, se intenta dejarla en
+        // ERROR_TECNICO y la carga en «Pendiente» para que no quede «En proceso».
+        // Es una protección complementaria: los límites preventivos de
+        // ExcelReader evitan llegar a ese punto.
+        $cerrada = false;
+        register_shutdown_function(function () use (&$cerrada, $cargaId, $prevalidacionId): void {
+            $error = error_get_last();
+
+            if ($cerrada || $error === null || !in_array($error['type'], [E_ERROR, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) {
+                return;
+            }
+
+            try {
+                $this->cerrarConErrorTecnico(
+                    $cargaId,
+                    $prevalidacionId,
+                    null,
+                    self::MENSAJE_INTERRUPCION,
+                    new \RuntimeException('Terminación fatal: ' . $error['message'])
+                );
+            } catch (\Throwable) {
+                // Sin recursos para registrar: la carga queda como la dejó el proceso.
+            }
+
+            // El usuario vuelve al resultado (que ya muestra el error técnico) en vez de una página vacía.
+            if (!headers_sent()) {
+                http_response_code(302);
+                header('Location: ' . url('cargas/' . $cargaId . '/prevalidacion'));
+            }
+        });
+
         try {
             $hojasCrudas = (new ExcelReader())->read($rutaAbsoluta);
 
@@ -164,39 +204,29 @@ class PrevalidacionController extends Controller
                 $resultado = $this->construirMotor($carga, $mapa, EstructuraOficialDefinicion::identidad($hojasCrudas))
                     ->validate($datos, $definicion);
             }
+
+            $resultService->completar($prevalidacionId, $resultado, $inicioMicrotime);
         } catch (ExcelReadException $e) {
-            $estadoPendiente = $cargaService->buscarEstadoPorNombre('Pendiente');
-            $cargaService->actualizarEstado($cargaId, $estadoPendiente['id']);
+            // Incluye ExcelLimiteException (LIB-C): mensaje redactado para el usuario.
+            $cerrada = true;
+            $this->cerrarConErrorTecnico($cargaId, $prevalidacionId, $carga, $e->getMessage(), $e, (int) $user['id']);
+            redirect('/cargas/' . $cargaId . '/prevalidacion');
 
-            $resultService->registrarErrorTecnico($prevalidacionId, $e->getMessage());
-            $this->registrarErrorTecnicoEnLog($cargaId, $e);
-
-            ActivityLogger::log((int) $user['id'], 'prevalidacion_error_tecnico', 'cargas', $cargaId);
-            PruebaLoggerService::error('prevalidacion', 'ejecutar.error_tecnico', [
-                'carga_id' => $cargaId,
-                'prevalidacion_id' => $prevalidacionId,
-                'usuario_id' => (int) $user['id'],
-                'mensaje' => $e->getMessage(),
-            ]);
-
-            (new MensajeService())->enviarDelSistema(
-                (int) $carga['user_id'],
-                'Error técnico en la prevalidación',
-                'Se produjo un error técnico al prevalidar el archivo "'
-                . $carga['nombre_archivo_original'] . '": ' . $e->getMessage()
-                . '. Puede intentar prevalidar de nuevo o comunicarse con el administrador.'
-            );
-
+            return;
+        } catch (\Throwable $e) {
+            // LIB-C (PER-002): cualquier otro fallo deja la ejecución cerrada; al
+            // usuario solo se le muestra un mensaje genérico (sin rutas ni trazas).
+            $cerrada = true;
+            $this->cerrarConErrorTecnico($cargaId, $prevalidacionId, $carga, self::MENSAJE_ERROR_INTERNO, $e, (int) $user['id']);
             redirect('/cargas/' . $cargaId . '/prevalidacion');
 
             return;
         }
 
-        $resultService->completar($prevalidacionId, $resultado, $inicioMicrotime);
-
         $nombreEstadoFinal = $resultado->isValid() ? 'Prevalidada' : 'Con errores';
         $estadoFinal = $cargaService->buscarEstadoPorNombre($nombreEstadoFinal);
         $cargaService->actualizarEstado($cargaId, $estadoFinal['id']);
+        $cerrada = true;
 
         ActivityLogger::log((int) $user['id'], 'prevalidacion_finalizada', 'cargas', $cargaId);
         PruebaLoggerService::info('prevalidacion', 'ejecutar.finalizada', [
@@ -412,6 +442,10 @@ class PrevalidacionController extends Controller
      */
     public function descargarAnotado(string $cargaId, ?string $prevalidacionId = null): void
     {
+        // LIB-C (PER-002): ningún aviso técnico puede mezclarse con el archivo ni
+        // dejar una respuesta 200 con un error; un fallo fatal responde 500.
+        ini_set('display_errors', '0');
+
         require_permission('prevalidacion.ver');
 
         $cargaIdInt = (int) $cargaId;
@@ -469,6 +503,19 @@ class PrevalidacionController extends Controller
 
         try {
             (new ExcelAnnotator())->anotar($rutaOriginal, $detalles, $rutaDestino);
+        } catch (ExcelLimiteException $e) {
+            // LIB-C (PER-001): rechazo controlado, sin intentar cargar el libro.
+            PruebaLoggerService::info('prevalidacion', 'descarga_anotado.limite', [
+                'carga_id' => $cargaIdInt,
+                'prevalidacion_id' => (int) $prevalidacion['id'],
+            ]);
+
+            http_response_code(422);
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo 'No es posible generar el archivo con los errores marcados: ' . rtrim($e->getMessage(), '.')
+                . '. El detalle de los hallazgos sigue disponible en la página del resultado.';
+
+            return;
         } catch (\Throwable $e) {
             PruebaLoggerService::error('prevalidacion', 'descarga_anotado.fallo_generacion', [
                 'carga_id' => $cargaIdInt,
@@ -499,8 +546,17 @@ class PrevalidacionController extends Controller
             (int) ($prevalidacion['total_advertencias'] ?? 0)
         );
 
+        $bytes = is_file($rutaDestino) ? filesize($rutaDestino) : false;
+
+        if ($bytes === false || $bytes === 0) {
+            http_response_code(500);
+            echo 'No fue posible generar el archivo con los errores marcados.';
+
+            return;
+        }
+
         header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        header('Content-Length: ' . (string) filesize($rutaDestino));
+        header('Content-Length: ' . (string) $bytes);
         header('Content-Disposition: attachment; filename="' . $nombreDescarga . '"');
         header('X-Content-Type-Options: nosniff');
         header('Cache-Control: no-store');
@@ -573,11 +629,57 @@ class PrevalidacionController extends Controller
         return (new AuthorizationService())->estaAutorizadoParaCarga($userId, $carga);
     }
 
+    /**
+     * LIB-C (PER-002): cierre único de una ejecución fallida, con los estados
+     * existentes: carga «Pendiente» y prevalidación ERROR_TECNICO. Al usuario
+     * llega `$mensajeUsuario`; el detalle técnico va solo al registro.
+     *
+     * @param array<string,mixed>|null $carga null desde la protección de cierre (sin mensajería)
+     */
+    private function cerrarConErrorTecnico(
+        int $cargaId,
+        int $prevalidacionId,
+        ?array $carga,
+        string $mensajeUsuario,
+        \Throwable $e,
+        ?int $usuarioId = null
+    ): void {
+        $cargaService = new CargaService();
+        $estadoPendiente = $cargaService->buscarEstadoPorNombre('Pendiente');
+        $cargaService->actualizarEstado($cargaId, $estadoPendiente['id']);
+
+        (new PrevalidationResultService())->registrarErrorTecnico($prevalidacionId, $mensajeUsuario);
+        $this->registrarErrorTecnicoEnLog($cargaId, $e);
+
+        if ($usuarioId !== null) {
+            ActivityLogger::log($usuarioId, 'prevalidacion_error_tecnico', 'cargas', $cargaId);
+        }
+
+        PruebaLoggerService::error('prevalidacion', 'ejecutar.error_tecnico', [
+            'carga_id' => $cargaId,
+            'prevalidacion_id' => $prevalidacionId,
+            'usuario_id' => $usuarioId,
+            'clase' => $e::class,
+            'mensaje' => $mensajeUsuario,
+        ]);
+
+        if ($carga !== null) {
+            (new MensajeService())->enviarDelSistema(
+                (int) $carga['user_id'],
+                'Error técnico en la prevalidación',
+                'Se produjo un error técnico al prevalidar el archivo "'
+                . $carga['nombre_archivo_original'] . '": ' . rtrim($mensajeUsuario, '.')
+                . '. Puede intentar prevalidar de nuevo o comunicarse con el administrador.'
+            );
+        }
+    }
+
     private function registrarErrorTecnicoEnLog(int $cargaId, \Throwable $e): void
     {
         $entry = sprintf(
-            "[%s] ExcelReadException (carga %d): %s\n",
+            "[%s] %s (carga %d): %s\n",
             date('Y-m-d H:i:s'),
+            $e::class,
             $cargaId,
             $e->getMessage()
         );

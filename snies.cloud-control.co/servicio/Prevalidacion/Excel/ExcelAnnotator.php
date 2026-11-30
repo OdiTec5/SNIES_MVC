@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Servicio\Prevalidacion\Excel;
 
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\NamedRange;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -74,10 +76,36 @@ class ExcelAnnotator
     private const PREFIJO_RELLENO = '_SNIES_RELLENO_';
 
     /**
+     * LIB-C (PER-001): presupuesto de memoria del anotado, medido en el flujo
+     * HTTP con 256 MB: ~30 MB + 1,1 KB por celda + 8-9 KB por hallazgo (cada
+     * uno añade un comentario y una fila de 9 celdas en «Errores»). Unidades =
+     * celdas declaradas + PESO_HALLAZGO × hallazgos; 165.000 ≈ 215 MB. Por
+     * encima se rechaza de forma controlada (el detalle sigue en la página).
+     */
+    public const PESO_HALLAZGO = 8;
+    public const MAX_UNIDADES_ANOTADO = 165000;
+
+    /**
      * @param list<array<string,mixed>> $detalles Misma forma que devuelve PrevalidationResultService::detalles().
      */
     public function anotar(string $rutaOriginal, array $detalles, string $rutaDestino): void
     {
+        // LIB-C (PER-001): mismos límites preventivos que la lectura y presupuesto del
+        // anotado (celdas + hallazgos), antes de cargar el libro.
+        $celdas = (new ExcelReader())->comprobarLimites($rutaOriginal);
+        $unidades = $celdas + self::PESO_HALLAZGO * count($detalles);
+
+        if ($unidades > self::MAX_UNIDADES_ANOTADO) {
+            throw new ExcelLimiteException(sprintf(
+                'el libro ocupa %s celdas y la prevalidación tiene %s hallazgos, lo que supera la capacidad de generación '
+                . 'segura del archivo anotado (%s unidades; máximo %s)',
+                number_format($celdas, 0, ',', '.'),
+                number_format(count($detalles), 0, ',', '.'),
+                number_format($unidades, 0, ',', '.'),
+                number_format(self::MAX_UNIDADES_ANOTADO, 0, ',', '.')
+            ));
+        }
+
         $spreadsheet = IOFactory::load($rutaOriginal);
 
         $this->retirarHojaErroresAnterior($spreadsheet);
@@ -102,7 +130,56 @@ class ExcelAnnotator
             throw new \RuntimeException('No fue posible preparar el almacenamiento de reportes.');
         }
 
-        (new Xlsx($spreadsheet))->save($rutaDestino);
+        $this->guardarDeFormaAtomica($spreadsheet, $rutaDestino);
+        $spreadsheet->disconnectWorksheets();
+    }
+
+    /**
+     * LIB-C (PER-002): se escribe en un temporal único del mismo directorio
+     * (no público) y solo se publica con `rename()` tras comprobar que el
+     * contenedor está completo; si algo falla, o el proceso termina de forma
+     * inesperada, el temporal se elimina y el destino anterior no se toca.
+     * Sin precálculo de fórmulas: las fórmulas originales no se ejecutan al
+     * generar la copia (Excel las recalcula al abrirla).
+     */
+    private function guardarDeFormaAtomica(Spreadsheet $spreadsheet, string $rutaDestino): void
+    {
+        $temporal = dirname($rutaDestino) . '/.' . basename($rutaDestino) . '.' . bin2hex(random_bytes(8)) . '.tmp';
+        register_shutdown_function(static function () use ($temporal): void {
+            if (is_file($temporal)) {
+                @unlink($temporal);
+            }
+        });
+
+        try {
+            $escritor = new Xlsx($spreadsheet);
+            $escritor->setPreCalculateFormulas(false);
+            $escritor->save($temporal);
+
+            // Sin aviso de PHP (incluiría rutas físicas): el fallo se informa con la excepción.
+            if (!$this->contenedorCompleto($temporal) || !@rename($temporal, $rutaDestino)) {
+                throw new \RuntimeException('No fue posible completar el archivo anotado.');
+            }
+        } finally {
+            if (is_file($temporal)) {
+                @unlink($temporal);
+            }
+        }
+    }
+
+    /** Contenedor ZIP íntegro con las partes mínimas de un .xlsx. */
+    private function contenedorCompleto(string $ruta): bool
+    {
+        $zip = new \ZipArchive();
+
+        if ($zip->open($ruta, \ZipArchive::CHECKCONS) !== true) {
+            return false;
+        }
+
+        $completo = $zip->locateName('[Content_Types].xml') !== false && $zip->locateName('xl/workbook.xml') !== false;
+        $zip->close();
+
+        return $completo;
     }
 
     /**
@@ -245,6 +322,27 @@ class ExcelAnnotator
         ]);
     }
 
+    /**
+     * LIB-C (SEG-005): cada valor de la hoja «Errores» (valor del usuario,
+     * mensaje, nombre de hoja…) se escribe como TEXTO explícito; `fromArray()`
+     * convertía en fórmula cualquier cadena que empezara por «=». Solo el
+     * número de fila, cuando es un entero, se escribe como número.
+     *
+     * @param list<mixed> $valores
+     */
+    private function escribirFila(Worksheet $sheet, int $fila, array $valores): void
+    {
+        foreach (array_values($valores) as $i => $valor) {
+            $celda = Coordinate::stringFromColumnIndex($i + 1) . $fila;
+
+            if (is_int($valor)) {
+                $sheet->setCellValueExplicit($celda, $valor, DataType::TYPE_NUMERIC);
+            } else {
+                $sheet->setCellValueExplicit($celda, (string) ($valor ?? ''), DataType::TYPE_STRING);
+            }
+        }
+    }
+
     private function huella(string $texto): string
     {
         return substr(hash('sha256', trim((string) preg_replace('/\s+/u', ' ', $texto))), 0, 16);
@@ -258,28 +356,29 @@ class ExcelAnnotator
         $sheet->setTitle('Errores');
         $spreadsheet->addNamedRange(new NamedRange(self::NOMBRE_RANGO_HOJA_ERRORES, $sheet, '$A$1'));
 
-        $sheet->fromArray(self::ENCABEZADOS_HOJA_ERRORES, null, 'A1');
+        $this->escribirFila($sheet, 1, self::ENCABEZADOS_HOJA_ERRORES);
         $sheet->getStyle('A1:I1')->getFont()->setBold(true);
 
         $fila = 2;
 
         foreach ($detalles as $detalle) {
-            $sheet->fromArray([
+            $this->escribirFila($sheet, $fila, [
                 $detalle['tipo'] ?? '',
                 $detalle['codigo'] ?? '',
                 $detalle['categoria'] ?? '',
                 $detalle['hoja'] ?? '',
-                $detalle['fila'] ?? '',
+                // Número de fila como número (como antes); cualquier otro valor, como texto.
+                ctype_digit((string) ($detalle['fila'] ?? '')) ? (int) $detalle['fila'] : ($detalle['fila'] ?? ''),
                 $detalle['celda'] ?? '',
                 $detalle['campo'] ?? $detalle['columna'] ?? '',
                 $detalle['mensaje'] ?? '',
                 $detalle['valor_actual'] ?? '',
-            ], null, 'A' . $fila);
+            ]);
             $fila++;
         }
 
         if ($detalles === []) {
-            $sheet->fromArray(['Esta prevalidación no encontró errores ni advertencias.'], null, 'A2');
+            $this->escribirFila($sheet, 2, ['Esta prevalidación no encontró errores ni advertencias.']);
         }
 
         foreach (range('A', 'I') as $columna) {

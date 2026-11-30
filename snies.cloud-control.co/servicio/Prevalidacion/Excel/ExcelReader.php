@@ -36,6 +36,27 @@ class ExcelReader
     private const NOMBRE_RANGO_HOJA_ERRORES = '_SNIES_HOJA_ERRORES';
 
     /**
+     * LIB-C (SEG-007, PER-001): límites preventivos, medidos con
+     * memory_limit=256M y max_execution_time=120 (AUDITORIA_TECNICA_FINAL,
+     * 03_rendimiento.md): ~1 KB por celda al leer y al anotar; con 150.000
+     * celdas declaradas el pico observado queda por debajo de ~200 MB. Las
+     * celdas se cuentan por dimensión declarada (filas × columnas de cada
+     * hoja), que es lo que materializa `toArray()`; una celda aislada lejos
+     * de los datos (p. ej. XFD1048576) dispara el límite en lugar de hacer
+     * recorrer un rango artificial de miles de millones de posiciones.
+     * El contenido descomprimido se limita a 12 MB porque las cadenas largas
+     * aumentan la memoria sin aumentar las celdas: con 135.000 celdas, 24,7 MB
+     * de XML llevaron el anotado a 256 MB y 40,5 MB lo agotaron; los archivos
+     * en el límite de celdas con textos normales ocupan ~10 MB. Las 57
+     * plantillas oficiales declaran como máximo 62 columnas, 11 hojas y
+     * 0,08 MB de XML.
+     */
+    public const MAX_CELDAS = 150000;
+    public const MAX_COLUMNAS_POR_HOJA = 1000;
+    public const MAX_HOJAS = 50;
+    public const MAX_BYTES_DESCOMPRIMIDOS = 12 * 1024 * 1024;
+
+    /**
      * @return array<string, array{headers: list<string>, rows: list<list<mixed>>}>
      */
     public function read(string $filePath): array
@@ -43,6 +64,8 @@ class ExcelReader
         if (!is_file($filePath)) {
             throw new ExcelReadException('El archivo no existe en el almacenamiento.');
         }
+
+        $this->comprobarLimites($filePath);
 
         try {
             $spreadsheet = IOFactory::load($filePath);
@@ -65,6 +88,92 @@ class ExcelReader
         }
 
         return $hojas;
+    }
+
+    /**
+     * LIB-C (SEG-007, PER-001): comprueba los límites preventivos ANTES de
+     * cargar el libro. Usa solo metadatos: el tamaño descomprimido de las
+     * entradas del contenedor (sin extraerlas) y `listWorksheetInfo()`, que
+     * recorre el XML en flujo sin crear celdas. No trunca ni oculta nada: si
+     * se supera un límite, el archivo completo se rechaza con un mensaje para
+     * el usuario. También lo usa `ExcelAnnotator` antes de generar el anotado.
+     *
+     * @return int celdas declaradas en todo el libro
+     * @throws ExcelLimiteException si se supera un límite
+     * @throws ExcelReadException si el archivo no se puede inspeccionar
+     */
+    public function comprobarLimites(string $filePath): int
+    {
+        $zip = new \ZipArchive();
+
+        // Un .xls (BIFF) no es un contenedor ZIP: solo aplica la comprobación por hojas.
+        if ($zip->open($filePath, \ZipArchive::RDONLY) === true) {
+            $bytes = 0;
+
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $bytes += (int) ($zip->statIndex($i)['size'] ?? 0);
+            }
+
+            $zip->close();
+
+            if ($bytes > self::MAX_BYTES_DESCOMPRIMIDOS) {
+                throw new ExcelLimiteException(sprintf(
+                    'El archivo supera el tamaño máximo que se puede procesar de forma segura (%s MB de contenido; máximo %s MB)',
+                    number_format($bytes / 1048576, 1, ',', '.'),
+                    number_format(self::MAX_BYTES_DESCOMPRIMIDOS / 1048576, 0, ',', '.')
+                ));
+            }
+        }
+
+        try {
+            $hojas = IOFactory::createReaderForFile($filePath)->listWorksheetInfo($filePath);
+        } catch (\Throwable $e) {
+            throw new ExcelReadException('No fue posible leer el archivo Excel: ' . $e->getMessage(), previous: $e);
+        }
+
+        if (count($hojas) > self::MAX_HOJAS) {
+            throw new ExcelLimiteException(sprintf(
+                'El archivo tiene %d hojas; el máximo que se puede procesar es %d',
+                count($hojas),
+                self::MAX_HOJAS
+            ));
+        }
+
+        $celdas = 0;
+        $detalle = [];
+
+        foreach ($hojas as $hoja) {
+            $filas = (int) $hoja['totalRows'];
+            $columnas = (int) $hoja['totalColumns'];
+            $nombre = (string) $hoja['worksheetName'];
+
+            if ($columnas > self::MAX_COLUMNAS_POR_HOJA) {
+                throw new ExcelLimiteException(sprintf(
+                    'La hoja «%s» llega hasta la columna %s (%s columnas); el máximo es %s. Revise si hay datos o celdas '
+                    . 'escritas lejos de la tabla y elimine las columnas sobrantes',
+                    $nombre,
+                    (string) $hoja['lastColumnLetter'],
+                    number_format($columnas, 0, ',', '.'),
+                    number_format(self::MAX_COLUMNAS_POR_HOJA, 0, ',', '.')
+                ));
+            }
+
+            $celdas += $filas * $columnas;
+            $detalle[] = sprintf('«%s»: %s filas × %s columnas', $nombre, number_format($filas, 0, ',', '.'), number_format($columnas, 0, ',', '.'));
+        }
+
+        if ($celdas > self::MAX_CELDAS) {
+            throw new ExcelLimiteException(sprintf(
+                'El archivo es demasiado grande para procesarlo de forma segura: ocupa %s celdas (%s); el máximo es %s. '
+                . 'Divida la información en varios archivos o elimine filas y columnas sobrantes (incluidas celdas escritas '
+                . 'lejos de la tabla)',
+                number_format($celdas, 0, ',', '.'),
+                implode('; ', $detalle),
+                number_format(self::MAX_CELDAS, 0, ',', '.')
+            ));
+        }
+
+        return $celdas;
     }
 
     /**
