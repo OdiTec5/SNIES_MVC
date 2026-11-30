@@ -25,6 +25,17 @@
     --color-brand-navy: #143163;
     --color-brand-navy-dark: #0d2347;
     --color-brand-orange: #d85819;
+    /* Tonalidades oficiales del Manual de Identidad Visual (80/60/40/20 %
+       del color institucional sobre blanco). Fijas, como los colores base:
+       series de gráficas, fondos secundarios y bordes. */
+    --color-brand-navy-80: #435a82;
+    --color-brand-navy-60: #7283a1;
+    --color-brand-navy-40: #a1adc1;
+    --color-brand-navy-20: #d0d6e0;
+    --color-brand-orange-80: #e07947;
+    --color-brand-orange-60: #e89b75;
+    --color-brand-orange-40: #efbca3;
+    --color-brand-orange-20: #f7ded1;
 
     --color-bg: #f4f6f8;
     --color-surface: #ffffff;
@@ -46,9 +57,17 @@
     /* Pareja info/warning/purple: solo para los botones de acción con
        icono (tabla de usuarios) — mismo patrón claro-fondo/oscuro-icono
        que danger/success de arriba, no literales sueltos en los componentes. */
-    --color-info: #1d6fd1;
-    --color-info-bg: #eaf2fd;
-    --color-warning-bg: #fdf1e8;
+    --color-info: var(--color-brand-navy);
+    --color-info-bg: #e8eaef;
+    /* Advertencia = ámbar semántico (no el naranja institucional): relleno
+       y borde en --color-warning; texto en --color-warning-text (AA). */
+    --color-warning: #d97706;
+    --color-warning-text: #b45309;
+    --color-warning-bg: #fef3c7;
+    /* Fondo de acento institucional (naranja 10 %): días con evento, etc. */
+    --color-accent-bg: #fbeee8;
+    --color-table-head-bg: var(--color-brand-navy-20);
+    --color-table-head-text: var(--color-brand-navy);
     --color-purple: #7c3aed;
     --color-purple-bg: #f3ecfd;
     --color-muted-bg: #eef1f4;
@@ -106,6 +125,10 @@
         --color-info: #5b9bf2;
         --color-info-bg: #16263d;
         --color-warning-bg: #3a2b18;
+        --color-warning-text: #f5a524;
+        --color-accent-bg: #3a2418;
+        --color-table-head-bg: var(--color-secondary);
+        --color-table-head-text: var(--color-secondary-text);
         --color-purple: #b79cf5;
         --color-purple-bg: #2a2140;
         --color-muted-bg: #232e3d;
@@ -139,6 +162,10 @@
     --color-info: #5b9bf2;
     --color-info-bg: #16263d;
     --color-warning-bg: #3a2b18;
+    --color-warning-text: #f5a524;
+    --color-accent-bg: #3a2418;
+    --color-table-head-bg: var(--color-secondary);
+    --color-table-head-text: var(--color-secondary-text);
     --color-purple: #b79cf5;
     --color-purple-bg: #2a2140;
     --color-muted-bg: #232e3d;
@@ -813,7 +840,7 @@ html.sidebar-collapsed .app-sidebar__group summary {
 }
 
 .page-subtitle {
-    color: var(--color-brand-orange);
+    color: var(--color-text-muted);
     margin: 0 0 24px;
     overflow-wrap: anywhere;
 }
@@ -856,9 +883,11 @@ html.sidebar-collapsed .app-sidebar__group summary {
 
 .section-title {
     font-size: 1.1rem;
+    color: var(--color-primary);
     margin: 32px 0 12px;
-    padding-bottom: 6px;
+    padding: 0 0 6px 10px;
     border-bottom: 1px solid var(--color-border);
+    border-left: 4px solid var(--color-brand-orange);
 }
 
 .back-link {
@@ -893,7 +922,7 @@ html.sidebar-collapsed .app-sidebar__group summary {
 .alert-warning {
     background: var(--color-warning-bg);
     color: var(--color-text);
-    border: 1px solid var(--color-brand-orange);
+    border: 1px solid var(--color-warning);
 }
 
 .alert-warning p {
@@ -988,7 +1017,7 @@ html.sidebar-collapsed .app-sidebar__group summary {
 }
 
 .module-block__stats {
-    color: var(--color-brand-orange);
+    color: var(--color-text-muted);
     font-size: 0.85rem;
 }
 
@@ -1123,7 +1152,7 @@ html.sidebar-collapsed .app-sidebar__group summary {
 
 .badge-warning {
     background: var(--color-warning-bg);
-    color: var(--color-brand-orange);
+    color: var(--color-warning-text);
 }
 
 .badge-info {
@@ -1182,7 +1211,7 @@ html.sidebar-collapsed .app-sidebar__group summary {
 }
 
 .icon-btn--warning {
-    background: var(--color-warning-bg);
+    background: var(--color-accent-bg);
     color: var(--color-brand-orange);
 }
 
@@ -1250,7 +1279,7 @@ html.sidebar-collapsed .app-sidebar__group summary {
 }
 
 .stat-card__label {
-    color: var(--color-brand-orange);
+    color: var(--color-text-muted);
     font-size: 0.85rem;
     margin-top: 4px;
 }
@@ -1298,8 +1327,8 @@ table.table th {
        que se partan letra por letra se veía peor que dejarlos en una
        sola línea; min-width de la tabla ya les da espacio suficiente. */
     white-space: nowrap;
-    background: var(--color-secondary);
-    color: var(--color-secondary-text);
+    background: var(--color-table-head-bg);
+    color: var(--color-table-head-text);
     font-weight: 600;
 }
 
@@ -1532,6 +1561,11 @@ table.table tbody tr:hover {
     min-width: 0;
 }
 
+/* Sección prioritaria del panel (Avance por dependencia). */
+.dashboard-section-card--destacada {
+    border-top: 4px solid var(--color-primary);
+}
+
 .dashboard-charts-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -1553,7 +1587,7 @@ table.table tbody tr:hover {
 .chart-card__title {
     font-size: 0.95rem;
     font-weight: 700;
-    color: var(--color-text);
+    color: var(--color-primary);
     margin: 0 0 12px;
 }
 
@@ -1589,7 +1623,7 @@ table.table tbody tr:hover {
 .kpi-card--success { border-left-color: var(--color-success); }
 .kpi-card--danger { border-left-color: var(--color-danger); }
 .kpi-card--muted { border-left-color: var(--color-muted-text); }
-.kpi-card--warning { border-left-color: #d97706; }
+.kpi-card--warning { border-left-color: var(--color-warning); }
 
 .kpi-card__icon {
     flex-shrink: 0;
@@ -1606,7 +1640,7 @@ table.table tbody tr:hover {
 .kpi-card--success .kpi-card__icon { background: var(--color-success-bg); color: var(--color-success); }
 .kpi-card--danger .kpi-card__icon { background: var(--color-danger-bg); color: var(--color-danger); }
 .kpi-card--muted .kpi-card__icon { background: var(--color-muted-bg); color: var(--color-muted-text); }
-.kpi-card--warning .kpi-card__icon { background: var(--color-warning-bg); color: #d97706; }
+.kpi-card--warning .kpi-card__icon { background: var(--color-warning-bg); color: var(--color-warning-text); }
 
 .kpi-card__icon svg { width: 20px; height: 20px; }
 
@@ -1703,7 +1737,7 @@ table.table tbody tr:hover {
 }
 
 .semaforo-pill--verde { background: var(--color-success-bg); color: var(--color-success); }
-.semaforo-pill--amarillo { background: var(--color-warning-bg); color: #d97706; }
+.semaforo-pill--amarillo { background: var(--color-warning-bg); color: var(--color-warning-text); }
 .semaforo-pill--rojo { background: var(--color-danger-bg); color: var(--color-danger); }
 .semaforo-pill--gris { background: var(--color-muted-bg); color: var(--color-muted-text); }
 
@@ -1806,8 +1840,9 @@ table.table tbody tr:hover {
 }
 
 .calendar__day--evento {
-    background: var(--color-warning-bg);
-    color: var(--color-brand-orange);
+    background: var(--color-accent-bg);
+    color: var(--color-primary);
+    box-shadow: inset 0 -2px 0 var(--color-brand-orange);
     font-weight: 700;
     cursor: pointer;
 }
@@ -1895,7 +1930,7 @@ table.table tbody tr:hover {
 }
 
 .semaforo-dot--verde { background: var(--color-success); }
-.semaforo-dot--amarillo { background: #d97706; }
+.semaforo-dot--amarillo { background: var(--color-warning); }
 .semaforo-dot--rojo { background: var(--color-danger); }
 .semaforo-dot--gris { background: var(--color-muted-text); }
 
@@ -1916,7 +1951,7 @@ table.table tbody tr:hover {
 }
 
 .progreso-fill--verde { background: var(--color-success); }
-.progreso-fill--amarillo { background: #d97706; }
+.progreso-fill--amarillo { background: var(--color-warning); }
 .progreso-fill--rojo { background: var(--color-danger); }
 .progreso-fill--gris { background: var(--color-muted-text); }
 .progreso-fill--primary { background: var(--color-primary); }

@@ -67,56 +67,16 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
             <?= dashboard_kpi_cards($totales, $proximoVencimientoTile) ?>
         </section>
 
-        <!-- Zona 3: progreso por módulo -->
-        <section class="dashboard-section-card">
-            <h2 class="section-title">Progreso de plantillas por módulo</h2>
-            <?= dashboard_grafico_progreso_modulos($progresoPorModulo, $semaforos) ?>
-        </section>
-
-        <!-- Zona 4: estadísticas -->
-        <section class="dashboard-section-card">
-            <h2 class="section-title">Estadísticas</h2>
-            <div class="dashboard-charts-grid">
-                <div class="chart-card">
-                    <h3 class="chart-card__title">Completadas vs. pendientes vs. con errores</h3>
-                    <?= dashboard_grafico_donut($totales) ?>
-                </div>
-                <div class="chart-card">
-                    <h3 class="chart-card__title">Cargas por estado (periodo vigente)</h3>
-                    <?= dashboard_grafico_barras(
-                        array_map(
-                            static fn (array $f): array => ['etiqueta' => $f['estado'], 'total' => $f['total'], 'color' => $f['color']],
-                            $cargasPorEstado
-                        ),
-                        'Todavía no hay cargas registradas en el periodo vigente.'
-                    ) ?>
-                </div>
-                <div class="chart-card">
-                    <h3 class="chart-card__title">Errores por categoría de validación</h3>
-                    <?= dashboard_grafico_barras(
-                        array_map(
-                            static fn (array $f): array => ['etiqueta' => $f['categoria'], 'total' => $f['total'], 'color' => null],
-                            $erroresPorCategoria
-                        ),
-                        'No se han encontrado errores en el periodo vigente.'
-                    ) ?>
-                </div>
-                <div class="chart-card">
-                    <h3 class="chart-card__title">Evolución de cargas y prevalidaciones</h3>
-                    <?= dashboard_grafico_evolucion($evolucionCargas) ?>
-                </div>
-            </div>
-        </section>
-
         <?php if ($esAdmin): ?>
-            <!-- Zona 5: avance por dependencia (exclusiva del administrador) -->
-            <section class="dashboard-section-card">
+            <!-- Zona 5: avance por dependencia (exclusiva del administrador), inmediatamente
+                 después de los indicadores principales: prioridad visual del panel. -->
+            <section class="dashboard-section-card dashboard-section-card--destacada">
                 <h2 class="section-title">Avance por dependencia</h2>
                 <?php if ($progresoPorDependencia === []): ?>
                     <p class="empty-state">Todavía no hay dependencias activas con datos suficientes.</p>
                 <?php else: ?>
                     <div class="table-wrap">
-                        <table>
+                        <table class="table">
                             <thead>
                                 <tr>
                                     <th>Dependencia</th>
@@ -149,6 +109,55 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
                 <?php endif; ?>
             </section>
         <?php endif; ?>
+
+        <!-- Zona 3: progreso por módulo -->
+        <section class="dashboard-section-card">
+            <h2 class="section-title">Progreso de plantillas por módulo</h2>
+            <?= dashboard_grafico_progreso_modulos($progresoPorModulo, $semaforos) ?>
+        </section>
+
+        <!-- Zona 4: estadísticas -->
+        <section class="dashboard-section-card">
+            <h2 class="section-title">Estadísticas</h2>
+            <div class="dashboard-charts-grid">
+                <div class="chart-card">
+                    <h3 class="chart-card__title">Completadas vs. pendientes vs. con errores</h3>
+                    <?= dashboard_grafico_donut($totales) ?>
+                </div>
+                <div class="chart-card">
+                    <h3 class="chart-card__title">Cargas por estado (periodo vigente)</h3>
+                    <?= dashboard_grafico_barras(
+                        array_map(
+                            // Colores semánticos e institucionales (presentación; el dato no cambia).
+                            static fn (array $f): array => ['etiqueta' => $f['estado'], 'total' => $f['total'], 'color' => match ($f['estado']) {
+                                'Pendiente' => 'var(--color-muted-text)',
+                                'En proceso' => 'var(--color-primary)',
+                                'Prevalidada' => 'var(--color-success)',
+                                'Con errores' => 'var(--color-danger)',
+                                default => $f['color'],
+                            }],
+                            $cargasPorEstado
+                        ),
+                        'Todavía no hay cargas registradas en el periodo vigente.'
+                    ) ?>
+                </div>
+                <div class="chart-card">
+                    <h3 class="chart-card__title">Errores por categoría de validación</h3>
+                    <?= dashboard_grafico_barras(
+                        array_map(
+                            static fn (array $f): array => ['etiqueta' => $f['categoria'], 'total' => $f['total'], 'color' => null],
+                            $erroresPorCategoria
+                        ),
+                        'No se han encontrado errores en el periodo vigente.'
+                    ) ?>
+                </div>
+                <div class="chart-card">
+                    <h3 class="chart-card__title">Evolución de cargas y prevalidaciones</h3>
+                    <?= dashboard_grafico_evolucion($evolucionCargas) ?>
+                </div>
+            </div>
+        </section>
+
     <?php endif; ?>
 
     <?php if ($esAdmin): ?>
