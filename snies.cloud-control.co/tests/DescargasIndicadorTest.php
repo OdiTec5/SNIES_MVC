@@ -81,11 +81,20 @@ class DescargasIndicadorTest extends TestCase
         }
     }
 
-    public function test_la_ruta_historica_de_anotados_sigue_sin_enlaces(): void
+    /**
+     * LIB-C (SEG-004): la página de una ejecución descarga SU anotado por la
+     * ruta histórica (identificador de la prevalidación mostrada); ninguna
+     * otra vista enlaza esa ruta.
+     */
+    public function test_la_vista_de_resultado_descarga_el_anotado_de_su_ejecucion(): void
     {
         foreach (self::enlacesDeDescarga() as $vista => $lista) {
             foreach ($lista as $e) {
-                self::assertStringNotContainsString('prevalidaciones/', $e['href'], $vista);
+                if ($vista === 'vista/prevalidacion/resultado.php') {
+                    self::assertStringContainsString("'/prevalidaciones/' . (int) \$prevalidacion['id'] . '/descargar'", $e['href'], $vista);
+                } else {
+                    self::assertStringNotContainsString('prevalidaciones/', $e['href'], $vista);
+                }
             }
         }
     }
