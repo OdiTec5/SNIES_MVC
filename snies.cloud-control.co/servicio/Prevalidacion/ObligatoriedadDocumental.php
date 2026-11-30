@@ -329,6 +329,10 @@ final class ObligatoriedadDocumental
             // D-6.6-2 (Q-05): país distinto de Colombia Y docente con título (manual 6.8, p. 72).
             'TITULO_CONVALIDADO' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => ['todas' => [self::PAIS_DE_ESTUDIO_DISTINTO_DE_COLOMBIA, self::DOCENTE_CON_TITULO]]],
             'TITULO_RECIBIDO' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DOCENTE_CON_TITULO],
+            // INC-003-B: aprobación funcional expresa del propietario (el nivel 10, docente sin título, puede
+            // dejarla vacía) y respaldo documental indirecto: en el manual aplanado (6.8, p. 73) el dominio de
+            // esta columna aparece junto a «Obligatorio si es un docente con título» (desplazamiento de filas, D-6.6-1).
+            'ID_METODOLOGIA_PROGRAMA' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 73', 'cuando' => self::DOCENTE_CON_TITULO],
             'TOTAL_PUNTOS_BONIFICACION' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 75'],
             'TOTAL_PUNTOS_SALARIALES' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 75'],
         ],

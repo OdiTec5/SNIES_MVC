@@ -93,7 +93,8 @@ class PrevalidationResultServiceTest extends TestCase
         self::assertSame(1, (int) $guardado['total_errores']);
         self::assertSame(0, (int) $guardado['total_advertencias']);
         self::assertNotNull($guardado['duracion_ms']);
-        self::assertSame('1.0.0', $guardado['version_motor']);
+        // INC-003: 1.1.0 incorpora la validación transversal en las plantillas oficiales.
+        self::assertSame('1.1.0', $guardado['version_motor']);
 
         $detalles = $service->detalles($prevalidacionId);
         self::assertCount(1, $detalles);

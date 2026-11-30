@@ -75,6 +75,10 @@ class ParticipantesValidatorTest extends TestCase
     /** Caso 2: documento inexistente → error de participante. */
     public function test_documento_inexistente_genera_error_de_participante(): void
     {
+        // INC-003-A: con el maestro vacío el resultado es PARTICIPANTES_MAESTRO_VACIO
+        // (ver MaestroParticipantesConsultaTest); aquí el maestro tiene registros.
+        $this->crearParticipante('phpunit-caso2', '22222222');
+
         $resultado = $this->validar($this->definicionNumDocumento(), [
             'PLANTILLA' => [['NUM_DOCUMENTO' => '99999999-no-existe']],
         ]);

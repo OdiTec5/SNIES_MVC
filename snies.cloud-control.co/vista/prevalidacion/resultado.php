@@ -4,6 +4,10 @@
 /** @var array<int,array<string,mixed>> $detalles */
 /** @var string $origenDefinicion 'curada'|'auto'|'ninguna' */
 /** @var bool $tieneValidacionTransversalActiva */
+/** @var list<array{hoja:string,documento:string,modo:string,compara:list<string>}> $comprobacionesTransversales INC-003-A */
+/** @var bool $transversalSinReejecutar INC-003-A: resultado de un motor anterior a la validación transversal */
+$comprobacionesTransversales = $comprobacionesTransversales ?? [];
+$transversalSinReejecutar = $transversalSinReejecutar ?? false;
 $estado = (string) $prevalidacion['estado'];
 // Sprint 6.1: contadores independientes; las advertencias no cambian el estado.
 $totalErrores = (int) $prevalidacion['total_errores'];
@@ -61,6 +65,36 @@ $valorLegible = static function (?string $valor): string {
             de participantes: la comparación conjunta contra el maestro de Participantes no está
             activa para esta plantilla (no configurada, no aplicable, o excluida).
         </p>
+    <?php elseif ($transversalSinReejecutar): ?>
+        <p class="alert" style="background:var(--color-info-bg);color:var(--color-info)">
+            Este resultado se generó con una versión anterior del motor y no incluye la validación transversal
+            contra el maestro de Participantes, que ahora sí aplica a esta plantilla. Vuelva a ejecutar la
+            prevalidación para aplicarla.
+        </p>
+    <?php elseif ($comprobacionesTransversales !== []): ?>
+        <div class="alert" style="background:var(--color-info-bg);color:var(--color-info)">
+            Además de las reglas generales, la prevalidación ejecutó la validación transversal contra el maestro
+            de Participantes (registros de su institución y registros globales):
+            <ul>
+                <?php foreach ($comprobacionesTransversales as $comprobacion): ?>
+                    <?php $compara = implode(' y ', $comprobacion['compara']); ?>
+                    <li>
+                        <strong><?= e($comprobacion['hoja']) ?></strong>:
+                        <?php if ($comprobacion['modo'] === 'si_existe'): ?>
+                            <?php if ($compara !== ''): ?>
+                                si <?= e($comprobacion['documento']) ?> está registrado en el maestro, se comparan
+                                <?= e($compara) ?> con ese mismo registro (no se exige que el documento exista).
+                            <?php else: ?>
+                                no se exige que <?= e($comprobacion['documento']) ?> exista en el maestro.
+                            <?php endif; ?>
+                        <?php else: ?>
+                            <?= e($comprobacion['documento']) ?> debe existir en el maestro<?php if ($compara !== ''): ?>
+                                y <?= e($compara) ?> deben coincidir con un mismo registro<?php endif; ?>.
+                        <?php endif; ?>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        </div>
     <?php endif; ?>
 
     <h2 class="section-title">Resumen</h2>

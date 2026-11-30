@@ -126,15 +126,17 @@ class ParticipanteDatosValidatorTest extends TestCase
     }
 
     /** Diferencia de mayúsculas/minúsculas: SÍ se marca (comparación exacta, decisión Sprint 4N). */
-    public function test_diferencia_de_mayusculas_se_marca_como_diferente(): void
+    /** INC-003-A (D2): mayúsculas, tildes y espacios sobrantes ya no se marcan como diferentes. */
+    public function test_diferencia_de_mayusculas_tildes_y_espacios_no_se_marca(): void
     {
         $doc = $this->crearParticipante('JUAN', 'PEREZ');
 
         $resultado = $this->validar([
-            ['NUM_DOCUMENTO' => $doc, 'PRIMER_NOMBRE' => 'juan', 'PRIMER_APELLIDO' => 'PEREZ'],
+            ['NUM_DOCUMENTO' => $doc, 'PRIMER_NOMBRE' => 'juan', 'PRIMER_APELLIDO' => 'PÉREZ'],
+            ['NUM_DOCUMENTO' => $doc, 'PRIMER_NOMBRE' => ' Juan ', 'PRIMER_APELLIDO' => 'pérez'],
         ]);
 
-        self::assertSame(['PARTICIPANTE_NOMBRE_DIFERENTE'], $this->codigos($resultado));
+        self::assertSame([], $this->codigos($resultado));
     }
 
     /** Espacios exteriores: NO se marcan (mismo criterio de trim ya usado en el proyecto). */

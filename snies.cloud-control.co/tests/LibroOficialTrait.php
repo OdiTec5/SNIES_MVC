@@ -24,6 +24,8 @@ use Servicio\Prevalidacion\Excel\MapaColumnas;
  */
 trait LibroOficialTrait
 {
+    use MaestroDePruebaTrait;
+
     /** @var list<string> */
     private array $temporales = [];
 
@@ -225,7 +227,7 @@ trait LibroOficialTrait
             EstructuraOficialDefinicion::identidad($crudo)
         );
 
-        return $motor->validate((new ExcelToDataAdapter())->adapt($crudo, $definicion), $definicion)->errors();
+        return $this->validarConMaestroDePrueba($motor, (new ExcelToDataAdapter())->adapt($crudo, $definicion), $definicion)->errors();
     }
 
     /** @return list<string> "CODIGO|hoja|fila|columna" ordenados */

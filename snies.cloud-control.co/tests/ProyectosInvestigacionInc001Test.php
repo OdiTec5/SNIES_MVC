@@ -135,7 +135,18 @@ class ProyectosInvestigacionInc001Test extends TestCase
             . '$_POST = ' . var_export($post + ['_csrf_token' => 't'], true) . ';'
             . 'register_shutdown_function(static function () { echo "[[HTTP=" . (int) http_response_code() . "]]"; });'
             . "(new \\Controlador\\{$controlador}())->{$metodo}('{$id}');");
-        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) . ' 2>&1', $lineas);
+        // INC-003-A: los documentos del archivo están en el maestro (participantes globales de prueba).
+        try {
+            if ($metodo === 'ejecutar') {
+                $stmt = $this->pdo->prepare('SELECT archivo_path FROM cargas WHERE id = ?');
+                $stmt->execute([$id]);
+                $this->sembrarMaestroDesdeArchivo(base_path((string) $stmt->fetchColumn()));
+            }
+
+            exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) . ' 2>&1', $lineas);
+        } finally {
+            $this->limpiarMaestroDePrueba();
+        }
         $salida = implode("\n", $lineas);
         self::assertSame(1, preg_match('/\[\[HTTP=(\d+)\]\]/', $salida, $m), $salida);
 

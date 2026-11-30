@@ -309,7 +309,7 @@ class RangosDocumentalesTest extends TestCase
             MapaColumnas::desdeHojasCrudas($crudo),
             EstructuraOficialDefinicion::identidad($crudo)
         );
-        $resultado = $motor->validate((new ExcelToDataAdapter())->adapt($crudo, $definicion), $definicion);
+        $resultado = $this->validarConMaestroDePrueba($motor, (new ExcelToDataAdapter())->adapt($crudo, $definicion), $definicion);
 
         return [$this->claves($resultado->errors()), $this->claves($resultado->warnings()), $resultado->errors()];
     }

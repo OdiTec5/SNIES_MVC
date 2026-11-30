@@ -108,16 +108,21 @@ class DefinicionesPorPlantilla
      * nunca los deriva — ver su docblock), así que una plantilla sin
      * entrada en `MAPA` nunca puede tener la validación transversal
      * activa, y no hace falta abrir su archivo Excel real para saberlo.
-     * Si en el futuro `AutoDefinicionService` llegara a derivar estas
-     * claves, este método debe revisarse — hoy sería incorrecto asumir
-     * que una plantilla sin definición curada automáticamente la tiene.
+     * INC-003-A: `AutoDefinicionService` ya declara estas claves para las
+     * hojas de `TransversalParticipantesDocumental`; sin abrir el archivo,
+     * una plantilla sin definición curada está activa si figura en esa
+     * declaración (por slug o, si no tiene slug, por nombre) y no está
+     * excluida por el saneador.
      */
-    public static function tieneValidacionTransversalActiva(?string $slug): bool
+    public static function tieneValidacionTransversalActiva(?string $slug, ?string $nombre = null): bool
     {
         $curada = self::paraSlug($slug);
 
         if ($curada === null) {
-            return false;
+            $clave = $slug !== null && $slug !== '' ? $slug : $nombre;
+
+            return !TransversalParticipantesSaneador::estaExcluida($slug)
+                && TransversalParticipantesDocumental::tienePlantilla($clave);
         }
 
         return TransversalParticipantesSaneador::tieneValidacionActiva(

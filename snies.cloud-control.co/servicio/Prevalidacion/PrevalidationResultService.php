@@ -13,7 +13,9 @@ use Nucleo\Database;
  */
 class PrevalidationResultService
 {
-    private const VERSION_MOTOR = '1.0.0';
+    // INC-003: 1.1.0 incorpora la validación transversal en las plantillas oficiales
+    // (TransversalParticipantesDocumental::DESDE_VERSION_MOTOR) y la condición de INC-003-B.
+    private const VERSION_MOTOR = '1.1.0';
 
     /**
      * Crea el registro inicial de una ejecución, en estado EN_PROCESO.

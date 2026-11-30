@@ -35,6 +35,8 @@ use Servicio\Prevalidacion\Validators\StructureValidator;
  */
 class AutoDefinicionServiceTest extends TestCase
 {
+    use MaestroDePruebaTrait;
+
     private ?PDO $pdo = null;
 
     /** @var list<array{tabla:string,id:int|string,columnaId?:string}> */
@@ -128,10 +130,17 @@ class AutoDefinicionServiceTest extends TestCase
         self::assertSame(1, $columnas['ID_ESTRATO']['max_length'], 'La longitud se conserva.');
         self::assertFalse($columnas['AÑO']['required'], 'AÑO es opcional según su comentario real, igual que en Inscritos.');
 
+        // INC-003-A: la referencia al maestro no se infiere; ADMITIDO figura en la declaración
+        // aprobada (TransversalParticipantesDocumental) y solo su NUM_DOCUMENTO la recibe.
+        self::assertSame('num_documento', $columnas['NUM_DOCUMENTO']['participante_ref']);
+        self::assertArrayNotHasKey('participante_modo', $columnas['NUM_DOCUMENTO'], 'Modo obligatorio (sin marca «si_existe»).');
+
         foreach ($columnas as $columna) {
             self::assertSame('text', $columna['read_as'], 'Toda columna auto-generada debe leerse como texto para no inventar un tipo estricto.');
             self::assertArrayNotHasKey('allowed_values', $columna, 'No se debe inventar un catálogo.');
-            self::assertArrayNotHasKey('participante_ref', $columna, 'No se debe inventar una referencia transversal a Participantes.');
+            if ($columna['name'] !== 'NUM_DOCUMENTO') {
+                self::assertArrayNotHasKey('participante_ref', $columna, 'Solo el documento declarado referencia al maestro.');
+            }
             self::assertArrayNotHasKey('periodo_ref', $columna, 'No se debe inventar una referencia al periodo.');
         }
     }
@@ -327,9 +336,10 @@ class AutoDefinicionServiceTest extends TestCase
      * B/C/D: con la definición auto-generada real de "Admitidos", el
      * motor SÍ ejecuta estructura/completitud/formato (detecta un campo
      * obligatorio real vacío y no marca un opcional vacío como error),
-     * y NO ejecuta ninguna regla transversal (participantes/periodo)
-     * porque la definición auto-generada no las declara — exactamente
-     * la aplicabilidad declarativa ya probada para las curadas.
+     * y NO ejecuta la regla de periodo porque la definición auto-generada
+     * no la declara. INC-003-A: la validación transversal de Participantes
+     * SÍ se ejecuta (ADMITIDO está en la declaración aprobada): el documento
+     * registrado pasa y el que no está en el maestro se reporta.
      */
     public function test_motor_ejecuta_reglas_generales_reales_y_omite_las_transversales_no_configuradas(): void
     {
@@ -360,9 +370,19 @@ class AutoDefinicionServiceTest extends TestCase
             ->addValidator(new ParticipanteDatosValidator())
             ->addValidator(new PeriodoValidator(2024, 1));
 
-        $resultado = $motor->validate($datos, $definicion);
+        $this->sembrarCentinela();
+        $this->insertarParticipante('1000000001', 'PRUEBA', 'PRUEBA');
+
+        try {
+            $resultado = $motor->validate($datos, $definicion);
+        } finally {
+            $this->limpiarMaestroDePrueba();
+        }
 
         $codigos = array_map(static fn ($e) => $e->code . ':' . $e->column, $resultado->errors());
+        $participantes = array_values(array_filter($resultado->errors(), static fn ($e) => $e->category === 'participante'));
+        self::assertCount(1, $participantes, 'Solo el documento que no está en el maestro.');
+        self::assertSame(['PARTICIPANTE_NO_ENCONTRADO', 3, '1000000002'], [$participantes[0]->code, $participantes[0]->row, $participantes[0]->value]);
 
         self::assertContains('COMPLETENESS_REQUIRED_EMPTY:PRO_CONSECUTIVO', $codigos, 'El campo obligatorio real vacío debe reportarse.');
         // Sprint 6.6 (D-6.6-1): la nota de 1327 ID_MUNICIPIO dice «Obligatario» sin condición.
@@ -373,7 +393,6 @@ class AutoDefinicionServiceTest extends TestCase
         }
 
         foreach ($resultado->errors() as $error) {
-            self::assertNotSame('participante', $error->category, 'No debe ejecutarse ninguna regla de Participantes: no está configurada.');
             self::assertNotSame('periodo', $error->category, 'No debe ejecutarse ninguna regla de periodo: no está configurada.');
         }
     }
@@ -449,7 +468,13 @@ class AutoDefinicionServiceTest extends TestCase
 
         $cargaId = $this->crearCarga($plantillaVersionId, $periodoId, $institucionId, $dependenciaId, $rutaDatos);
 
-        $resultado = $this->ejecutarEnSubproceso($cargaId, $this->idUsuarioAdmin());
+        // INC-003-A: el documento del archivo está en el maestro (participante global de prueba).
+        try {
+            $this->sembrarMaestroDesdeArchivo($rutaDatos);
+            $resultado = $this->ejecutarEnSubproceso($cargaId, $this->idUsuarioAdmin());
+        } finally {
+            $this->limpiarMaestroDePrueba();
+        }
         self::assertSame(0, $resultado['codigo'], 'El subproceso debió terminar sin errores: ' . $resultado['salida']);
 
         $prevalidacion = $this->pdo->prepare('SELECT estado, total_errores FROM prevalidaciones WHERE carga_id = :id ORDER BY id DESC LIMIT 1');

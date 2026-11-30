@@ -93,8 +93,9 @@ class ObligatoriedadDocumentalTest extends TestCase
         // Sprint 6.5 (D-6.5-1): 2 columnas B de Participante añadidas.
         // Sprint 6.6: -6 B recuperadas (D-6.6-1); ID_PAIS_INSTITUCION_ESTUDIO B -> A y
         // +2 A (D-6.6-2); +1 A en 2617 y +1 B en 2636 (D-6.6-3).
-        self::assertCount(81, $clases);
-        self::assertSame(['A' => 47, 'B' => 31, 'C' => 3], $porClase);
+        // INC-003-B: +1 A (2199 ID_METODOLOGIA_PROGRAMA, docente con título).
+        self::assertCount(82, $clases);
+        self::assertSame(['A' => 48, 'B' => 31, 'C' => 3], $porClase);
         self::assertSame([
             'ADMITIDO.ID_BENEFICIARIO_LEY_VETERANOS' => ['anio' => 2023, 'semestre' => 1],
             'ADMITIDO.ID_ESTRATO' => ['anio' => 2022, 'semestre' => 1],
@@ -141,7 +142,7 @@ class ObligatoriedadDocumentalTest extends TestCase
         }
     }
 
-    /** Cobertura de las 57: exactamente las 81 columnas son condicionales y ninguna queda obligatoria. */
+    /** Cobertura de las 57: exactamente las 82 columnas son condicionales y ninguna queda obligatoria (81 + INC-003-B). */
     public function test_cobertura_de_las_57_plantillas(): void
     {
         $condicionales = 0;
@@ -161,7 +162,8 @@ class ObligatoriedadDocumentalTest extends TestCase
         }
 
         self::assertCount(57, $this->definiciones());
-        self::assertSame(81, $condicionales);
+        // INC-003-B: +1 (2199 ID_METODOLOGIA_PROGRAMA, docente con título).
+        self::assertSame(82, $condicionales);
     }
 
     /** Sprint 6.6 (Q-07, D-6.6-2/3): las 5 columnas C originales, resueltas una por una. */
@@ -329,7 +331,8 @@ class ObligatoriedadDocumentalTest extends TestCase
         }
 
         // Sprint 6.6: +4 (FECHA_GRADO, TITULO_RECIBIDO, ID_PAIS_INSTITUCION_ESTUDIO, 2617).
-        self::assertSame(44, $condiciones);
+        // INC-003-B: +1 (ID_METODOLOGIA_PROGRAMA).
+        self::assertSame(45, $condiciones);
         self::assertSame(23, $nulidades);
         self::assertCount(23, array_filter(
             $this->conClave(2199, self::HOJA_DOCENTE, 'required_when'),
@@ -562,7 +565,7 @@ class ObligatoriedadDocumentalTest extends TestCase
             $crudo = (new ExcelReader())->read($ruta);
             $controlador = new PrevalidacionController();
             $motor = (new \ReflectionMethod($controlador, 'construirMotor'))->invoke($controlador, ['periodo_anio' => 2026, 'periodo_semestre' => 1], MapaColumnas::desdeHojasCrudas($crudo), EstructuraOficialDefinicion::identidad($crudo));
-            $error = array_values(array_filter($motor->validate((new ExcelToDataAdapter())->adapt($crudo, $definicion), $definicion)->errors(), static fn ($e) => $e->column === $columna))[0];
+            $error = array_values(array_filter($this->validarConMaestroDePrueba($motor, (new ExcelToDataAdapter())->adapt($crudo, $definicion), $definicion)->errors(), static fn ($e) => $e->column === $columna))[0];
             self::assertSame(MapaColumnas::letraColumna(array_search($columna, $encabezados, true)) . '2', $error->cell, $columna);
         }
     }
@@ -613,7 +616,7 @@ class ObligatoriedadDocumentalTest extends TestCase
             MapaColumnas::desdeHojasCrudas($crudo),
             EstructuraOficialDefinicion::identidad($crudo)
         );
-        $resultado = $motor->validate((new ExcelToDataAdapter())->adapt($crudo, $definicion), $definicion);
+        $resultado = $this->validarConMaestroDePrueba($motor, (new ExcelToDataAdapter())->adapt($crudo, $definicion), $definicion);
 
         return [$this->claves($resultado->errors()), $this->claves($resultado->warnings())];
     }

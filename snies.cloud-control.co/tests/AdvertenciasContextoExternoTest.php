@@ -242,7 +242,7 @@ class AdvertenciasContextoExternoTest extends TestCase
             \Servicio\Prevalidacion\Excel\MapaColumnas::desdeHojasCrudas($crudo),
             \Servicio\Prevalidacion\EstructuraOficialDefinicion::identidad($crudo)
         );
-        $r = $motor->validate((new \Servicio\Prevalidacion\Excel\ExcelToDataAdapter())->adapt($crudo, $definicion), $definicion);
+        $r = $this->validarConMaestroDePrueba($motor, (new \Servicio\Prevalidacion\Excel\ExcelToDataAdapter())->adapt($crudo, $definicion), $definicion);
 
         return [$this->claves($r->errors()), array_map(static fn ($w) => [$w->code, $w->sheet, $w->message], $r->warnings())];
     }

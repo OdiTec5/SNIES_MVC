@@ -11,6 +11,8 @@ use Servicio\AuthService;
 use Servicio\CargaService;
 use Servicio\FileStorageService;
 use Servicio\MensajeService;
+use Servicio\Participantes\MaestroParticipantesConsulta;
+use Servicio\Participantes\MaestroParticipantesNoDisponible;
 use Servicio\Participantes\ParticipanteIncorporacionService;
 use Servicio\Prevalidacion\DefinicionesPorPlantilla;
 use Servicio\Prevalidacion\EstructuraOficialDefinicion;
@@ -24,6 +26,7 @@ use Servicio\Prevalidacion\Excel\MapaColumnas;
 use Servicio\Prevalidacion\PrevalidationEngine;
 use Servicio\Prevalidacion\PrevalidationResult;
 use Servicio\Prevalidacion\PrevalidationResultService;
+use Servicio\Prevalidacion\TransversalParticipantesDocumental;
 use Servicio\Prevalidacion\TransversalParticipantesSaneador;
 use Servicio\Prevalidacion\Validators\AdvertenciaDocumentalValidator;
 use Servicio\Prevalidacion\Validators\CampoCondicionalValidator;
@@ -43,6 +46,8 @@ class PrevalidacionController extends Controller
 {
     /** LIB-C (PER-002): mensajes al usuario, sin detalles técnicos internos. */
     private const MENSAJE_ERROR_INTERNO = 'Se produjo un error interno al procesar el archivo. El detalle técnico quedó registrado para el administrador.';
+    // INC-003-A: la consulta al maestro falló; nunca se da la carga por validada.
+    private const MENSAJE_MAESTRO_NO_DISPONIBLE = 'No fue posible consultar el maestro de Participantes, por lo que la validación transversal no se completó y la carga no se dio por validada. Intente de nuevo más tarde o comuníquese con el administrador.';
     private const MENSAJE_INTERRUPCION = 'La prevalidación se interrumpió porque el procesamiento superó los recursos disponibles. Intente con un archivo más pequeño o comuníquese con el administrador.';
 
     public function ejecutar(string $id): void
@@ -210,6 +215,13 @@ class PrevalidacionController extends Controller
             // Incluye ExcelLimiteException (LIB-C): mensaje redactado para el usuario.
             $cerrada = true;
             $this->cerrarConErrorTecnico($cargaId, $prevalidacionId, $carga, $e->getMessage(), $e, (int) $user['id']);
+            redirect('/cargas/' . $cargaId . '/prevalidacion');
+
+            return;
+        } catch (MaestroParticipantesNoDisponible $e) {
+            // INC-003-A: fallo de conexión o de consulta al maestro de Participantes.
+            $cerrada = true;
+            $this->cerrarConErrorTecnico($cargaId, $prevalidacionId, $carga, self::MENSAJE_MAESTRO_NO_DISPONIBLE, $e, (int) $user['id']);
             redirect('/cargas/' . $cargaId . '/prevalidacion');
 
             return;
@@ -391,12 +403,33 @@ class PrevalidacionController extends Controller
         $tieneValidacionTransversalActiva = $resolucion['definicion'] !== null
             && TransversalParticipantesSaneador::tieneValidacionActiva($resolucion['definicion']);
 
+        // INC-003-A: el aviso describe lo que realmente se ejecutó. Un resultado
+        // de un motor anterior a 1.1.0 no incluyó la validación transversal de
+        // las plantillas oficiales aunque hoy aplique; uno con error técnico no
+        // terminó ninguna comprobación.
+        $comprobacionesTransversales = [];
+        $transversalSinReejecutar = false;
+
+        if ($tieneValidacionTransversalActiva) {
+            $motorConTransversal = version_compare(
+                (string) ($prevalidacion['version_motor'] ?? '0'),
+                TransversalParticipantesDocumental::DESDE_VERSION_MOTOR,
+                '>='
+            );
+            $transversalSinReejecutar = !$motorConTransversal && ($resolucion['origen'] ?? null) === 'auto';
+            $comprobacionesTransversales = $prevalidacion['estado'] === 'COMPLETADA' && !$transversalSinReejecutar
+                ? TransversalParticipantesDocumental::resumen($resolucion['definicion'])
+                : [];
+        }
+
         $this->view('prevalidacion.resultado', [
             'carga' => $carga,
             'prevalidacion' => $prevalidacion,
             'detalles' => $detalles,
             'origenDefinicion' => $origenDefinicion,
             'tieneValidacionTransversalActiva' => $tieneValidacionTransversalActiva,
+            'comprobacionesTransversales' => $comprobacionesTransversales,
+            'transversalSinReejecutar' => $transversalSinReejecutar,
         ]);
     }
 
@@ -595,6 +628,9 @@ class PrevalidacionController extends Controller
     {
         $periodoAnio = isset($carga['periodo_anio']) ? (int) $carga['periodo_anio'] : null;
         $periodoSemestre = isset($carga['periodo_semestre']) ? (int) $carga['periodo_semestre'] : null;
+        // INC-003-A: una sola lectura del maestro, limitada a la institución de
+        // la carga y a los registros globales, compartida por los dos validadores.
+        $maestro = new MaestroParticipantesConsulta(isset($carga['institucion_id']) ? (int) $carga['institucion_id'] : null);
 
         return (new PrevalidationEngine())
             ->addValidator(new StructureValidator($mapa, $identidad))
@@ -605,8 +641,8 @@ class PrevalidacionController extends Controller
             ->addValidator(new UniqueCodeValidator())
             ->addValidator(new ConsistencyValidator())
             ->addValidator(new CampoCondicionalValidator($mapa))
-            ->addValidator(new ParticipantesValidator())
-            ->addValidator(new ParticipanteDatosValidator())
+            ->addValidator(new ParticipantesValidator($maestro, $mapa))
+            ->addValidator(new ParticipanteDatosValidator($maestro, $mapa))
             ->addValidator(new PeriodoValidator($periodoAnio, $periodoSemestre, $mapa))
             // Sprint 6.1: advertencias no bloqueantes (addWarning); al final,
             // sin efecto sobre los errores de los validadores anteriores.

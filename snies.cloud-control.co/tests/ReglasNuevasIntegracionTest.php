@@ -44,6 +44,8 @@ use Servicio\Prevalidacion\PrevalidationResultService;
  */
 class ReglasNuevasIntegracionTest extends TestCase
 {
+    use MaestroDePruebaTrait;
+
     /** id => [slug real, nombre, archivo oficial local, hoja de datos] — módulo internacionalizacion. */
     private const MOVILIDADES = [
         2618 => ['Movilidad de docentes del exterior', 'Movilidad de docentes del exterior hacia Colombia', 'f8d53b2ef32a15661303a4578e551d55.xlsx', 'MOV_DOCENTE_HACIA_COLOMBIA'],
@@ -228,7 +230,7 @@ class ReglasNuevasIntegracionTest extends TestCase
         $controlador = new PrevalidacionController();
         $motor = (new \ReflectionMethod($controlador, 'construirMotor'))->invoke($controlador, $carga, MapaColumnas::desdeHojasCrudas($crudo), EstructuraOficialDefinicion::identidad($crudo));
 
-        return $motor->validate($datos, $definicion);
+        return $this->validarConMaestroDePrueba($motor, $datos, $definicion);
     }
 
     /** @return list<string> "CODIGO|hoja|fila|columna", ordenados */
@@ -876,7 +878,12 @@ class ReglasNuevasIntegracionTest extends TestCase
             . '$_POST = ["_csrf_token" => ' . var_export($token, true) . '];' . "\n"
             . '(new \Controlador\PrevalidacionController())->ejecutar(' . var_export((string) $cargaId, true) . ');' . "\n");
 
-        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) . ' 2>&1', $salida, $codigo);
+        try {
+            $this->sembrarMaestroDesdeArchivo($ruta);
+            exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) . ' 2>&1', $salida, $codigo);
+        } finally {
+            $this->limpiarMaestroDePrueba();
+        }
         self::assertSame(0, $codigo, 'El subproceso debió terminar sin errores: ' . implode("\n", $salida));
 
         $stmt = $pdo->prepare('SELECT id, estado, total_errores FROM prevalidaciones WHERE carga_id = :id ORDER BY id DESC LIMIT 1');

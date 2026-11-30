@@ -181,7 +181,7 @@ class AdvertenciasSeveridadTest extends TestCase
             EstructuraOficialDefinicion::identidad($crudo)
         );
 
-        return $motor->validate((new ExcelToDataAdapter())->adapt($crudo, $def), $def);
+        return $this->validarConMaestroDePrueba($motor, (new ExcelToDataAdapter())->adapt($crudo, $def), $def);
     }
 
     public function test_advertencias_no_impiden_detectar_errores_locales(): void

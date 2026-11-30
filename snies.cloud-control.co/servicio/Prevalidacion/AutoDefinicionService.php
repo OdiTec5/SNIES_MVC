@@ -78,6 +78,9 @@ use Servicio\Prevalidacion\Excel\PlantillaMetadataReader;
  *   decisión de negocio que no se puede inferir solo del nombre de la
  *   columna sin riesgo de equivocarse (p. ej. "ID_MUNICIPIO" no es un
  *   documento aunque empiece por "ID_").
+ *   INC-003-A: por eso `participante_ref`/`comparar_con_participante` no se
+ *   infieren, sino que se toman de la declaración cerrada por hoja
+ *   `TransversalParticipantesDocumental` (aprobada por el propietario).
  * - La hoja INFO se incluye igual que las demás; su papel informativo y la
  *   existencia obligatoria de hojas y encabezados (`must_exist`) los
  *   declara después `EstructuraOficialDefinicion` (INC-001).
@@ -178,6 +181,9 @@ class AutoDefinicionService
                         break;
                     }
                 }
+
+                // INC-003-A: validación transversal declarada para esta hoja oficial.
+                $columna = TransversalParticipantesDocumental::aplicar($columna, (string) $nombreHoja);
 
                 $columnas[] = $columna;
             }
