@@ -1568,8 +1568,80 @@ table.table tbody tr:hover {
 
 .dashboard-charts-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    /* Estadísticas: 3 columnas en escritorio, 2 en tablet y 1 en móvil
+       (ver «Responsive»); «Evolución» ocupa el ancho completo. */
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 18px;
+}
+
+.chart-card--ancha {
+    grid-column: 1 / -1;
+}
+
+/* Manuales (3 columnas iguales) y Normatividad / Tablas de referencia
+   (2 columnas): tarjetas de igual altura con las acciones alineadas abajo. */
+.dashboard-docs-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.dashboard-docs-grid--dos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.dashboard-docs-grid > .card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-top: 3px solid var(--color-brand-orange);
+}
+
+.dashboard-docs-grid .card__title {
+    color: var(--color-primary);
+}
+
+.dashboard-docs-grid .card__actions {
+    margin-top: auto;
+    padding-top: 12px;
+}
+
+/* Tablas dentro de una columna: usan el ancho disponible (sin el mínimo
+   de 640px de las tablas de página) y alinean las acciones a la derecha. */
+table.table.table--ajustada {
+    min-width: 0;
+}
+
+table.table--ajustada th:last-child,
+table.table--ajustada .celda-acciones {
+    text-align: right;
+}
+
+.celda-acciones {
+    white-space: nowrap;
+}
+
+/* Reiniciar progreso: acción administrativa a ancho completo. */
+.accion-mantenimiento {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+}
+
+.accion-mantenimiento__texto {
+    flex: 1 1 420px;
+    min-width: 0;
+}
+
+.accion-mantenimiento__texto .card__title {
+    color: var(--color-primary);
+}
+
+.accion-mantenimiento__accion {
+    flex: 0 0 auto;
+    margin: 0;
 }
 
 .dashboard-charts-grid > * {
@@ -2070,8 +2142,17 @@ table.table tbody tr:hover {
 
 /* ---------- Responsive ---------- */
 
+@media (max-width: 1100px) {
+    .dashboard-charts-grid,
+    .dashboard-docs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    /* En dos columnas, la tercera tarjeta no queda aislada media fila. */
+    .dashboard-charts-grid > :nth-child(3),
+    .dashboard-docs-grid--tres > :nth-child(3) { grid-column: 1 / -1; }
+}
+
 @media (max-width: 880px) {
     .dashboard-hero { grid-template-columns: 1fr; }
+    .dashboard-docs-grid--dos { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 640px) {
@@ -2081,6 +2162,8 @@ table.table tbody tr:hover {
     .modal__footer { flex-direction: column-reverse; }
     .modal__footer .btn, .modal__footer form { width: 100%; }
     .chart-donut-wrap { flex-direction: column; }
+    .dashboard-charts-grid,
+    .dashboard-docs-grid { grid-template-columns: 1fr; }
     .calendar--expandido { inset: 16px; }
     .modulo-row__pct { font-size: 1.1rem; }
     .kpi-card__value { font-size: 1.4rem; }

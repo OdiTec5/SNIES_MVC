@@ -145,13 +145,17 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
                     <h3 class="chart-card__title">Errores por categoría de validación</h3>
                     <?= dashboard_grafico_barras(
                         array_map(
-                            static fn (array $f): array => ['etiqueta' => $f['categoria'], 'total' => $f['total'], 'color' => null],
-                            $erroresPorCategoria
+                            // Series diferenciadas con la paleta institucional (presentación).
+                            static fn (array $f, int $i): array => ['etiqueta' => $f['categoria'], 'total' => $f['total'], 'color' => [
+                                'var(--color-primary)', 'var(--color-brand-orange)', 'var(--color-brand-navy-60)', 'var(--color-brand-orange-60)',
+                            ][$i % 4]],
+                            array_values($erroresPorCategoria),
+                            array_keys(array_values($erroresPorCategoria))
                         ),
                         'No se han encontrado errores en el periodo vigente.'
                     ) ?>
                 </div>
-                <div class="chart-card">
+                <div class="chart-card chart-card--ancha">
                     <h3 class="chart-card__title">Evolución de cargas y prevalidaciones</h3>
                     <?= dashboard_grafico_evolucion($evolucionCargas) ?>
                 </div>
@@ -220,8 +224,9 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
         </article>
     </div>
 
+    <section class="dashboard-section-card">
     <h2 class="section-title">Manuales</h2>
-    <div class="card-grid card-grid--documentos">
+    <div class="dashboard-docs-grid dashboard-docs-grid--tres">
         <article class="card">
             <h3 class="card__title">Manual de usuario del Prevalidador</h3>
             <p class="card__meta">
@@ -262,17 +267,24 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
             <?php endif; ?>
         </article>
 
+    </div>
+    </section>
+
+    <!-- Normatividad y tablas de referencia: dos columnas proporcionadas. -->
+    <section class="dashboard-section-card">
+    <h2 class="section-title">Normatividad y tablas de referencia</h2>
+    <div class="dashboard-docs-grid dashboard-docs-grid--dos">
         <!-- Ajuste 5 (sprint correctivo "Ajustes funcionales..."): tarjeta
              "Normatividad" con subtítulo "Resolución" y 3 espacios
              independientes. La carga/reemplazo real vive en la pantalla
              administrativa ya existente (/admin/manuales, reutilizada tal
              cual — ver DocumentoAyudaService) — aquí solo se enlaza para
              el administrador; el operador solo ve descarga. -->
-        <article class="card card--ancha">
+        <article class="card">
             <h3 class="card__title">Normatividad</h3>
             <p class="card__meta helper-text">Resolución</p>
             <div class="table-wrap">
-                <table>
+                <table class="table table--ajustada">
                     <thead>
                         <tr>
                             <th>Documento</th>
@@ -291,7 +303,7 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
                                         <span class="badge badge-muted">Pendiente</span>
                                     <?php endif; ?>
                                 </td>
-                                <td>
+                                <td class="celda-acciones">
                                     <?php if ($documento['disponible']): ?>
                                         <a class="btn btn-secondary btn-sm" data-descarga href="<?= e(url($documento['ruta_descarga'])) ?>">Descargar</a>
                                     <?php endif; ?>
@@ -313,10 +325,10 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
              (cargar/renombrar/reemplazar/eliminar) vive en
              /admin/tablas-referencia, enlazada solo para el administrador —
              mismo criterio exacto que la tarjeta "Normatividad" de arriba. -->
-        <article class="card card--ancha">
+        <article class="card">
             <h3 class="card__title">Tablas de referencia</h3>
             <div class="table-wrap">
-                <table>
+                <table class="table table--ajustada">
                     <thead>
                         <tr>
                             <th>Documento</th>
@@ -327,7 +339,7 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
                         <?php foreach ($tablasReferencia as $tabla): ?>
                             <tr>
                                 <td><?= e((string) $tabla['titulo']) ?></td>
-                                <td>
+                                <td class="celda-acciones">
                                     <a class="btn btn-secondary btn-sm" data-descarga href="<?= e(url('tablas-referencia/' . (int) $tabla['id'] . '/descargar')) ?>">Descargar</a>
                                     <?php if ($esAdmin): ?>
                                         <a class="btn btn-primary btn-sm" href="<?= e(url('admin/tablas-referencia')) ?>">Administrar</a>
@@ -350,13 +362,16 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
             </div>
         </article>
     </div>
+    </section>
 
     <?php if ($esAdmin): ?>
         <!-- Fase 5 (mismo sprint): acción administrativa dedicada, protegida
              también en backend (ver DashboardAdminController) — ocultar este
              botón aquí es solo una conveniencia visual, no la autorización real. -->
-        <div class="card-grid">
-            <article class="card">
+        <section class="dashboard-section-card">
+            <h2 class="section-title">Mantenimiento del progreso</h2>
+            <div class="accion-mantenimiento">
+                <div class="accion-mantenimiento__texto">
                 <h3 class="card__title">Reiniciar progreso de plantillas</h3>
                 <p class="card__meta">
                     Lleva los indicadores de progreso a 0% sin afectar las cargas, prevalidaciones ni archivos
@@ -365,13 +380,14 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
                 <?php if ($puntoCorteProgreso !== null): ?>
                     <p class="card__meta helper-text">Último reinicio: <?= e($puntoCorteProgreso->format('d/m/Y H:i')) ?></p>
                 <?php endif; ?>
-                <form method="post" action="<?= e(url('admin/dashboard/reiniciar-progreso')) ?>"
+                </div>
+                <form class="accion-mantenimiento__accion" method="post" action="<?= e(url('admin/dashboard/reiniciar-progreso')) ?>"
                       onsubmit="return confirm('¿Reiniciar visualmente el progreso de plantillas? Las cargas, prevalidaciones y archivos existentes se conservan intactos; solo las cargas posteriores a este momento volverán a contar para el progreso.');">
                     <?= csrf_field() ?>
                     <button type="submit" class="btn btn-danger btn-sm">Reiniciar progreso de plantillas</button>
                 </form>
-            </article>
-        </div>
+            </div>
+        </section>
     <?php endif; ?>
 </main>
 
