@@ -161,8 +161,9 @@ class TiposDocumentalesTest extends TestCase
     }
 
     /**
-     * Celdas nativas de Excel por el flujo real (ExcelReader + adaptador, sin
-     * cambios): se valida el texto visible de la celda, sin conversiones.
+     * Celdas nativas de Excel por el flujo real (ExcelReader + adaptador): se
+     * valida el texto visible de la celda, sin conversiones, salvo las fechas
+     * nativas, que llegan como dd/mm/aaaa (ver FechasNativasExcelTest).
      */
     public function test_celdas_nativas_y_formateadas_de_excel(): void
     {
@@ -177,7 +178,9 @@ class TiposDocumentalesTest extends TestCase
             'DECIMAL' => [12.5, null, 'digits', false],             // "12.5"
             'NEGATIVO' => [-5, null, 'digits', false],
             'FECHA_DMY' => [34774, 'dd/mm/yyyy', 'date', true],     // "16/03/1995"
-            'FECHA_MDY' => [34774, 'm/d/yyyy', 'date', false],      // "3/16/1995"
+            // Corrección de fechas 2026-11-30 (sustituye D-6.4-5 solo para fechas
+            // nativas): una fecha nativa se valida por su valor, llega "16/03/1995".
+            'FECHA_MDY' => [34774, 'm/d/yyyy', 'date', true],
             'FECHA_TEXTO' => ['29/02/2024', null, 'date', true],
             'FECHA_TEXTO_MALA' => ['29/02/2023', null, 'date', false],
         ];

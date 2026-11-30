@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Servicio\Prevalidacion\Excel;
 
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Reader\IReadFilter;
+use PhpOffice\PhpSpreadsheet\Shared\Date;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
@@ -325,11 +328,79 @@ class ExcelReader
             return ['headers' => [], 'rows' => []];
         }
 
+        $this->fechasNativasComoTextoDocumental($sheet, $filas);
+
         $encabezados = array_map(
             static fn (mixed $valor): mixed => is_string($valor) ? trim($valor) : $valor,
             array_shift($filas)
         );
 
         return ['headers' => $encabezados, 'rows' => array_values($filas)];
+    }
+
+    /**
+     * Corrección de fechas (2026-11-30): una celda que en Excel es una FECHA
+     * NATIVA (número de serie con formato de fecha) llegaba como el texto de
+     * su formato VISIBLE (`formatData=true`): «1998-12-22» con formato
+     * aaaa-mm-dd, «22/12/98» con d/m/aa, o «12/22/1998» con el formato corto
+     * integrado 14, que Excel muestra según la configuración regional (en
+     * español, 22/12/1998) pero PhpSpreadsheet presenta en orden de EE. UU.
+     * El validador común solo admite dd/mm/aaaa o dd-mm-aaaa (las 52 notas
+     * oficiales «tipo fecha (dd/mm/aaaa o dd-mm-aaaa)»), así que fechas reales
+     * se marcaban como inválidas.
+     *
+     * El valor de una fecha nativa es la fecha, no su presentación: aquí se
+     * entrega como dd/mm/aaaa. Solo fechas sin hora (serie entera ≥ 1) en un
+     * formato con día o año, en celdas numéricas no calculadas; respeta el
+     * calendario 1900/1904 del libro. Las celdas de texto (incluido
+     * «1998-12-22» escrito como texto), los números con formato General, las
+     * horas y las fórmulas quedan exactamente como antes. El archivo cargado
+     * no se modifica (solo se lee) y las coordenadas no cambian.
+     *
+     * @param list<list<mixed>> $filas Salida de toArray() (fila 1 = índice 0).
+     */
+    private function fechasNativasComoTextoDocumental(Worksheet $sheet, array &$filas): void
+    {
+        $libro = $sheet->getParent();
+
+        if ($libro === null) {
+            return;
+        }
+
+        $esFormatoFecha = [];
+        $calendarioAnterior = Date::getExcelCalendar();
+        Date::setExcelCalendar($libro->getExcelCalendar());
+
+        try {
+            foreach ($sheet->getCellCollection()->getCoordinates() as $coordenada) {
+                [$columna, $fila] = Coordinate::indexesFromString($coordenada);
+
+                if ($fila < 2 || !isset($filas[$fila - 1]) || !array_key_exists($columna - 1, $filas[$fila - 1])) {
+                    continue;
+                }
+
+                $celda = $sheet->getCell($coordenada);
+                $valor = $celda->getValue();
+
+                if ($celda->getDataType() !== DataType::TYPE_NUMERIC || !is_numeric($valor)
+                    || (float) $valor < 1 || floor((float) $valor) !== (float) $valor) {
+                    continue;
+                }
+
+                $xf = $celda->getXfIndex();
+
+                if (!isset($esFormatoFecha[$xf])) {
+                    $formato = $libro->getCellXfByIndex($xf)->getNumberFormat();
+                    $codigo = preg_replace('/"[^"]*"|\[[^\]]*\]|\\\\./', '', (string) $formato->getFormatCode());
+                    $esFormatoFecha[$xf] = Date::isDateTimeFormat($formato) && preg_match('/[dy]/i', (string) $codigo) === 1;
+                }
+
+                if ($esFormatoFecha[$xf]) {
+                    $filas[$fila - 1][$columna - 1] = Date::excelToDateTimeObject((float) $valor)->format('d/m/Y');
+                }
+            }
+        } finally {
+            Date::setExcelCalendar($calendarioAnterior);
+        }
     }
 }
