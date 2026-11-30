@@ -225,6 +225,11 @@ class ObligatoriedadDocumentalTest extends TestCase
             $conLongitud = array_values(array_filter($condicionales, static fn ($c) => isset($columnas[$c]['max_length'])))[0];
 
             $libro = $this->libroValido($definicion);
+            // Sprint 6.4: APLICA_DECRETO_1279 tiene dominio (S/N) y la fila válida usa 'S';
+            // con 'N' las columnas del decreto pueden quedar vacías.
+            if (isset($libro[$hoja]['f'][0]['APLICA_DECRETO_1279'])) {
+                $libro[$hoja]['f'][0]['APLICA_DECRETO_1279'] = 'N';
+            }
             foreach ($condicionales as $campo) {
                 $libro[$hoja]['f'][0][$campo] = '';
             }
@@ -364,8 +369,9 @@ class ObligatoriedadDocumentalTest extends TestCase
             self::assertSame([], $derivados($this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => $invalido] + $vacios)), "'{$invalido}'");
             self::assertSame([], $derivados($this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => $invalido] + $llenos)), "'{$invalido}'");
         }
+        // Sprint 6.4 (D-6.4-7): dominio S/N; "SI" incumple además la longitud (infracciones distintas).
         self::assertSame(
-            ['FORMAT_MAX_LENGTH|' . self::HOJA_DOCENTE . '|2|APLICA_DECRETO_1279'],
+            ['FORMAT_INVALID_VALUE|' . self::HOJA_DOCENTE . '|2|APLICA_DECRETO_1279', 'FORMAT_MAX_LENGTH|' . self::HOJA_DOCENTE . '|2|APLICA_DECRETO_1279'],
             $this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => 'SI'] + $vacios)
         );
 

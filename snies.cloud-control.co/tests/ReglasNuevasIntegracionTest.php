@@ -182,6 +182,9 @@ class ReglasNuevasIntegracionTest extends TestCase
                 }
             }
 
+            // Sprint 6.4: una columna de fecha recibe por defecto una fecha válida, no '1'.
+            $tipos = array_column($hojaDef['columns'], 'type', 'name');
+
             foreach ($filasPorHoja[$hojaDef['name']] ?? [] as $i => $fila) {
                 if ($fila === null) {
                     continue;
@@ -195,7 +198,7 @@ class ReglasNuevasIntegracionTest extends TestCase
 
                     $valor = array_key_exists($encabezado, $fila)
                         ? $fila[$encabezado]
-                        : (array_key_exists($encabezado, self::VALORES_POR_DEFECTO) ? self::VALORES_POR_DEFECTO[$encabezado] : '1');
+                        : (array_key_exists($encabezado, self::VALORES_POR_DEFECTO) ? self::VALORES_POR_DEFECTO[$encabezado] : (($tipos[$encabezado] ?? null) === 'date' ? '01/01/2000' : '1'));
 
                     if ($valor === null || $valor === '') {
                         continue;
@@ -414,7 +417,9 @@ class ReglasNuevasIntegracionTest extends TestCase
 
         self::assertArrayNotHasKey('VALOR_FINANCIACION_INTERNAC', $columnas);
         self::assertTrue($columnas['ID_FUENTE_INTERNACIONAL']['required']);
-        self::assertArrayNotHasKey('allowed_values', $columnas['ID_FUENTE_INTERNACIONAL']);
+        // Sprint 6.4 (D-6.4-7): dominio documentado del disparador (lista de R03); R03 sigue sin aplicarse.
+        self::assertSame(\Servicio\Prevalidacion\ReglasNegocioDefinicion::FUENTES_VALIDAS, $columnas['ID_FUENTE_INTERNACIONAL']['allowed_values']);
+        self::assertArrayNotHasKey('required_when', $columnas['ID_FUENTE_INTERNACIONAL']);
 
         $resultado = $this->prevalidar($definicion, $this->escribirCarga($definicion, [
             'PROY_INVEST_FTE_INTERNACIONAL' => [[]],
@@ -438,10 +443,12 @@ class ReglasNuevasIntegracionTest extends TestCase
         $definicion = $this->definicion('actividad de bienestar', 'Actividad de bienestar', '06355b1b9fbd25fb108563a3d7b00b8d.xlsx', 'bienestar');
         $columnas = $this->columnasHoja($definicion, 'ACTIVIDAD_BIENESTAR');
 
-        // R03 sigue sin aplicarse (sin allowed_values y sin condición en la fuente).
-        foreach (['ID_FUENTE_INTERNACIONAL', 'ID_PAIS_FINANCIADOR', 'VLR_FINANCIACION_INTERNACIONAL'] as $nombre) {
+        // R03 sigue sin aplicarse: sin allowed_values en los dependientes y sin condición en la fuente.
+        foreach (['ID_PAIS_FINANCIADOR', 'VLR_FINANCIACION_INTERNACIONAL'] as $nombre) {
             self::assertArrayNotHasKey('allowed_values', $columnas[$nombre], $nombre);
         }
+        // Sprint 6.4 (D-6.4-7): la fuente, disparador de condiciones aprobadas, recibe su dominio documentado.
+        self::assertSame(\Servicio\Prevalidacion\ReglasNegocioDefinicion::FUENTES_VALIDAS, $columnas['ID_FUENTE_INTERNACIONAL']['allowed_values']);
         self::assertArrayNotHasKey('required_when', $columnas['ID_FUENTE_INTERNACIONAL']);
 
         // Sprint 6.3: PAIS y VLR internacionales son obligatorios para fuente internacional (catálogo documental).

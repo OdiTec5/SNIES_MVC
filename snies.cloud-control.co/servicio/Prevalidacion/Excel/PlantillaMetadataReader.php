@@ -89,7 +89,17 @@ use Servicio\PruebaLoggerService;
 class PlantillaMetadataReader
 {
     /**
-     * @return array<string, array{comentario: ?string, required: ?bool, max_length: ?int}>
+     * Declaración documental «tipo (N)» de la nota: palabra de tipo pegada a
+     * un paréntesis con un único número. Es la misma ancla para la longitud
+     * máxima y (Sprint 6.4) para el tipo: «numérico (5,2)» no coincide.
+     */
+    private const DECLARACION_TIPO = '/(alfanum[ée]rico|alfab[ée]tico|num[ée]rico)s?\s*\((\d+)\)/iu';
+
+    /** Sprint 6.4: declaración documental de fecha de las plantillas oficiales. */
+    private const DECLARACION_FECHA = '/tipo\s+fecha\s*\(\s*dd\/mm\/aaaa/iu';
+
+    /**
+     * @return array<string, array{comentario: ?string, required: ?bool, max_length: ?int, type: ?string}>
      */
     public function leerObligatoriedadDeEncabezados(string $filePath, string $nombreHoja, ?string $nombrePlantilla = null): array
     {
@@ -118,6 +128,7 @@ class PlantillaMetadataReader
                 'max_length' => $comentario === null
                     ? null
                     : $this->extraerLongitudMaxima($comentario, $nombrePlantilla, $nombreHoja, (string) $nombreColumna),
+                'type' => $comentario === null ? null : $this->extraerTipo($comentario),
             ];
         }
 
@@ -153,11 +164,11 @@ class PlantillaMetadataReader
      */
     private function extraerLongitudMaxima(string $comentario, ?string $nombrePlantilla, string $nombreHoja, string $nombreColumna): ?int
     {
-        if (preg_match_all('/(?:alfanum[ée]rico|alfab[ée]tico|num[ée]rico)s?\s*\((\d+)\)/iu', $comentario, $coincidencias) === 0) {
+        if (preg_match_all(self::DECLARACION_TIPO, $comentario, $coincidencias) === 0) {
             return null;
         }
 
-        $valoresDistintos = array_unique(array_map('intval', $coincidencias[1]));
+        $valoresDistintos = array_unique(array_map('intval', $coincidencias[2]));
 
         if (count($valoresDistintos) > 1) {
             PruebaLoggerService::warning('plantillas', 'max_length.ambiguo', [
@@ -172,5 +183,32 @@ class PlantillaMetadataReader
         }
 
         return $valoresDistintos[array_key_first($valoresDistintos)];
+    }
+
+    /**
+     * Sprint 6.4 (6B-4, D-6.4-1): tipo documental de la columna, anclado a
+     * la declaración de la nota (nunca a palabras sueltas: «sin decimales»
+     * o «Fecha de…» no declaran tipo).
+     * - «tipo fecha (dd/mm/aaaa…» -> `date`.
+     * - Solo declaraciones «numérico (N)» -> `digits` (código o cantidad
+     *   entera sin signo; conserva ceros iniciales).
+     * - Alfabético y alfanumérico no aportan tipo (D-6.4-4; texto libre).
+     * - Fecha y otra declaración a la vez, o tipos distintos: ambiguo -> null
+     *   (se conserva el comportamiento anterior).
+     */
+    private function extraerTipo(string $comentario): ?string
+    {
+        $esFecha = preg_match(self::DECLARACION_FECHA, $comentario) === 1;
+        preg_match_all(self::DECLARACION_TIPO, $comentario, $coincidencias);
+        $palabras = array_unique(array_map(
+            static fn (string $p) => str_replace(['é', 'É'], 'e', mb_strtolower($p)),
+            $coincidencias[1]
+        ));
+
+        if ($esFecha) {
+            return $palabras === [] ? 'date' : null;
+        }
+
+        return array_values($palabras) === ['numerico'] ? 'digits' : null;
     }
 }

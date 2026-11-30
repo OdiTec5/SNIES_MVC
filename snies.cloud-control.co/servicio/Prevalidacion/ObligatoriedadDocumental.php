@@ -38,6 +38,13 @@ namespace Servicio\Prevalidacion;
  *   revisión expresa (consulta pendiente al MEN). Distinta de las 5 columnas
  *   C del Sprint 6.2, que no figuran aquí y siguen obligatorias.
  * Condiciones compuestas: `todas` (conjunción) y `vacia` (CondicionPorFila).
+ *
+ * Sprint 6.4 (6B-4): formato documental por columna (`aplicarFormato()`):
+ * - `DOMINIOS`: `allowed_values` de los 12 disparadores de condiciones con
+ *   lista documentada en su nota (D-6.4-7), reutilizando las listas ya
+ *   declaradas aquí y en R03.
+ * - `SIN_TIPO`: columnas cuyo tipo documental no se activa (D-6.4-2,
+ *   estados financieros; columnas de periodo que ya valida R01).
  */
 final class ObligatoriedadDocumental
 {
@@ -55,6 +62,8 @@ final class ObligatoriedadDocumental
     private const PAIS_DE_ESTUDIO_DISTINTO_DE_COLOMBIA = ['column' => 'ID_PAIS_INSTITUCION_ESTUDIO', 'not_in' => ['170'], 'dominio' => '/^[0-9]{1,3}$/'];
     // ID_NIVEL_MAX_ESTUDIO (nota oficial y manual 6.8, p. 72): valores 1..11; 10 = «Docente sin título».
     private const NIVELES_CON_TITULO = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '11'];
+    private const NIVEL_SIN_TITULO = '10';
+    private const VALORES_DECRETO_1279 = ['S', 'N'];
     // Manual 6.8, p. 73: «Obligatorio si es un docente con título y ID_IES_ESTUDIO es nulo».
     private const IES_VACIA_Y_DOCENTE_CON_TITULO = ['todas' => [
         ['column' => 'ID_IES_ESTUDIO', 'vacia' => true],
@@ -62,6 +71,47 @@ final class ObligatoriedadDocumental
     ]];
 
     private const MOTIVO_FINANCIACION_NACIONAL = 'D-6.3-1: la nota la exige «si se tiene fuente de financiación internacional» y la hoja no tiene ID_FUENTE_NACIONAL; posible error del Excel oficial (auditoría 07, D-03). Opcional hasta la consulta al MEN.';
+
+    /** Sprint 6.4 (D-6.4-7): dominios documentados de los disparadores (hoja => columna => valores). */
+    private const DOMINIOS = [
+        'DIRECTIVO' => ['ID_TIPO_DOCUMENTO' => self::DOCUMENTO_DISTINTO_DE_NIT['dominio']],
+        'DOCENTE_UNIVERSIDAD_PUBLICA' => [
+            'APLICA_DECRETO_1279' => self::VALORES_DECRETO_1279,
+            'ID_NIVEL_MAX_ESTUDIO' => [...self::NIVELES_CON_TITULO, self::NIVEL_SIN_TITULO],
+        ],
+        'OTRAS_ACTIV_FTE_INTERNACIONAL' => ['ID_FUENTE_INTERNACIONAL' => ReglasNegocioDefinicion::FUENTES_VALIDAS],
+        'PROY_INVEST_FTE_INTERNACIONAL' => ['ID_FUENTE_INTERNACIONAL' => ReglasNegocioDefinicion::FUENTES_VALIDAS],
+        'ACTIVIDAD_BIENESTAR' => [
+            'ID_FUENTE_INTERNACIONAL' => ReglasNegocioDefinicion::FUENTES_VALIDAS,
+            'ID_FUENTE_NACIONAL' => self::FUENTES_NACIONALES,
+        ],
+        'PROY_EXT_FUENTE_INTERNACIONAL' => ['ID_FUENTE_INTERNACIONAL' => ReglasNegocioDefinicion::FUENTES_VALIDAS],
+        'SERV_EXT_FUENTE_INTERNACIONAL' => ['ID_FUENTE_INTERNACIONAL' => ReglasNegocioDefinicion::FUENTES_VALIDAS],
+        'ACTIVIDAD_CULTURAL' => ['ID_FUENTE_NACIONAL' => self::FUENTES_NACIONALES],
+        'CONSULTORIA' => ['ID_FUENTE_NACIONAL' => self::FUENTES_NACIONALES],
+        'EVENTO_CULTURAL' => ['ID_FUENTE_NACIONAL' => self::FUENTES_NACIONALES],
+    ];
+
+    private const MOTIVO_FINANCIERO = 'D-6.4-2: estado financiero; posibles valores negativos pendientes de confirmación documental.';
+    private const MOTIVO_PERIODO = 'R01: PeriodoValidator ya valida el formato de AÑO/SEMESTRE (evita un error duplicado).';
+
+    /** Sprint 6.4: columnas cuyo tipo documental no se activa (hoja => columna => motivo). */
+    private const SIN_TIPO = [
+        // 2631 balance general y estado de resultado
+        'SITUACION_FINANCIERA_Y_ERI' => ['AÑO' => self::MOTIVO_FINANCIERO, 'TRIMESTRE' => self::MOTIVO_FINANCIERO, 'ID_RENGLON' => self::MOTIVO_FINANCIERO, 'VALOR' => self::MOTIVO_FINANCIERO],
+        // 900630 estado de cambios en el patrimonio
+        'CAMBIO_PATRIMONIO_IES_PUBLICAS' => ['AÑO' => self::MOTIVO_FINANCIERO, 'TRIMESTRE' => self::MOTIVO_FINANCIERO, 'ID_ITEM_CAMBIO_PATRIMONIO' => self::MOTIVO_FINANCIERO, 'SALDO_AÑO_ANTERIOR' => self::MOTIVO_FINANCIERO, 'AUMENTO' => self::MOTIVO_FINANCIERO, 'DISMINUCION' => self::MOTIVO_FINANCIERO],
+        // 900631 flujo de efectivo
+        'FLUJO_EFECTIVO' => ['AÑO' => self::MOTIVO_FINANCIERO, 'TRIMESTRE' => self::MOTIVO_FINANCIERO, 'ID_ITEM_FLUJO_EFECTIVO' => self::MOTIVO_FINANCIERO, 'VALOR_PERIODO_ACTUAL' => self::MOTIVO_FINANCIERO, 'VALOR_PERIODO_ANTERIOR' => self::MOTIVO_FINANCIERO],
+        // 900699 plan único de cuentas
+        'PLAN_UNICO_DE_CUENTAS_2018' => ['AÑO' => self::MOTIVO_FINANCIERO, 'TRIMESTRE' => self::MOTIVO_FINANCIERO, 'ID_PUC' => self::MOTIVO_FINANCIERO, 'VALOR_TOTAL' => self::MOTIVO_FINANCIERO, 'SALDO_CORRIENTE' => self::MOTIVO_FINANCIERO, 'SALDO_NO_CORRIENTE' => self::MOTIVO_FINANCIERO],
+        // Periodo de la carga (R01)
+        'ESTUDIANTE_PRIMER_CURSO' => ['AÑO' => self::MOTIVO_PERIODO, 'SEMESTRE' => self::MOTIVO_PERIODO],
+        'GRADUADO' => ['AÑO' => self::MOTIVO_PERIODO, 'SEMESTRE' => self::MOTIVO_PERIODO],
+        'INGRESOS_UNIVERSIDADES_V2' => ['AÑO' => self::MOTIVO_PERIODO],
+        'GASTOS_UNIVERSIDADES_V2' => ['AÑO' => self::MOTIVO_PERIODO],
+        'CARACTERIZACION_DESDE_2025_2' => ['AÑO' => self::MOTIVO_PERIODO, 'SEMESTRE' => self::MOTIVO_PERIODO],
+    ];
 
     private const CONDICIONALES = [
         // 1022 participante
@@ -252,6 +302,35 @@ final class ObligatoriedadDocumental
         }
 
         return $columna;
+    }
+
+    /**
+     * Sprint 6.4: tipo y dominio documentales. Retira el tipo de las
+     * exclusiones (`SIN_TIPO`) y declara el dominio de los disparadores
+     * (`DOMINIOS`). No toca obligatoriedad, longitud ni condiciones.
+     *
+     * @param array<string, mixed> $columna
+     * @return array<string, mixed>
+     */
+    public static function aplicarFormato(array $columna, string $hoja): array
+    {
+        $nombre = (string) $columna['name'];
+
+        if (isset(self::SIN_TIPO[$hoja][$nombre])) {
+            unset($columna['type']);
+        }
+
+        if (isset(self::DOMINIOS[$hoja][$nombre])) {
+            $columna['allowed_values'] = self::DOMINIOS[$hoja][$nombre];
+        }
+
+        return $columna;
+    }
+
+    /** @return array{dominios: array<string, array<string, list<string>>>, sin_tipo: array<string, array<string, string>>} */
+    public static function formatos(): array
+    {
+        return ['dominios' => self::DOMINIOS, 'sin_tipo' => self::SIN_TIPO];
     }
 
     /** @return array<string, array<string, array<string, mixed>>> */

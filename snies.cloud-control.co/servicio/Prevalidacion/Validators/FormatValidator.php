@@ -46,6 +46,7 @@ class FormatValidator implements ValidatorInterface
             }
 
             $columns = $sheetDefinition['columns'] ?? [];
+            $controles = self::columnasDeControl($columns);
 
             foreach ($rows as $index => $row) {
 
@@ -118,16 +119,21 @@ class FormatValidator implements ValidatorInterface
                      */
                     $type = $columnDefinition['type'] ?? 'string';
 
-                    $this->validateType(
-                        $value,
-                        $type,
-                        $sheetName,
-                        $excelRow,
-                        $columnName,
-                        $result,
-                        $celda,
-                        $columnDefinition,
-                    );
+                    // Sprint 6.4: con un dominio documentado (allowed_values) el
+                    // dominio, más estricto, sustituye a `digits` (un solo error).
+                    if (!($type === 'digits' && isset($columnDefinition['allowed_values']))) {
+                        $this->validateType(
+                            $value,
+                            $type,
+                            $sheetName,
+                            $excelRow,
+                            $columnName,
+                            $result,
+                            $celda,
+                            $columnDefinition,
+                            isset($controles[$columnName]),
+                        );
+                    }
 
                     /*
                      * 3. Valores permitidos
@@ -172,6 +178,7 @@ class FormatValidator implements ValidatorInterface
         PrevalidationResult $result,
         ?string $cell = null,
         array $columnDefinition = [],
+        bool $esDisparador = false,
     ): void {
         $valid = match ($type) {
 
@@ -189,7 +196,9 @@ class FormatValidator implements ValidatorInterface
                 (bool) ($columnDefinition['allow_hyphens'] ?? false),
             ),
 
-            'digits' => $this->esSoloDigitos($value),
+            // D-6.4-3: espacios exteriores ignorados (R04), salvo en un disparador de
+            // condiciones, que se compara de forma estricta como en CondicionPorFila.
+            'digits' => $this->esSoloDigitos($value, !$esDisparador),
 
             default => true,
         };
@@ -205,7 +214,11 @@ class FormatValidator implements ValidatorInterface
                     row: $row,
                     column: $column,
                     value: $value,
-                    message: "El campo {$column} no tiene el tipo de dato esperado: {$type}.",
+                    message: match ($type) {
+                        'digits' => "El campo {$column} debe contener solo dígitos (0-9), sin signos, decimales, separadores de miles, porcentajes, notación científica ni espacios internos.",
+                        'date' => "El campo {$column} debe ser una fecha real con formato dd/mm/aaaa o dd-mm-aaaa.",
+                        default => "El campo {$column} no tiene el tipo de dato esperado: {$type}.",
+                    },
                     cell: $cell,
                 )
             );
@@ -390,12 +403,54 @@ class FormatValidator implements ValidatorInterface
      * forma). Un `float` se rechaza siempre: un valor con parte decimal
      * nunca puede ser "solo dígitos".
      */
-    private function esSoloDigitos(mixed $value): bool
+    private function esSoloDigitos(mixed $value, bool $ignorarEspaciosExteriores = false): bool
     {
         if (!is_string($value) && !is_int($value)) {
             return false;
         }
 
-        return preg_match('/^[0-9]+$/', (string) $value) === 1;
+        // Sprint 6.4 (D-6.4-3): solo para la comprobación; el valor no se modifica.
+        $patron = $ignorarEspaciosExteriores
+            ? '/^' . CondicionPorFila::ESPACIOS . '*[0-9]+' . CondicionPorFila::ESPACIOS . '*$/u'
+            : '/^[0-9]+$/';
+
+        return preg_match($patron, (string) $value) === 1;
+    }
+
+    /**
+     * Sprint 6.4: columnas que controlan una condición de la hoja
+     * (`required_when`/`empty_when`, incluidas las partes de `todas`).
+     *
+     * @param list<array<string, mixed>> $columns
+     * @return array<string, true>
+     */
+    private static function columnasDeControl(array $columns): array
+    {
+        $controles = [];
+        $recorrer = static function (array $condicion) use (&$recorrer, &$controles): void {
+            if (isset($condicion['todas']) && is_array($condicion['todas'])) {
+                foreach ($condicion['todas'] as $parte) {
+                    if (is_array($parte)) {
+                        $recorrer($parte);
+                    }
+                }
+
+                return;
+            }
+
+            if (isset($condicion['column']) && is_string($condicion['column'])) {
+                $controles[$condicion['column']] = true;
+            }
+        };
+
+        foreach ($columns as $columna) {
+            foreach (['required_when', 'empty_when'] as $clave) {
+                if (isset($columna[$clave]) && is_array($columna[$clave])) {
+                    $recorrer($columna[$clave]);
+                }
+            }
+        }
+
+        return $controles;
     }
 }

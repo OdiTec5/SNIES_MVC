@@ -53,6 +53,13 @@ use Servicio\Prevalidacion\Excel\PlantillaMetadataReader;
  *   única en una, referencia repetible en otra), así que exige esa
  *   declaración explícita, mínima y auditada por plantilla.
  *
+ * Sprint 6.4 (6B-4): `type` se deriva SOLO de la declaración anclada de la
+ * nota (`numérico (N)` -> `digits`, `tipo fecha (dd/mm/aaaa…` -> `date`),
+ * con las exclusiones y los dominios de disparadores declarados en
+ * `ObligatoriedadDocumental`. El valor se sigue leyendo como texto
+ * (`read_as`), así que `digits` conserva los ceros iniciales. Lo que
+ * sigue a continuación describe el criterio anterior para el resto.
+ *
  * Qué sigue sin derivarse (queda como "configuración específica
  * pendiente", nunca inventado):
  * - `type` más estricto que texto, `allowed_values` (catálogos): el
@@ -154,6 +161,16 @@ class AutoDefinicionService
                 if ($maxLength !== null) {
                     $columna['max_length'] = $maxLength;
                 }
+
+                // Sprint 6.4: tipo documental anclado a la nota y dominios de los
+                // disparadores (ver PlantillaMetadataReader y ObligatoriedadDocumental).
+                $tipo = $metadata[$nombreColumna]['type'] ?? null;
+
+                if ($tipo !== null) {
+                    $columna['type'] = $tipo;
+                }
+
+                $columna = ObligatoriedadDocumental::aplicarFormato($columna, (string) $nombreHoja);
 
                 foreach ($codigosUnicos as $codigoUnico) {
                     if ($codigoUnico['hoja'] === (string) $nombreHoja && $codigoUnico['columna'] === $nombreColumna) {
