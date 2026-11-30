@@ -18,9 +18,11 @@ use Servicio\PruebaLoggerService;
  * acceso universal a participantes", sección C).
  *
  * LIB-C (SEG-002): la consulta y la edición siguen sin aislamiento por
- * institución (maestro nacional), pero la EXPORTACIÓN MASIVA queda reservada
- * al rol administrativo y acotada a globales + su institución
- * (`institucionDeExportacion()`).
+ * institución (maestro nacional), pero la EXPORTACIÓN MASIVA queda acotada
+ * a globales + la institución del usuario (`institucionDeExportacion()`).
+ * Requerimiento del propietario (2026-11-30): la pueden usar los usuarios
+ * autorizados de cualquier dependencia (administradores y operadores), no
+ * solo el rol admin, para contrastar sus datos antes de cargar plantillas.
  *
  * Alcance deliberado — SIN aislamiento por institución: la tabla
  * `participantes` admite institucion_id NULL (maestro nacional) o un valor
@@ -56,12 +58,10 @@ class ParticipanteController extends Controller
     private const LIMITE_RESULTADOS = 50;
 
     /**
-     * LIB-C (SEG-002): política provisional de la exportación masiva — solo
-     * el rol administrativo (mecanismo RBAC existente, sin permisos nuevos)
-     * y siempre acotada a la institución del propio usuario según la base de
-     * datos (nunca a un dato enviado por el cliente).
+     * Módulo funcional cuyo acceso autorizado exige la exportación masiva
+     * (mismo slug real que AuthorizationService::MODULOS_UNIVERSALES).
      */
-    private const ROL_EXPORTACION_MASIVA = 'admin';
+    private const MODULO_PARTICIPANTES = 'participante';
 
     public function index(): void
     {
@@ -110,19 +110,43 @@ class ParticipanteController extends Controller
 
     /**
      * LIB-C (SEG-002): institución a la que se acota la exportación masiva,
-     * o null para denegarla (por defecto): exige el rol administrativo y una
-     * institución registrada en `users.institucion_id` (cuenta activa). El
-     * alcance es «participantes globales (institucion_id NULL, los mismos que
-     * ya ofrece la búsqueda a todo usuario con participantes.ver) + los de la
-     * propia institución»; nunca los de otra institución.
+     * o null para denegarla (por defecto). Exige, sin depender del rol ni de
+     * la dependencia: el permiso 'participantes.ver', el acceso autorizado al
+     * módulo Participantes (`estaAutorizadoParaModulo()`), una cuenta activa
+     * y una institución válida y activa según `users.institucion_id` (nunca
+     * un dato enviado por el cliente). El alcance es «participantes globales
+     * (institucion_id NULL, los mismos que ya ofrece la búsqueda a todo
+     * usuario con participantes.ver) + los de la propia institución»; nunca
+     * los de otra institución.
      */
     private function institucionDeExportacion(int $userId): ?int
     {
-        if ($userId <= 0 || !(new AuthorizationService())->hasRole($userId, self::ROL_EXPORTACION_MASIVA)) {
+        if ($userId <= 0) {
             return null;
         }
 
-        $stmt = Database::getConnection()->prepare('SELECT institucion_id FROM users WHERE id = :id AND activo = 1');
+        $autorizacion = new AuthorizationService();
+
+        if (!$autorizacion->hasPermission($userId, 'participantes.ver')) {
+            return null;
+        }
+
+        $pdo = Database::getConnection();
+
+        $stmtModulo = $pdo->prepare('SELECT id FROM modulos WHERE slug = :slug');
+        $stmtModulo->execute(['slug' => self::MODULO_PARTICIPANTES]);
+        $moduloId = $stmtModulo->fetchColumn();
+
+        if ($moduloId === false || !$autorizacion->estaAutorizadoParaModulo($userId, (int) $moduloId)) {
+            return null;
+        }
+
+        $stmt = $pdo->prepare(
+            'SELECT u.institucion_id
+             FROM users u
+             INNER JOIN instituciones i ON i.id = u.institucion_id AND i.activo = 1
+             WHERE u.id = :id AND u.activo = 1'
+        );
         $stmt->execute(['id' => $userId]);
         $institucion = $stmt->fetchColumn();
 
@@ -190,7 +214,7 @@ class ParticipanteController extends Controller
         if ($institucionId === null) {
             PruebaLoggerService::info('participantes', 'maestro.descarga.denegada', ['usuario_id' => (int) $user['id']]);
             http_response_code(403);
-            echo 'La exportación masiva del maestro de participantes está reservada a administradores autorizados.';
+            echo 'No tiene autorización para exportar el maestro de participantes (requiere acceso al módulo Participantes y una institución válida).';
 
             return;
         }
