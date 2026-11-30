@@ -9,12 +9,18 @@ use Nucleo\Database;
 use PDO;
 use Servicio\ActivityLogger;
 use Servicio\AuthService;
+use Servicio\AuthorizationService;
 use Servicio\PruebaLoggerService;
 
 /**
  * Consulta, creación y actualización directa de registros del maestro de
  * Participantes (sprint "Simplificación de plantillas, documentación y
  * acceso universal a participantes", sección C).
+ *
+ * LIB-C (SEG-002): la consulta y la edición siguen sin aislamiento por
+ * institución (maestro nacional), pero la EXPORTACIÓN MASIVA queda reservada
+ * al rol administrativo y acotada a globales + su institución
+ * (`institucionDeExportacion()`).
  *
  * Alcance deliberado — SIN aislamiento por institución: la tabla
  * `participantes` admite institucion_id NULL (maestro nacional) o un valor
@@ -48,6 +54,14 @@ class ParticipanteController extends Controller
      * un término de búsqueda no vacío: nunca se lista el maestro completo.
      */
     private const LIMITE_RESULTADOS = 50;
+
+    /**
+     * LIB-C (SEG-002): política provisional de la exportación masiva — solo
+     * el rol administrativo (mecanismo RBAC existente, sin permisos nuevos)
+     * y siempre acotada a la institución del propio usuario según la base de
+     * datos (nunca a un dato enviado por el cliente).
+     */
+    private const ROL_EXPORTACION_MASIVA = 'admin';
 
     public function index(): void
     {
@@ -89,7 +103,43 @@ class ParticipanteController extends Controller
             'participantes' => $participantes,
             'totalCoincidencias' => $totalCoincidencias,
             'limite' => self::LIMITE_RESULTADOS,
+            // LIB-C (SEG-002): la vista solo ofrece la exportación a quien puede usarla.
+            'puedeExportarMaestro' => $this->institucionDeExportacion((int) ((new AuthService())->user()['id'] ?? 0)) !== null,
         ]);
+    }
+
+    /**
+     * LIB-C (SEG-002): institución a la que se acota la exportación masiva,
+     * o null para denegarla (por defecto): exige el rol administrativo y una
+     * institución registrada en `users.institucion_id` (cuenta activa). El
+     * alcance es «participantes globales (institucion_id NULL, los mismos que
+     * ya ofrece la búsqueda a todo usuario con participantes.ver) + los de la
+     * propia institución»; nunca los de otra institución.
+     */
+    private function institucionDeExportacion(int $userId): ?int
+    {
+        if ($userId <= 0 || !(new AuthorizationService())->hasRole($userId, self::ROL_EXPORTACION_MASIVA)) {
+            return null;
+        }
+
+        $stmt = Database::getConnection()->prepare('SELECT institucion_id FROM users WHERE id = :id AND activo = 1');
+        $stmt->execute(['id' => $userId]);
+        $institucion = $stmt->fetchColumn();
+
+        return $institucion === false || $institucion === null ? null : (int) $institucion;
+    }
+
+    /**
+     * LIB-C (SEG-006): neutraliza un texto que una hoja de cálculo podría
+     * interpretar como fórmula al abrir el CSV (empieza, tras espacios o
+     * caracteres de control, por = + - @, o por tabulador/retorno). Se
+     * antepone un apóstrofo solo en la exportación; la base no cambia.
+     */
+    private function neutralizarFormula(?string $valor): string
+    {
+        $valor = (string) $valor;
+
+        return preg_match('/^[\s\p{Z}\x00-\x1F\x7F]*[=+\-@]|^[\t\r]/u', $valor) === 1 ? "'" . $valor : $valor;
     }
 
     /**
@@ -129,12 +179,28 @@ class ParticipanteController extends Controller
      */
     public function descargarMaestro(): void
     {
+        // LIB-C (ERR-001): ningún aviso técnico puede mezclarse con el CSV.
+        ini_set('display_errors', '0');
+
         require_permission('participantes.ver');
 
         $user = (new AuthService())->user();
-        $pdo = Database::getConnection();
+        $institucionId = $this->institucionDeExportacion((int) $user['id']);
 
-        $totalFuente = (int) $pdo->query('SELECT COUNT(*) FROM participantes')->fetchColumn();
+        if ($institucionId === null) {
+            PruebaLoggerService::info('participantes', 'maestro.descarga.denegada', ['usuario_id' => (int) $user['id']]);
+            http_response_code(403);
+            echo 'La exportación masiva del maestro de participantes está reservada a administradores autorizados.';
+
+            return;
+        }
+
+        $pdo = Database::getConnection();
+        $alcance = 'WHERE institucion_id IS NULL OR institucion_id = :institucion_id';
+
+        $stmtTotal = $pdo->prepare('SELECT COUNT(*) FROM participantes ' . $alcance);
+        $stmtTotal->execute(['institucion_id' => $institucionId]);
+        $totalFuente = (int) $stmtTotal->fetchColumn();
 
         if (ob_get_level() > 0) {
             ob_end_clean();
@@ -161,19 +227,21 @@ class ParticipanteController extends Controller
         // desfigure nombres/apellidos con tildes o eñes al abrir el CSV.
         fwrite($salida, "\xEF\xBB\xBF");
 
+        // RFC 4180: comillas duplicadas y sin carácter de escape adicional (LIB-C, ERR-001).
         fputcsv($salida, [
             'id', 'institucion_id', 'id_participante', 'num_documento',
             'primer_nombre', 'segundo_nombre', 'primer_apellido', 'segundo_apellido',
             'created_at', 'updated_at',
-        ]);
+        ], ',', '"', '');
 
-        $stmt = $pdo->query(
+        $stmt = $pdo->prepare(
             'SELECT id, institucion_id, id_participante, num_documento,
                     primer_nombre, segundo_nombre, primer_apellido, segundo_apellido,
                     created_at, updated_at
-             FROM participantes
+             FROM participantes ' . $alcance . '
              ORDER BY id ASC'
         );
+        $stmt->execute(['institucion_id' => $institucionId]);
 
         $exportados = 0;
 
@@ -183,13 +251,13 @@ class ParticipanteController extends Controller
                 $fila['institucion_id'] ?? '',
                 $this->comoTextoProtegido((string) $fila['id_participante']),
                 $this->comoTextoProtegido((string) $fila['num_documento']),
-                $fila['primer_nombre'],
-                $fila['segundo_nombre'] ?? '',
-                $fila['primer_apellido'],
-                $fila['segundo_apellido'] ?? '',
+                $this->neutralizarFormula($fila['primer_nombre']),
+                $this->neutralizarFormula($fila['segundo_nombre'] ?? ''),
+                $this->neutralizarFormula($fila['primer_apellido']),
+                $this->neutralizarFormula($fila['segundo_apellido'] ?? ''),
                 $fila['created_at'],
                 $fila['updated_at'] ?? '',
-            ]);
+            ], ',', '"', '');
 
             $exportados++;
 
