@@ -458,8 +458,9 @@ class ReglasNuevasIntegracionTest extends TestCase
 
         $resultado = $this->prevalidar($definicion, $this->escribirCarga($definicion, ['ACTIVIDAD_BIENESTAR' => [[]]]));
 
-        // ID_FUENTE_INTERNACIONAL es de clase C (sin cambios): sigue obligatoria; sin fuente no hay derivados.
-        self::assertContains('COMPLETENESS_REQUIRED_EMPTY|ACTIVIDAD_BIENESTAR|2|ID_FUENTE_INTERNACIONAL', $this->errores($resultado));
+        // Sprint 6.6 (D-6.6-3): ID_FUENTE_INTERNACIONAL deja de ser obligatoria (nota autorreferente);
+        // sin fuente no hay derivados.
+        self::assertNotContains('COMPLETENESS_REQUIRED_EMPTY|ACTIVIDAD_BIENESTAR|2|ID_FUENTE_INTERNACIONAL', $this->errores($resultado));
         self::assertNotContains('COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|ACTIVIDAD_BIENESTAR|2|ID_PAIS_FINANCIADOR', $this->errores($resultado));
 
         $conFuente = $this->prevalidar($definicion, $this->escribirCarga($definicion, ['ACTIVIDAD_BIENESTAR' => [['ID_FUENTE_INTERNACIONAL' => '2']]]));

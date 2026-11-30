@@ -629,6 +629,11 @@ class CoberturaCatalogoTest extends TestCase
             foreach ($texto as $c) {
                 $espaciada[$c['name']] = ($c['max_length'] ?? 99) >= 3 ? "  A B\u{00A0}C\t " : ' A ';
 
+                // Sprint 6.6: con longitud mínima, el texto espaciado la alcanza sin contar espacios.
+                if (isset($c['min_length'])) {
+                    $espaciada[$c['name']] = '  ' . implode(' ', str_split(str_repeat('7', $c['min_length']))) . "\u{00A0} ";
+                }
+
                 if (isset($c['max_length'])) {
                     $justa[$c['name']] = ' ' . implode(' ', str_split(str_repeat('9', $c['max_length']))) . "\u{00A0}";
                     $larga[$c['name']] = ' ' . implode(' ', str_split(str_repeat('8', $c['max_length'] + 1))) . ' ';

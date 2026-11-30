@@ -22,23 +22,16 @@ class ObligatoriedadDocumentalTest extends TestCase
 {
     use LibroOficialTrait;
 
-    /** Las 5 columnas de clase C (decisión pendiente): deben seguir obligatorias. */
-    private const CLASE_C = [
-        [2199, 'DOCENTE_UNIVERSIDAD_PUBLICA', 'FECHA_GRADO'],
-        [2199, 'DOCENTE_UNIVERSIDAD_PUBLICA', 'TITULO_RECIBIDO'],
-        [2617, 'CONVENIOS_INTERNAC_INSTUCIONES', 'ID_PAIS_INSTITUCION_ASOCIADA'],
-        [2622, 'MOV_ADMITIVO_HACIA_COLOMBIA', 'VALOR_FINANCIACION_NACIONAL'],
-        [2636, 'ACTIVIDAD_BIENESTAR', 'ID_FUENTE_INTERNACIONAL'],
-    ];
-
-    /** Notas atípicas: la condición no sigue a «Obligatorio» (consta en el manual). */
-    private const ATIPICAS_B = [
+    /**
+     * Sprint 6.6 (D-6.6-1): la condición atribuida venía de la columna contigua
+     * del manual aplanado; la nota propia dice «Obligatorio» sin condición.
+     */
+    private const RECUPERADAS = [
         [1022, 'PARTICIPANTE', 'FECHA_NACIMIENTO'],
         [1327, 'ADMITIDO', 'ID_MUNICIPIO'],
         [1333, 'GRADUADO', 'ID_MUNICIPIO'],
         [1337, 'MATRICULADO', 'ID_MUNICIPIO'],
         [2196, 'AUTORIDAD', 'FECHA_INGRESO'],
-        [2199, 'DOCENTE_UNIVERSIDAD_PUBLICA', 'ID_PAIS_INSTITUCION_ESTUDIO'],
         [2620, 'MOV_ESTUD_HACIA_COLOMBIA', 'ID_PAIS_EXTRANJERO'],
     ];
 
@@ -98,8 +91,10 @@ class ObligatoriedadDocumentalTest extends TestCase
 
         // Sprint 6.3 (D-6.3-1): 3 columnas A reclasificadas provisionalmente como C.
         // Sprint 6.5 (D-6.5-1): 2 columnas B de Participante añadidas.
-        self::assertCount(83, $clases);
-        self::assertSame(['A' => 43, 'B' => 37, 'C' => 3], $porClase);
+        // Sprint 6.6: -6 B recuperadas (D-6.6-1); ID_PAIS_INSTITUCION_ESTUDIO B -> A y
+        // +2 A (D-6.6-2); +1 A en 2617 y +1 B en 2636 (D-6.6-3).
+        self::assertCount(81, $clases);
+        self::assertSame(['A' => 47, 'B' => 31, 'C' => 3], $porClase);
         self::assertSame([
             'ADMITIDO.ID_BENEFICIARIO_LEY_VETERANOS' => ['anio' => 2023, 'semestre' => 1],
             'ADMITIDO.ID_ESTRATO' => ['anio' => 2022, 'semestre' => 1],
@@ -166,30 +161,63 @@ class ObligatoriedadDocumentalTest extends TestCase
         }
 
         self::assertCount(57, $this->definiciones());
-        self::assertSame(83, $condicionales);
+        self::assertSame(81, $condicionales);
     }
 
-    public function test_las_5_columnas_de_clase_c_conservan_su_obligatoriedad(): void
+    /** Sprint 6.6 (Q-07, D-6.6-2/3): las 5 columnas C originales, resueltas una por una. */
+    public function test_las_5_columnas_c_originales_resueltas(): void
     {
-        foreach (self::CLASE_C as [$plantilla, $hoja, $campo]) {
+        $titulo = ['column' => 'ID_NIVEL_MAX_ESTUDIO', 'in' => ['1', '2', '3', '4', '5', '6', '7', '8', '9', '11']];
+
+        foreach (['FECHA_GRADO', 'TITULO_RECIBIDO', 'ID_PAIS_INSTITUCION_ESTUDIO'] as $campo) {
+            $columna = $this->columna(2199, 'DOCENTE_UNIVERSIDAD_PUBLICA', $campo);
+            self::assertFalse($columna['required'], $campo);
+            self::assertSame('A', $columna['condicional_documental'], $campo);
+            self::assertSame($titulo, $columna['required_when'], $campo);
+        }
+
+        $asociada = $this->columna(2617, 'CONVENIOS_INTERNAC_INSTUCIONES', 'ID_PAIS_INSTITUCION_ASOCIADA');
+        self::assertSame(['column' => 'INSTITUCION_MULTILATERAL', 'in' => ['N']], $asociada['required_when']);
+        self::assertSame(['S', 'N'], $this->columna(2617, 'CONVENIOS_INTERNAC_INSTUCIONES', 'INSTITUCION_MULTILATERAL')['allowed_values']);
+
+        // 2622: contradicción nota/manual: se conserva la obligatoriedad absoluta (consulta pendiente).
+        $valor = $this->columna(2622, 'MOV_ADMITIVO_HACIA_COLOMBIA', 'VALOR_FINANCIACION_NACIONAL');
+        self::assertNull(ObligatoriedadDocumental::para('MOV_ADMITIVO_HACIA_COLOMBIA', 'VALOR_FINANCIACION_NACIONAL'));
+        self::assertTrue($valor['required']);
+        self::assertArrayNotHasKey('condicional_documental', $valor);
+
+        // 2636: nota autorreferente; opcional, con dominio y condiciones dependientes conservados.
+        $fuente = $this->columna(2636, 'ACTIVIDAD_BIENESTAR', 'ID_FUENTE_INTERNACIONAL');
+        self::assertFalse($fuente['required']);
+        self::assertSame('B', $fuente['condicional_documental']);
+        self::assertArrayNotHasKey('advertencia_documental', $fuente);
+        self::assertSame(\Servicio\Prevalidacion\ReglasNegocioDefinicion::FUENTES_VALIDAS, $fuente['allowed_values']);
+        self::assertSame('ID_FUENTE_INTERNACIONAL', $this->columna(2636, 'ACTIVIDAD_BIENESTAR', 'ID_PAIS_FINANCIADOR')['required_when']['column']);
+    }
+
+    /** Sprint 6.6 (D-6.6-1): obligatoriedad absoluta recuperada; sin metadatos condicionales. */
+    public function test_las_6_obligatoriedades_recuperadas(): void
+    {
+        foreach (self::RECUPERADAS as [$plantilla, $hoja, $campo]) {
             $columna = $this->columna($plantilla, $hoja, $campo);
-            self::assertNull(ObligatoriedadDocumental::para($hoja, $campo));
+            self::assertNull(ObligatoriedadDocumental::para($hoja, $campo), "{$hoja}.{$campo}");
+            self::assertTrue($columna['required'], "{$plantilla} {$hoja}.{$campo}");
             self::assertArrayNotHasKey('condicional_documental', $columna);
-            self::assertTrue($columna['required'] || isset($columna['required_when']), "{$plantilla} {$hoja}.{$campo}");
-        }
-    }
+            self::assertArrayNotHasKey('required_when', $columna);
+            self::assertArrayNotHasKey('advertencia_documental', $columna);
 
-    public function test_las_9_notas_atipicas_siguen_la_clasificacion_documental(): void
-    {
-        foreach (self::ATIPICAS_B as [$plantilla, $hoja, $campo]) {
-            $columna = $this->columna($plantilla, $hoja, $campo);
-            self::assertFalse($columna['required'], "{$plantilla} {$hoja}.{$campo}");
-            self::assertSame('B', $columna['condicional_documental']);
+            $definicion = $this->definiciones()[$plantilla];
+            $libro = $this->libroValido($definicion);
+            $libro[$hoja]['f'][0][$campo] = '';
+            self::assertContains("COMPLETENESS_REQUIRED_EMPTY|{$hoja}|2|{$campo}", $this->validar($libro, $definicion)[0], "{$plantilla} vacía");
+            $libro = $this->libroValido($definicion);
+            self::assertNotContains("COMPLETENESS_REQUIRED_EMPTY|{$hoja}|2|{$campo}", $this->validar($libro, $definicion)[0], "{$plantilla} diligenciada");
         }
 
-        // Las otras 2 atípicas son de clase C: sin cambios.
-        self::assertTrue($this->columna(2199, 'DOCENTE_UNIVERSIDAD_PUBLICA', 'FECHA_GRADO')['required']);
-        self::assertTrue($this->columna(2622, 'MOV_ADMITIVO_HACIA_COLOMBIA', 'VALOR_FINANCIACION_NACIONAL')['required']);
+        // Se conservan sus demás validaciones (tipo del Sprint 6.4).
+        self::assertSame('date', $this->columna(1022, 'PARTICIPANTE', 'FECHA_NACIMIENTO')['type']);
+        self::assertSame('digits', $this->columna(1337, 'MATRICULADO', 'ID_MUNICIPIO')['type']);
+        self::assertSame(5, $this->columna(1333, 'GRADUADO', 'ID_MUNICIPIO')['max_length']);
     }
 
     public function test_required_from_en_las_3_columnas_por_periodo(): void
@@ -230,6 +258,8 @@ class ObligatoriedadDocumentalTest extends TestCase
             // con 'N' las columnas del decreto pueden quedar vacías.
             if (isset($libro[$hoja]['f'][0]['APLICA_DECRETO_1279'])) {
                 $libro[$hoja]['f'][0]['APLICA_DECRETO_1279'] = 'N';
+                // Sprint 6.6 (D-6.6-2): docente sin título (nivel 10): las columnas de título pueden quedar vacías.
+                $libro[$hoja]['f'][0]['ID_NIVEL_MAX_ESTUDIO'] = '10';
             }
             foreach ($condicionales as $campo) {
                 $libro[$hoja]['f'][0][$campo] = '';
@@ -298,7 +328,8 @@ class ObligatoriedadDocumentalTest extends TestCase
             }
         }
 
-        self::assertSame(40, $condiciones);
+        // Sprint 6.6: +4 (FECHA_GRADO, TITULO_RECIBIDO, ID_PAIS_INSTITUCION_ESTUDIO, 2617).
+        self::assertSame(44, $condiciones);
         self::assertSame(23, $nulidades);
         self::assertCount(23, array_filter(
             $this->conClave(2199, self::HOJA_DOCENTE, 'required_when'),
@@ -536,12 +567,15 @@ class ObligatoriedadDocumentalTest extends TestCase
         }
     }
 
-    /** Caso residual documentado (Q-05): docente sin título con país extranjero sí exige TITULO_CONVALIDADO (regla sin cambios). */
+    /** Q-05 resuelto (D-6.6-2): un docente sin título (nivel 10) con país extranjero ya no exige TITULO_CONVALIDADO. */
     public function test_caso_residual_titulo_convalidado_en_docente_sin_titulo(): void
     {
-        $errores = $this->erroresCon(2199, self::HOJA_DOCENTE, ['ID_NIVEL_MAX_ESTUDIO' => '10', 'ID_PAIS_INSTITUCION_ESTUDIO' => '032', 'TITULO_CONVALIDADO' => '']);
+        $error = 'COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|' . self::HOJA_DOCENTE . '|2|TITULO_CONVALIDADO';
 
-        self::assertContains('COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|' . self::HOJA_DOCENTE . '|2|TITULO_CONVALIDADO', $errores);
+        self::assertNotContains($error, $this->erroresCon(2199, self::HOJA_DOCENTE, ['ID_NIVEL_MAX_ESTUDIO' => '10', 'ID_PAIS_INSTITUCION_ESTUDIO' => '032', 'TITULO_CONVALIDADO' => '']));
+        self::assertContains($error, $this->erroresCon(2199, self::HOJA_DOCENTE, ['ID_NIVEL_MAX_ESTUDIO' => '3', 'ID_PAIS_INSTITUCION_ESTUDIO' => '032', 'TITULO_CONVALIDADO' => '']));
+        self::assertNotContains($error, $this->erroresCon(2199, self::HOJA_DOCENTE, ['ID_NIVEL_MAX_ESTUDIO' => '3', 'ID_PAIS_INSTITUCION_ESTUDIO' => '170', 'TITULO_CONVALIDADO' => '']));
+        self::assertNotContains($error, $this->erroresCon(2199, self::HOJA_DOCENTE, ['ID_NIVEL_MAX_ESTUDIO' => '', 'ID_PAIS_INSTITUCION_ESTUDIO' => '032', 'TITULO_CONVALIDADO' => '']), 'Nivel vacío: no activa.');
         self::assertNotContains(
             'COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|' . self::HOJA_DOCENTE . '|2|TITULO_CONVALIDADO',
             $this->erroresCon(2199, self::HOJA_DOCENTE, ['ID_NIVEL_MAX_ESTUDIO' => '10', 'ID_PAIS_INSTITUCION_ESTUDIO' => '', 'TITULO_CONVALIDADO' => '']),

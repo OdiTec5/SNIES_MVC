@@ -115,6 +115,12 @@ trait LibroOficialTrait
 
     private function valorValido(array $columna, int $n = 1): string
     {
+        // Sprint 6.6: un valor válido también respeta la longitud mínima documentada.
+        return str_pad($this->valorBase($columna, $n), (int) ($columna['min_length'] ?? 0), '1');
+    }
+
+    private function valorBase(array $columna, int $n): string
+    {
         return match (true) {
             ($columna['periodo_ref'] ?? null) === 'anio' => '2026',
             ($columna['periodo_ref'] ?? null) === 'semestre' => '1',

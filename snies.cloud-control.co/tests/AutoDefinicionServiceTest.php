@@ -338,7 +338,7 @@ class AutoDefinicionServiceTest extends TestCase
 
         // Fila 1: válida (todos los campos obligatorios reales presentes).
         // Fila 2: PRO_CONSECUTIVO (obligatorio real) vacío; AÑO (opcional real) también vacío;
-        // ID_MUNICIPIO vacío: desde el Sprint 6.2 es condicional (clase B), no se reporta.
+        // ID_MUNICIPIO vacío: condicional entre los Sprints 6.2 y 6.5; obligatorio desde el 6.6 (D-6.6-1).
         $datosCrudos = [
             'ADMITIDO' => [
                 'headers' => ['AÑO', 'SEMESTRE', 'ID_TIPO_DOCUMENTO', 'NUM_DOCUMENTO', 'PRO_CONSECUTIVO', 'ID_MUNICIPIO', 'TELEFONO_CONTACTO', 'EMAIL_PERSONAL', 'FECHA_NACIMIENTO', 'ID_ESTRATO', 'ID_BENEFICIARIO_LEY_VETERANOS'],
@@ -365,7 +365,8 @@ class AutoDefinicionServiceTest extends TestCase
         $codigos = array_map(static fn ($e) => $e->code . ':' . $e->column, $resultado->errors());
 
         self::assertContains('COMPLETENESS_REQUIRED_EMPTY:PRO_CONSECUTIVO', $codigos, 'El campo obligatorio real vacío debe reportarse.');
-        self::assertNotContains('COMPLETENESS_REQUIRED_EMPTY:ID_MUNICIPIO', $codigos, 'Condicional documental (clase B): no es obligatorio absoluto.');
+        // Sprint 6.6 (D-6.6-1): la nota de 1327 ID_MUNICIPIO dice «Obligatario» sin condición.
+        self::assertContains('COMPLETENESS_REQUIRED_EMPTY:ID_MUNICIPIO', $codigos, 'Obligatoriedad recuperada (D-6.6-1).');
 
         foreach ($codigos as $codigo) {
             self::assertStringNotContainsString('AÑO', $codigo, 'AÑO es opcional: no debe reportarse vacío como error.');

@@ -219,13 +219,16 @@ class TiposDocumentalesTest extends TestCase
         $formatos = ObligatoriedadDocumental::formatos();
         $dominios = array_merge(...array_values(array_map(static fn ($h) => array_keys($h), $formatos['dominios'])));
 
-        self::assertCount(12, $dominios);
+        // Sprint 6.6 (D-6.6-3): + INSTITUCION_MULTILATERAL (S/N), disparador de 2617.
+        self::assertCount(13, $dominios);
+        self::assertSame(['S', 'N'], $formatos['dominios']['CONVENIOS_INTERNAC_INSTUCIONES']['INSTITUCION_MULTILATERAL']);
         self::assertSame(['CC', 'DE', 'CE', 'PS', 'NT'], $formatos['dominios']['DIRECTIVO']['ID_TIPO_DOCUMENTO']);
         self::assertSame(['S', 'N'], $formatos['dominios']['DOCENTE_UNIVERSIDAD_PUBLICA']['APLICA_DECRETO_1279']);
         self::assertEqualsCanonicalizing(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'], $formatos['dominios']['DOCENTE_UNIVERSIDAD_PUBLICA']['ID_NIVEL_MAX_ESTUDIO']);
         self::assertSame(ReglasNegocioDefinicion::FUENTES_VALIDAS, $formatos['dominios']['ACTIVIDAD_BIENESTAR']['ID_FUENTE_INTERNACIONAL']);
         self::assertSame(['1', '2', '3', '4', '5', '6', '7', '8'], $formatos['dominios']['CONSULTORIA']['ID_FUENTE_NACIONAL']);
-        self::assertSame(29, array_sum(array_map('count', $formatos['sin_tipo'])));
+        // Sprint 6.6 (D-6.6-6): salen 10 financieras (4 códigos, 4 TRIMESTRE, AUMENTO, DISMINUCION).
+        self::assertSame(19, array_sum(array_map('count', $formatos['sin_tipo'])));
     }
 
     // ===================== Definiciones reales de las 57 plantillas =====================
@@ -263,13 +266,14 @@ class TiposDocumentalesTest extends TestCase
         }
 
         self::assertCount(57, $this->definiciones());
-        self::assertSame(391, $tipos['digits']);
+        // Sprint 6.6 (D-6.6-6): +10 financieras con digits.
+        self::assertSame(401, $tipos['digits']);
         self::assertSame(52, $tipos['date']);
 
         // Muestras literales.
         self::assertSame('digits', $this->columna(1327, 'ADMITIDO', 'ID_MUNICIPIO')['type']);
         self::assertSame('date', $this->columna(2199, 'DOCENTE_UNIVERSIDAD_PUBLICA', 'FECHA_NACIMIENTO')['type']);
-        self::assertArrayNotHasKey('type', $this->columna(2199, 'DOCENTE_CONTRATO', 'PORCENTAJE_DOCENCIA'), 'numérico (5,2): excepción documental.');
+        self::assertSame('numero', $this->columna(2199, 'DOCENTE_CONTRATO', 'PORCENTAJE_DOCENCIA')['type'], 'numérico (5,2): `numero` 0-100 sin escala (D-6.6-5).');
         self::assertArrayNotHasKey('type', $this->columna(2631, 'SITUACION_FINANCIERA_Y_ERI', 'VALOR'), 'D-6.4-2.');
         self::assertArrayNotHasKey('type', $this->columna(1330, 'ESTUDIANTE_PRIMER_CURSO', 'AÑO'), 'R01 valida el periodo.');
         self::assertArrayNotHasKey('type', $this->columna(2199, 'DOCENTE_UNIVERSIDAD_PUBLICA', 'TITULO_RECIBIDO'), 'Alfabético sin cambios (D-6.4-4).');

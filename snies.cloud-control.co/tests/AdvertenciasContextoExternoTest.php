@@ -46,7 +46,11 @@ class AdvertenciasContextoExternoTest extends TestCase
         ],
     ];
 
-    /** Sin advertencia nueva: 3 trasladadas al 6.6 (D-6.5-5) y 4 con atribución cruzada del manual. */
+    /**
+     * Sin advertencia: 3 trasladadas al 6.6 (D-6.5-5) y 4 con atribución cruzada del manual.
+     * Sprint 6.6: 6 recuperan la obligatoriedad absoluta (D-6.6-1) e ID_PAIS_INSTITUCION_ESTUDIO
+     * es condición local de clase A (D-6.6-2); ninguna recibe advertencia.
+     */
     private const SIN_ADVERTENCIA = [
         [2199, 'DOCENTE_UNIVERSIDAD_PUBLICA', 'ID_PAIS_INSTITUCION_ESTUDIO'],
         [1333, 'GRADUADO', 'ID_MUNICIPIO'],

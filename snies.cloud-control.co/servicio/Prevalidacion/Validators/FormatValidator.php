@@ -115,14 +115,41 @@ class FormatValidator implements ValidatorInterface
                     }
 
                     /*
+                     * 1b. Sprint 6.6: longitud mínima documentada, contada igual
+                     *     que la máxima (caracteres distintos de espacios).
+                     */
+                    if (
+                        isset($columnDefinition['min_length']) &&
+                        (is_string($value) || is_int($value)) &&
+                        $this->longitudSinEspacios((string) $value) < $columnDefinition['min_length']
+                    ) {
+                        $minLength = $columnDefinition['min_length'];
+
+                        $result->addError(
+                            new ValidationError(
+                                code: 'FORMAT_MIN_LENGTH',
+                                category: 'formato',
+                                severity: 'error',
+                                sheet: $sheetName,
+                                row: $excelRow,
+                                column: $columnName,
+                                value: $value,
+                                message: "El campo {$columnName} debe tener al menos {$minLength} caracteres (sin contar espacios).",
+                                cell: $celda,
+                            )
+                        );
+                    }
+
+                    /*
                      * 2. Tipo de dato
                      */
                     $type = $columnDefinition['type'] ?? 'string';
+                    $tipoValido = false;
 
                     // Sprint 6.4: con un dominio documentado (allowed_values) el
                     // dominio, más estricto, sustituye a `digits` (un solo error).
                     if (!($type === 'digits' && isset($columnDefinition['allowed_values']))) {
-                        $this->validateType(
+                        $tipoValido = $this->validateType(
                             $value,
                             $type,
                             $sheetName,
@@ -133,6 +160,15 @@ class FormatValidator implements ValidatorInterface
                             $columnDefinition,
                             isset($controles[$columnName]),
                         );
+                    }
+
+                    /*
+                     * 2b. Sprint 6.6: rango documentado (límites incluidos), solo
+                     *     sobre un valor cuyo tipo ya es válido: una misma causa
+                     *     no produce dos errores.
+                     */
+                    if ($tipoValido && in_array($type, ['digits', 'numero'], true)) {
+                        $this->validarRango($value, $columnDefinition, $sheetName, $excelRow, $columnName, $result, $celda);
                     }
 
                     /*
@@ -179,7 +215,7 @@ class FormatValidator implements ValidatorInterface
         ?string $cell = null,
         array $columnDefinition = [],
         bool $esDisparador = false,
-    ): void {
+    ): bool {
         $valid = match ($type) {
 
             'string' => is_string($value),
@@ -200,6 +236,9 @@ class FormatValidator implements ValidatorInterface
             // condiciones, que se compara de forma estricta como en CondicionPorFila.
             'digits' => $this->esSoloDigitos($value, !$esDisparador),
 
+            // Sprint 6.6 (D-6.6-4/5): número sin signo con decimal opcional.
+            'numero' => $this->partesNumericas($value, !$esDisparador) !== null,
+
             default => true,
         };
 
@@ -217,12 +256,15 @@ class FormatValidator implements ValidatorInterface
                     message: match ($type) {
                         'digits' => "El campo {$column} debe contener solo dígitos (0-9), sin signos, decimales, separadores de miles, porcentajes, notación científica ni espacios internos.",
                         'date' => "El campo {$column} debe ser una fecha real con formato dd/mm/aaaa o dd-mm-aaaa.",
+                        'numero' => "El campo {$column} debe ser un número sin signo, con punto o coma como separador decimal, sin separadores de miles, exponentes, símbolos ni formatos ambiguos (p. ej. 1.234 o 1,234).",
                         default => "El campo {$column} no tiene el tipo de dato esperado: {$type}.",
                     },
                     cell: $cell,
                 )
             );
         }
+
+        return $valid;
     }
 
     /** Caracteres UTF-8 (no bytes) que no son espacios en blanco: "DE LA CRUZ" = 8. */
@@ -415,6 +457,97 @@ class FormatValidator implements ValidatorInterface
             : '/^[0-9]+$/';
 
         return preg_match($patron, (string) $value) === 1;
+    }
+
+    /**
+     * Sprint 6.6 (D-6.6-5): `numero` — dígitos con un único separador decimal
+     * opcional («.» o «,»), sin signo, exponente, símbolo ni separador de
+     * miles. Devuelve [parte entera, parte decimal] para comparar sin
+     * convertir ni usar coma flotante; null si el valor no es un número así.
+     *
+     * Un separador seguido de exactamente 3 dígitos tras una parte entera de
+     * 1 a 3 dígitos que no empieza por 0 («1.234», «12,500») es ambiguo (miles
+     * o decimales): se rechaza en lugar de interpretarlo. Política provisional
+     * (D-6.6-5), no documentada expresamente por el MEN.
+     *
+     * @return array{0: string, 1: string}|null
+     */
+    private function partesNumericas(mixed $value, bool $ignorarEspaciosExteriores = false): ?array
+    {
+        if (!is_string($value) && !is_int($value)) {
+            return null;
+        }
+
+        $e = $ignorarEspaciosExteriores ? CondicionPorFila::ESPACIOS . '*' : '';
+
+        if (preg_match('/^' . $e . '([0-9]+)(?:[.,]([0-9]+))?' . $e . '$/u', (string) $value, $m) !== 1) {
+            return null;
+        }
+
+        $entera = $m[1];
+        $decimal = $m[2] ?? '';
+
+        if (strlen($decimal) === 3 && strlen($entera) <= 3 && $entera[0] !== '0') {
+            return null;
+        }
+
+        return [$entera, $decimal];
+    }
+
+    /**
+     * Sprint 6.6 (D-6.6-4): `min_value`/`max_value` (enteros no negativos,
+     * límites incluidos). Comparación exacta sobre el texto: la parte entera
+     * se compara como cadena de dígitos y la parte decimal solo importa para
+     * saber si el valor supera un máximo igual a su parte entera.
+     *
+     * @param array<string, mixed> $columna
+     */
+    private function validarRango(mixed $value, array $columna, string $hoja, int $fila, string $nombre, PrevalidationResult $result, ?string $celda): void
+    {
+        $partes = $this->partesNumericas($value, true);
+
+        if ($partes === null) {
+            return;
+        }
+
+        [$entera, $decimal] = $partes;
+        $entera = ltrim($entera, '0') === '' ? '0' : ltrim($entera, '0');
+        $conDecimales = rtrim($decimal, '0') !== '';
+        $min = $columna['min_value'] ?? null;
+        $max = $columna['max_value'] ?? null;
+
+        $debajo = $min !== null && self::compararEnteros($entera, (int) $min) < 0;
+        $encima = $max !== null && (self::compararEnteros($entera, (int) $max) > 0 || (self::compararEnteros($entera, (int) $max) === 0 && $conDecimales));
+
+        if (!$debajo && !$encima) {
+            return;
+        }
+
+        $result->addError(
+            new ValidationError(
+                code: 'FORMAT_OUT_OF_RANGE',
+                category: 'formato',
+                severity: 'error',
+                sheet: $hoja,
+                row: $fila,
+                column: $nombre,
+                value: $value,
+                message: match (true) {
+                    $min !== null && $max !== null => "El campo {$nombre} debe estar entre {$min} y {$max} (límites incluidos).",
+                    $min !== null => "El campo {$nombre} debe ser mayor o igual a {$min}.",
+                    default => "El campo {$nombre} debe ser menor o igual a {$max}.",
+                },
+                cell: $celda,
+            )
+        );
+    }
+
+    /** Compara una parte entera sin ceros iniciales con un entero no negativo. */
+    private static function compararEnteros(string $entera, int $limite): int
+    {
+        $limiteTexto = (string) $limite;
+
+        return strlen($entera) <=> strlen($limiteTexto) ?: strcmp($entera, $limiteTexto) <=> 0;
     }
 
     /**
