@@ -24,6 +24,7 @@ use Servicio\Prevalidacion\PrevalidationResultService;
 class ProyectosInvestigacionInc001Test extends TestCase
 {
     use LibroOficialTrait;
+    use TablaReferenciaDePruebaTrait;
 
     /** Sprint 6.1: advertencias de la última ejecución real del controlador. */
     private int $advertenciasUltimaEjecucion = 0;
@@ -136,8 +137,10 @@ class ProyectosInvestigacionInc001Test extends TestCase
             . 'register_shutdown_function(static function () { echo "[[HTTP=" . (int) http_response_code() . "]]"; });'
             . "(new \\Controlador\\{$controlador}())->{$metodo}('{$id}');");
         // INC-003-A: los documentos del archivo están en el maestro (participantes globales de prueba).
+        // INC-004-A: y la tabla de referencia CINE está registrada (2629 declara ID_CINE_CAMPO_DETALLADO).
         try {
             if ($metodo === 'ejecutar') {
+                $this->registrarTablaCine();
                 $stmt = $this->pdo->prepare('SELECT archivo_path FROM cargas WHERE id = ?');
                 $stmt->execute([$id]);
                 $this->sembrarMaestroDesdeArchivo(base_path((string) $stmt->fetchColumn()));
@@ -146,6 +149,7 @@ class ProyectosInvestigacionInc001Test extends TestCase
             exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) . ' 2>&1', $lineas);
         } finally {
             $this->limpiarMaestroDePrueba();
+            $this->eliminarTablasDePrueba();
         }
         $salida = implode("\n", $lineas);
         self::assertSame(1, preg_match('/\[\[HTTP=(\d+)\]\]/', $salida, $m), $salida);

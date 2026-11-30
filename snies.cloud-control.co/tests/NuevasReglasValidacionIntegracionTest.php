@@ -31,6 +31,8 @@ use Servicio\Prevalidacion\DefinicionesPorPlantilla;
  */
 class NuevasReglasValidacionIntegracionTest extends TestCase
 {
+    use TablaReferenciaDePruebaTrait;
+
     private ?PDO $pdo = null;
 
     /** @var list<array{tabla:string,id:int|string,columnaId?:string}> */
@@ -518,7 +520,14 @@ class NuevasReglasValidacionIntegracionTest extends TestCase
         file_put_contents($rutaScript, $script);
         $this->archivosCreados[] = $rutaScript;
 
-        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($rutaScript) . ' 2>&1', $lineas, $codigo);
+        // INC-004-A: la plantilla declara ID_CINE_CAMPO_DETALLADO; su tabla de referencia
+        // debe estar registrada (de lo contrario la ejecución termina, con razón, en error técnico).
+        try {
+            $this->registrarTablaCine();
+            exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($rutaScript) . ' 2>&1', $lineas, $codigo);
+        } finally {
+            $this->eliminarTablasDePrueba();
+        }
 
         return ['codigo' => $codigo, 'salida' => implode("\n", $lineas)];
     }

@@ -36,17 +36,41 @@ class ExcelToDataAdapter
     public function adapt(array $hojasCrudas, ?array $definicion = null): array
     {
         $columnasTexto = $this->indexarColumnasTexto($definicion);
+        $columnasFecha = $this->indexarColumnasFecha($definicion);
         $datos = [];
 
         foreach ($hojasCrudas as $nombreHoja => $hoja) {
             $datos[$nombreHoja] = $this->adaptarHoja(
                 $hoja['headers'],
                 $hoja['rows'],
-                $columnasTexto[$nombreHoja] ?? []
+                $columnasTexto[$nombreHoja] ?? [],
+                $columnasFecha[$nombreHoja] ?? [],
+                $hoja[ExcelReader::CLAVE_FECHAS_FORMATO_NO_PERMITIDO] ?? []
             );
         }
 
         return $datos;
+    }
+
+    /**
+     * INC-004-C: columnas de cada hoja con `type => 'date'` (las únicas que
+     * exigen el formato documental dd/mm/aaaa o dd-mm-aaaa).
+     *
+     * @return array<string, array<string, true>>
+     */
+    private function indexarColumnasFecha(?array $definicion): array
+    {
+        $indice = [];
+
+        foreach ($definicion['sheets'] ?? [] as $hoja) {
+            foreach ($hoja['columns'] ?? [] as $columna) {
+                if (isset($hoja['name'], $columna['name']) && ($columna['type'] ?? null) === 'date') {
+                    $indice[$hoja['name']][$columna['name']] = true;
+                }
+            }
+        }
+
+        return $indice;
     }
 
     /**
@@ -118,9 +142,13 @@ class ExcelToDataAdapter
      * @param list<string> $encabezados
      * @param list<list<mixed>> $filas
      * @param array<string, true> $columnasTexto Nombres de columna de esta hoja con read_as=text.
+     * @param array<string, true> $columnasFecha INC-004-C: columnas de tipo fecha.
+     * @param array<int, array<int, string>> $fechasNoPermitidas INC-004-C: fechas nativas cuyo formato de
+     *        celda no es dd/mm/aaaa ni dd-mm-aaaa (`ExcelReader`). En una columna de tipo fecha el valor
+     *        llega con esa evidencia, para que FormatValidator lo rechace; en las demás columnas no cambia.
      * @return array<int, array<string, mixed>> Clave = índice original de fila (0-based); puede tener huecos.
      */
-    private function adaptarHoja(array $encabezados, array $filas, array $columnasTexto): array
+    private function adaptarHoja(array $encabezados, array $filas, array $columnasTexto, array $columnasFecha = [], array $fechasNoPermitidas = []): array
     {
         $registros = [];
 
@@ -137,6 +165,10 @@ class ExcelToDataAdapter
                 }
 
                 $valor = $fila[$indice] ?? null;
+
+                if (isset($columnasFecha[(string) $encabezado], $fechasNoPermitidas[$indiceOriginal][$indice])) {
+                    $valor = $fechasNoPermitidas[$indiceOriginal][$indice];
+                }
 
                 if (isset($columnasTexto[(string) $encabezado])) {
                     $valor = $this->convertirATexto($valor);

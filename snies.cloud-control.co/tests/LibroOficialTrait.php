@@ -127,6 +127,8 @@ trait LibroOficialTrait
             ($columna['periodo_ref'] ?? null) === 'anio' => '2026',
             ($columna['periodo_ref'] ?? null) === 'semestre' => '1',
             isset($columna['allowed_values']) => (string) $columna['allowed_values'][0],
+            // INC-004-A: código presente en la tabla de referencia CINE (real y de prueba).
+            isset($columna['tabla_referencia']) => '11',
             ($columna['unique_within_sheet'] ?? false) => 'U' . $n,
             ($columna['type'] ?? null) === 'date' => '01/01/2000',
             ($columna['type'] ?? null) === 'alphabetic' => 'A',

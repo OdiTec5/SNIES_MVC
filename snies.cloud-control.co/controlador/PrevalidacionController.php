@@ -26,6 +26,8 @@ use Servicio\Prevalidacion\Excel\MapaColumnas;
 use Servicio\Prevalidacion\PrevalidationEngine;
 use Servicio\Prevalidacion\PrevalidationResult;
 use Servicio\Prevalidacion\PrevalidationResultService;
+use Servicio\Prevalidacion\DominiosReferencia;
+use Servicio\Prevalidacion\ReferenciaNoDisponible;
 use Servicio\Prevalidacion\TransversalParticipantesDocumental;
 use Servicio\Prevalidacion\TransversalParticipantesSaneador;
 use Servicio\Prevalidacion\Validators\AdvertenciaDocumentalValidator;
@@ -197,6 +199,14 @@ class PrevalidacionController extends Controller
                     $resultado->addError($error);
                 }
             } else {
+                // INC-004-A: dominios de las tablas de referencia registradas (una
+                // lectura por tabla y ejecución, con la vigencia del periodo).
+                $definicion = DominiosReferencia::aplicar(
+                    $definicion,
+                    isset($carga['periodo_anio']) ? (int) $carga['periodo_anio'] : null,
+                    isset($carga['periodo_semestre']) ? (int) $carga['periodo_semestre'] : null
+                );
+
                 // $definicion ya fue resuelta arriba (paraSlug) y puede declarar
                 // 'read_as' => 'text' por columna (Sprint 4D); el adaptador
                 // ignora esta información si la definición no la usa.
@@ -215,6 +225,14 @@ class PrevalidacionController extends Controller
             // Incluye ExcelLimiteException (LIB-C): mensaje redactado para el usuario.
             $cerrada = true;
             $this->cerrarConErrorTecnico($cargaId, $prevalidacionId, $carga, $e->getMessage(), $e, (int) $user['id']);
+            redirect('/cargas/' . $cargaId . '/prevalidacion');
+
+            return;
+        } catch (ReferenciaNoDisponible $e) {
+            // INC-004-A: tabla de referencia ausente, vacía o sin consulta posible:
+            // la comprobación no se ejecutó y la carga no se da por validada.
+            $cerrada = true;
+            $this->cerrarConErrorTecnico($cargaId, $prevalidacionId, $carga, $e->getMessage() . ' La carga no se dio por validada; comuníquese con el administrador.', $e, (int) $user['id']);
             redirect('/cargas/' . $cargaId . '/prevalidacion');
 
             return;

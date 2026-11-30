@@ -117,17 +117,19 @@ class TiposDocumentalesTest extends TestCase
 
     public function test_date_exige_una_fecha_real_dd_mm_aaaa(): void
     {
-        foreach (['16/03/1995', '16-03-1995', '29/02/2024', '29/02/2000', '01/01/1900'] as $valida) {
+        // INC-004-C (D-C1): los espacios y saltos de línea exteriores se ignoran en la comprobación.
+        foreach (['16/03/1995', '16-03-1995', '29/02/2024', '29/02/2000', '01/01/1900', ' 16/03/1995', '16/03/1995 ', "16/03/1995\n"] as $valida) {
             self::assertSame([], $this->errores(['FECHA' => $valida]), $valida);
         }
 
-        foreach (['29/02/2023', '29/02/1900', '31/04/2026', '00/01/2026', '3/16/1995', '1995-03-16', '16/03/95', '16/03-1995', '34774', ' 16/03/1995', '16/03/1995 '] as $invalida) {
+        foreach (['29/02/2023', '29/02/1900', '31/04/2026', '00/01/2026', '3/16/1995', '1995-03-16', '16/03/95', '16/03-1995', '34774', '16/03/ 1995', '16/3/1995', '6/03/1995'] as $invalida) {
             self::assertSame(['FORMAT_INVALID_TYPE|FECHA'], $this->errores(['FECHA' => $invalida]), "'{$invalida}'");
         }
 
         $resultado = new PrevalidationResult();
         (new FormatValidator())->validate(['H' => [['FECHA' => '3/16/1995']]], self::HOJA, $resultado);
-        self::assertSame('El campo FECHA debe ser una fecha real con formato dd/mm/aaaa o dd-mm-aaaa.', $resultado->errors()[0]->message);
+        // INC-004-C (C5): mensaje común a fechas de texto y fechas de Excel.
+        self::assertSame('La fecha de FECHA debe cumplir el formato dd/mm/aaaa o dd-mm-aaaa, con dos dígitos para el día y el mes y cuatro dígitos para el año, y ser una fecha real. Si la celda es una fecha de Excel, corrija su formato de celda a dd/mm/aaaa o dd-mm-aaaa.', $resultado->errors()[0]->message);
     }
 
     public function test_vacios_y_obligatoriedad_sin_errores_duplicados(): void
@@ -162,8 +164,9 @@ class TiposDocumentalesTest extends TestCase
 
     /**
      * Celdas nativas de Excel por el flujo real (ExcelReader + adaptador): se
-     * valida el texto visible de la celda, sin conversiones, salvo las fechas
-     * nativas, que llegan como dd/mm/aaaa (ver FechasNativasExcelTest).
+     * valida el texto visible de la celda, salvo los números y fechas nativos
+     * (INC-004: número por su valor real; fecha por su valor y su formato de
+     * celda, ver FechasNativasExcelTest).
      */
     public function test_celdas_nativas_y_formateadas_de_excel(): void
     {
@@ -173,14 +176,16 @@ class TiposDocumentalesTest extends TestCase
             'COD_TEXTO' => ['08001', null, 'digits', true],
             'ENTERO' => [42, null, 'digits', true],
             'FORMULA' => ['=40+2', null, 'digits', true],          // resultado visible "42"
-            'MILES' => [1234567, '#,##0', 'digits', false],         // "1,234,567"
+            // INC-004-B: un número nativo se valida por su valor real, no por su presentación.
+            'MILES' => [1234567, '#,##0', 'digits', true],          // se ve "1,234,567"; valor 1234567
             'PORCENTAJE' => [0.25, '0%', 'digits', false],          // "25%"
             'DECIMAL' => [12.5, null, 'digits', false],             // "12.5"
             'NEGATIVO' => [-5, null, 'digits', false],
             'FECHA_DMY' => [34774, 'dd/mm/yyyy', 'date', true],     // "16/03/1995"
-            // Corrección de fechas 2026-11-30 (sustituye D-6.4-5 solo para fechas
-            // nativas): una fecha nativa se valida por su valor, llega "16/03/1995".
-            'FECHA_MDY' => [34774, 'm/d/yyyy', 'date', true],
+            // INC-004-C (decisión del propietario, sustituye el criterio de 2026-11-30):
+            // una fecha nativa también debe tener formato de celda dd/mm/aaaa o dd-mm-aaaa.
+            'FECHA_MDY' => [34774, 'm/d/yyyy', 'date', false],
+            'FECHA_DMY_GUION' => [34774, 'dd-mm-yyyy', 'date', true],
             'FECHA_TEXTO' => ['29/02/2024', null, 'date', true],
             'FECHA_TEXTO_MALA' => ['29/02/2023', null, 'date', false],
         ];

@@ -216,6 +216,14 @@ class DefinicionesPorPlantilla
 
     private static function conReglas(array $definicion, ?string $slug, ?string $moduloSlug): array
     {
+        // INC-004-A: columnas que se validan contra una tabla de referencia
+        // registrada (solo la marca; los códigos se cargan al ejecutar).
+        foreach ($definicion['sheets'] ?? [] as $i => $hoja) {
+            foreach ($hoja['columns'] ?? [] as $j => $columna) {
+                $definicion['sheets'][$i]['columns'][$j] = DominiosReferencia::declarar($columna);
+            }
+        }
+
         // Sprint 6.1: las advertencias documentales van después de las
         // reglas, porque solo aplican donde la regla local está activa.
         return AdvertenciasDocumentales::aplicar(

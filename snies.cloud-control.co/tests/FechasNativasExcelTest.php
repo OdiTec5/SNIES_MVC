@@ -21,8 +21,13 @@ use Servicio\Prevalidacion\Validators\FormatValidator;
 /**
  * Corrección de fechas (2026-11-30): las 52 columnas de fecha de las
  * plantillas oficiales declaran «tipo fecha (dd/mm/aaaa o dd-mm-aaaa)».
- * Una FECHA NATIVA de Excel se valida por su valor (fecha real), no por su
- * formato visible; el texto se valida tal como está escrito. Flujo real:
+ * Una FECHA NATIVA de Excel se interpreta por su valor real (calendario
+ * 1900/1904, sin depender del orden día/mes del formato regional).
+ * INC-004-C (decisión expresa del propietario, sustituye el criterio anterior
+ * de aceptar una fecha nativa con cualquier formato visible): además, su
+ * formato de celda debe ser exactamente dd/mm/aaaa o dd-mm-aaaa; si no, es
+ * error bloqueante. El texto se valida tal como está escrito (sin espacios
+ * exteriores, D-C1). Flujo real:
  * archivo .xlsx sintético -> ExcelReader -> ExcelToDataAdapter (read_as
  * text, como las definiciones automáticas) -> validadores -> anotado.
  */
@@ -68,24 +73,44 @@ class FechasNativasExcelTest extends TestCase
 
     // ===================== Fechas nativas =====================
 
-    public function test_fecha_nativa_valida_con_cualquier_formato_visible_de_fecha(): void
+    /** INC-004-C: fecha nativa con formato de celda dd/mm/aaaa o dd-mm-aaaa (también con prefijo regional, barras escapadas o «;@»): válida. */
+    public function test_fecha_nativa_con_formato_permitido_es_valida(): void
     {
-        $formatos = ['yyyy-mm-dd', 'dd/mm/yyyy', 'dd-mm-yyyy', 'd/m/yy', 'mm/dd/yyyy', 'dd/mm/yyyy hh:mm', 'd "de" mmmm "de" yyyy', 14];
-        $filas = [];
-        foreach ($formatos as $formato) {
-            $filas[] = ['nativa', new \DateTime('1998-12-22'), $formato];
-        }
-        $filas[] = ['nativa', new \DateTime('2024-02-29'), 'yyyy-mm-dd'];
-        $filas[] = ['nativa', new \DateTime('1998-02-03'), 14]; // día y mes ambiguos: no se invierten
+        $formatos = ['dd/mm/yyyy', 'dd-mm-yyyy', 'DD/MM/YYYY', '[$-es-CO]dd/mm/yyyy', 'dd\\/mm\\/yyyy', 'dd/mm/yyyy;@'];
+        $filas = array_map(static fn ($f) => ['nativa', new \DateTime('1998-12-22'), $f], $formatos);
+        $filas[] = ['nativa', new \DateTime('2024-02-29'), 'dd/mm/yyyy'];
+        $filas[] = ['nativa', new \DateTime('1998-02-03'), 'dd/mm/yyyy']; // día y mes ambiguos: no se invierten
 
         [$errores, $datos] = $this->prevalidar($this->libro($filas));
 
-        self::assertSame([], $errores, 'Ninguna fecha nativa real se marca como inválida.');
-        foreach (array_slice($datos, 0, count($formatos)) as $registro) {
-            self::assertSame('22/12/1998', $registro['FECHA_NACIMIENTO']);
+        self::assertSame([], $errores);
+        self::assertSame(['22/12/1998', '22-12-1998', '22/12/1998', '22/12/1998', '22/12/1998', '22/12/1998', '29/02/2024', '03/02/1998'], array_column($datos, 'FECHA_NACIMIENTO'));
+    }
+
+    /** INC-004-C: fecha nativa real con formato de celda no permitido: error bloqueante con la evidencia del formato. */
+    public function test_fecha_nativa_con_formato_no_permitido_es_error(): void
+    {
+        $formatos = ['d/m/yy', 'dd/mm/yy', 'd/m/yyyy', 'd/mm/yyyy', 'dd/m/yyyy', 'yyyy-mm-dd', 'mm/dd/yyyy', 'dd/mm-yyyy', 'dd/mm/yyyy hh:mm', 'd "de" mmmm "de" yyyy', 14];
+        $filas = array_map(static fn ($f) => ['nativa', new \DateTime('2025-09-26'), $f], $formatos);
+
+        [$errores, $datos] = $this->prevalidar($this->libro($filas));
+
+        self::assertSame(range(2, count($formatos) + 1), array_keys($errores), 'Cada formato no permitido es un error.');
+        foreach ($errores as $fila => $codigos) {
+            self::assertCount(1, $codigos);
+            self::assertStringStartsWith("FORMAT_INVALID_TYPE|B{$fila}|26/09/2025 (fecha de Excel con formato de celda ", $codigos[0], 'Fecha real bien interpretada y formato a corregir.');
         }
-        self::assertSame('29/02/2024', $datos[count($formatos)]['FECHA_NACIMIENTO']);
-        self::assertSame('03/02/1998', $datos[count($formatos) + 1]['FECHA_NACIMIENTO']);
+        self::assertStringContainsString('«d/m/yy»', $datos[0]['FECHA_NACIMIENTO']);
+        self::assertStringContainsString('integrado n.º 14', $datos[count($formatos) - 1]['FECHA_NACIMIENTO'], 'Formato corto regional: no se adivina el orden.');
+    }
+
+    /** INC-004-C: el formato solo se exige en columnas de tipo fecha; en las demás la fecha nativa llega como antes. */
+    public function test_columna_que_no_es_de_fecha_no_cambia(): void
+    {
+        $ruta = $this->libro([['nativa', new \DateTime('2025-09-26'), 'd/m/yy']]);
+        $definicion = ['sheets' => [['name' => 'DATOS', 'columns' => [['name' => 'CASO', 'read_as' => 'text'], ['name' => 'FECHA_NACIMIENTO', 'read_as' => 'text']]]]];
+
+        self::assertSame('26/09/2025', (new ExcelToDataAdapter())->adapt((new ExcelReader())->read($ruta), $definicion)['DATOS'][0]['FECHA_NACIMIENTO']);
     }
 
     public function test_numeros_horas_y_formulas_no_se_tratan_como_fecha(): void
@@ -106,19 +131,20 @@ class FechasNativasExcelTest extends TestCase
 
     public function test_calendario_1904_del_libro(): void
     {
-        $libro = $this->libro([['nativa', new \DateTime('1998-12-22'), 'yyyy-mm-dd']], Date::CALENDAR_MAC_1904);
+        $libro = $this->libro([['nativa', new \DateTime('1998-12-22'), 'dd/mm/yyyy'], ['nativa', new \DateTime('1998-12-22'), 'd/m/yy']], Date::CALENDAR_MAC_1904);
 
         [$errores, $datos] = $this->prevalidar($libro);
 
-        self::assertSame([], $errores);
+        self::assertSame([3], array_keys($errores), 'INC-004-C: el formato d/m/yy sigue siendo error también en 1904.');
         self::assertSame('22/12/1998', $datos[0]['FECHA_NACIMIENTO'], 'Serie interpretada con el calendario del libro.');
+        self::assertStringStartsWith('22/12/1998 (', $datos[1]['FECHA_NACIMIENTO']);
     }
 
     // ===================== Obligatoriedad =====================
 
     public function test_vacios_conservan_la_obligatoriedad(): void
     {
-        $ruta = $this->libro([['vacio', null], ['nativa', new \DateTime('1998-12-22'), 'yyyy-mm-dd']]);
+        $ruta = $this->libro([['vacio', null], ['nativa', new \DateTime('1998-12-22'), 'dd/mm/yyyy']]);
 
         [$obligatorio] = $this->prevalidar($ruta, true);
         [$opcional] = $this->prevalidar($ruta, false);
@@ -135,7 +161,7 @@ class FechasNativasExcelTest extends TestCase
     public function test_original_intacto_coordenadas_y_anotado(): void
     {
         $ruta = $this->libro([
-            ['nativa', new \DateTime('1998-12-22'), 'yyyy-mm-dd'],
+            ['nativa', new \DateTime('1998-12-22'), 'dd/mm/yyyy'],
             ['texto', '1998-12-22'],
             ['texto', '31/02/2026'],
         ]);
@@ -160,7 +186,7 @@ class FechasNativasExcelTest extends TestCase
         $libro = IOFactory::load($anotado);
         $hoja = $libro->getSheetByName('DATOS');
         self::assertTrue(Date::isDateTime($hoja->getCell('B2')), 'La fecha nativa sigue siendo fecha nativa en el anotado.');
-        self::assertSame('yyyy-mm-dd', $hoja->getStyle('B2')->getNumberFormat()->getFormatCode());
+        self::assertSame('dd/mm/yyyy', $hoja->getStyle('B2')->getNumberFormat()->getFormatCode(), 'El formato original no se modifica.');
         self::assertSame('1998-12-22', $hoja->getCell('B3')->getValue(), 'El texto original se conserva.');
         self::assertNotNull($libro->getSheetByName('Errores'));
         self::assertSame(2, $libro->getSheetByName('Errores')->getHighestDataRow() - 1);

@@ -90,7 +90,7 @@ class TransversalFlujoRealTest extends TestCase
         $this->subproceso('ejecutar', $cargaId);
 
         $prevalidacion = $this->prevalidacion($cargaId);
-        self::assertSame(['COMPLETADA', 1, '1.1.0'], [$prevalidacion['estado'], (int) $prevalidacion['total_errores'], $prevalidacion['version_motor']]);
+        self::assertSame(['COMPLETADA', 1, '1.2.0'], [$prevalidacion['estado'], (int) $prevalidacion['total_errores'], $prevalidacion['version_motor']]);
         self::assertSame('Con errores', $this->estadoCarga($cargaId), 'Nunca «Prevalidada» con un documento inexistente.');
 
         $detalles = (new PrevalidationResultService())->detalles((int) $prevalidacion['id']);
@@ -112,6 +112,33 @@ class TransversalFlujoRealTest extends TestCase
         self::assertSame('', trim($wb->getSheetByName('ADMITIDO')->getComment('D2')->getText()->getPlainText()), 'El documento registrado no se anota.');
         self::assertSame('PARTICIPANTE_NO_ENCONTRADO', $this->valorEnErrores($wb, 'PARTICIPANTE_NO_ENCONTRADO'));
         $wb->disconnectWorksheets();
+    }
+
+    /**
+     * INC-004: resultados históricos. Cada prevalidación conserva su versión; un resultado 1.1.0
+     * sigue mostrando las comprobaciones transversales que ejecutó y uno anterior a 1.1.0 no se
+     * las atribuye. La vista no atribuye a ninguna versión las reglas de INC-004 (no las enumera).
+     */
+    public function test_presentacion_de_resultados_historicos_por_version(): void
+    {
+        [$cargaId] = $this->cargaAdmitidos(['DOC-INC004-SI']);
+        $this->sembrarCentinela();
+        $this->insertarParticipante('DOC-INC004-SI', 'PRUEBA', 'PRUEBA');
+        $this->subproceso('ejecutar', $cargaId);
+        $id = (int) $this->prevalidacion($cargaId)['id'];
+        $ver = fn () => (string) preg_replace('/\s+/', ' ', $this->subproceso('verResultado', $cargaId));
+
+        self::assertSame('1.2.0', $this->prevalidacion($cargaId)['version_motor'], 'La ejecución nueva registra 1.2.0.');
+        self::assertStringContainsString('ejecutó la validación transversal', $ver());
+        self::assertStringContainsString('<td>1.2.0</td>', $ver());
+
+        foreach (['1.1.0' => true, '1.0.0' => false, '1.10.0' => true] as $version => $conTransversal) {
+            $this->pdo->prepare('UPDATE prevalidaciones SET version_motor = ? WHERE id = ?')->execute([$version, $id]);
+            $html = $ver();
+            self::assertStringContainsString("<td>{$version}</td>", $html, 'Se muestra la versión histórica guardada.');
+            self::assertSame($conTransversal, str_contains($html, 'ejecutó la validación transversal'), "{$version}: comprobaciones transversales");
+            self::assertSame(!$conTransversal, str_contains($html, 'versión anterior del motor'), "{$version}: aviso de versión anterior");
+        }
     }
 
     /** Maestro vacío en el alcance de la carga: error propio (no «no encontrado» ni validación satisfactoria). */

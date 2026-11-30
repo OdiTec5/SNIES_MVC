@@ -189,7 +189,10 @@ class FormatValidator implements ValidatorInterface
                                     row: $excelRow,
                                     column: $columnName,
                                     value: $value,
-                                    message: "El valor del campo {$columnName} no está dentro de los valores permitidos.",
+                                    // INC-004-A: dominio tomado de una tabla de referencia registrada.
+                                    message: isset($columnDefinition['tabla_referencia'])
+                                        ? "El código de {$columnName} no existe en la tabla de referencia «{$columnDefinition['tabla_referencia']}» vigente para el periodo reportado."
+                                        : "El valor del campo {$columnName} no está dentro de los valores permitidos.",
                                     cell: $celda,
                                 )
                             );
@@ -224,7 +227,14 @@ class FormatValidator implements ValidatorInterface
 
             'decimal' => $this->isDecimal($value),
 
-            'date' => $this->isDate($value),
+            // INC-004-C (D-C1): en una fecha escrita como texto se ignoran, solo para la
+            // comprobación, los espacios y saltos de línea exteriores (política R04); los
+            // interiores siguen siendo un error. El valor no se modifica.
+            'date' => $this->isDate(
+                !$esDisparador && is_string($value)
+                    ? (string) preg_replace('/^' . CondicionPorFila::ESPACIOS . '+|' . CondicionPorFila::ESPACIOS . '+$/u', '', $value)
+                    : $value
+            ),
 
             'alphabetic' => $this->esAlfabetico(
                 $value,
@@ -255,7 +265,8 @@ class FormatValidator implements ValidatorInterface
                     value: $value,
                     message: match ($type) {
                         'digits' => "El campo {$column} debe contener solo dígitos (0-9), sin signos, decimales, separadores de miles, porcentajes, notación científica ni espacios internos.",
-                        'date' => "El campo {$column} debe ser una fecha real con formato dd/mm/aaaa o dd-mm-aaaa.",
+                        // INC-004-C (C5): mismo error bloqueante para fechas de texto y fechas de Excel.
+                        'date' => "La fecha de {$column} debe cumplir el formato dd/mm/aaaa o dd-mm-aaaa, con dos dígitos para el día y el mes y cuatro dígitos para el año, y ser una fecha real. Si la celda es una fecha de Excel, corrija su formato de celda a dd/mm/aaaa o dd-mm-aaaa.",
                         'numero' => "El campo {$column} debe ser un número sin signo, con punto o coma como separador decimal, sin separadores de miles, exponentes, símbolos ni formatos ambiguos (p. ej. 1.234 o 1,234).",
                         default => "El campo {$column} no tiene el tipo de dato esperado: {$type}.",
                     },

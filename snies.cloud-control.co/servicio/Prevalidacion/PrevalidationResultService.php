@@ -15,7 +15,10 @@ class PrevalidationResultService
 {
     // INC-003: 1.1.0 incorpora la validación transversal en las plantillas oficiales
     // (TransversalParticipantesDocumental::DESDE_VERSION_MOTOR) y la condición de INC-003-B.
-    private const VERSION_MOTOR = '1.1.0';
+    // INC-004: 1.2.0 incorpora el dominio CINE desde la tabla de referencia, el valor real de
+    // los números nativos y el formato estricto de fechas. Cada prevalidación guarda la versión
+    // con la que se ejecutó; las anteriores conservan la suya (sin migración).
+    private const VERSION_MOTOR = '1.2.0';
 
     /**
      * Crea el registro inicial de una ejecución, en estado EN_PROCESO.

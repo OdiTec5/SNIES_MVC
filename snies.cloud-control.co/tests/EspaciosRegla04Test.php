@@ -94,7 +94,10 @@ class EspaciosRegla04Test extends TestCase
     {
         self::assertSame([['FORMAT_INVALID_TYPE', 'N', '12 3']], $this->validar(['N' => '12 3'], [['name' => 'N', 'type' => 'integer']]));
         self::assertSame([['FORMAT_INVALID_TYPE', 'F', ' 2026-13-01']], $this->validar(['F' => ' 2026-13-01'], [['name' => 'F', 'type' => 'date']]));
-        self::assertSame([['FORMAT_INVALID_TYPE', 'F', ' 01/01/2000 ']], $this->validar(['F' => ' 01/01/2000 '], [['name' => 'F', 'type' => 'date']]), 'Fecha con espacios: formato estricto sin cambios.');
+        // INC-004-C (D-C1, decisión del propietario): en las fechas de texto también se ignoran los
+        // espacios exteriores (R04); el formato sigue siendo estricto y los espacios internos, error.
+        self::assertSame([], $this->validar(['F' => ' 01/01/2000 '], [['name' => 'F', 'type' => 'date']]), 'Fecha con espacios exteriores: válida.');
+        self::assertSame([['FORMAT_INVALID_TYPE', 'F', '01/01/ 2000']], $this->validar(['F' => '01/01/ 2000'], [['name' => 'F', 'type' => 'date']]), 'Espacio interno: error.');
         self::assertSame([['FORMAT_INVALID_VALUE', 'V', 'X']], $this->validar(['V' => 'X'], [['name' => 'V', 'allowed_values' => ['S', 'N']]]));
         self::assertSame([['FORMAT_INVALID_VALUE', 'V', ' S']], $this->validar(['V' => ' S'], [['name' => 'V', 'allowed_values' => ['S', 'N']]]), 'Valores permitidos: comparación exacta sin cambios.');
         self::assertSame([], $this->validar(['N' => ' 123 '], [['name' => 'N', 'type' => 'integer']]), 'integer ya admitía espacios exteriores.');

@@ -31,6 +31,15 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 class ExcelReader
 {
     /**
+     * INC-004-C: clave opcional de cada hoja leída con las fechas NATIVAS cuyo
+     * formato de celda no es exactamente dd/mm/aaaa ni dd-mm-aaaa:
+     * [índice de fila de `rows` => [índice de columna => descripción del formato]].
+     * Solo aparece si hay alguna; `ExcelToDataAdapter` la aplica a las columnas
+     * de tipo fecha (las demás columnas no cambian).
+     */
+    public const CLAVE_FECHAS_FORMATO_NO_PERMITIDO = 'fechas_formato_no_permitido';
+
+    /**
      * Debe coincidir exactamente con
      * `ExcelAnnotator::NOMBRE_RANGO_HOJA_ERRORES` — ver su docblock para
      * el detalle completo del mecanismo (Sprint "Nuevas reglas de
@@ -315,7 +324,7 @@ class ExcelReader
     }
 
     /**
-     * @return array{headers: list<string>, rows: list<list<mixed>>}
+     * @return array{headers: list<string>, rows: list<list<mixed>>, fechas_formato_no_permitido?: array<int, array<int, string>>}
      */
     private function leerHoja(Worksheet $sheet): array
     {
@@ -328,46 +337,63 @@ class ExcelReader
             return ['headers' => [], 'rows' => []];
         }
 
-        $this->fechasNativasComoTextoDocumental($sheet, $filas);
+        $fechasNoPermitidas = $this->valoresNativosComoTextoDocumental($sheet, $filas);
 
         $encabezados = array_map(
             static fn (mixed $valor): mixed => is_string($valor) ? trim($valor) : $valor,
             array_shift($filas)
         );
 
-        return ['headers' => $encabezados, 'rows' => array_values($filas)];
+        $hoja = ['headers' => $encabezados, 'rows' => array_values($filas)];
+
+        if ($fechasNoPermitidas !== []) {
+            $hoja[self::CLAVE_FECHAS_FORMATO_NO_PERMITIDO] = $fechasNoPermitidas;
+        }
+
+        return $hoja;
     }
 
     /**
-     * Corrección de fechas (2026-11-30): una celda que en Excel es una FECHA
-     * NATIVA (número de serie con formato de fecha) llegaba como el texto de
-     * su formato VISIBLE (`formatData=true`): «1998-12-22» con formato
-     * aaaa-mm-dd, «22/12/98» con d/m/aa, o «12/22/1998» con el formato corto
-     * integrado 14, que Excel muestra según la configuración regional (en
-     * español, 22/12/1998) pero PhpSpreadsheet presenta en orden de EE. UU.
-     * El validador común solo admite dd/mm/aaaa o dd-mm-aaaa (las 52 notas
-     * oficiales «tipo fecha (dd/mm/aaaa o dd-mm-aaaa)»), así que fechas reales
-     * se marcaban como inválidas.
+     * Valor real de las celdas numéricas NATIVAS (no calculadas), en el único
+     * recorrido de celdas de la hoja. Con `formatData=true` llegaba el texto de
+     * su formato visible. El archivo cargado no se modifica (solo se lee) y las
+     * coordenadas no cambian. Las celdas de texto y las fórmulas quedan como antes.
      *
-     * El valor de una fecha nativa es la fecha, no su presentación: aquí se
-     * entrega como dd/mm/aaaa. Solo fechas sin hora (serie entera ≥ 1) en un
-     * formato con día o año, en celdas numéricas no calculadas; respeta el
-     * calendario 1900/1904 del libro. Las celdas de texto (incluido
-     * «1998-12-22» escrito como texto), los números con formato General, las
-     * horas y las fórmulas quedan exactamente como antes. El archivo cargado
-     * no se modifica (solo se lee) y las coordenadas no cambian.
+     * Fechas (corrección de 2026-11-30, `bdcec8f`, ajustada por INC-004-C): una
+     * fecha nativa sin hora (serie entera ≥ 1, formato con día o año) se entrega
+     * desde su valor real, respetando el calendario 1900/1904 del libro, como
+     * dd/mm/aaaa o dd-mm-aaaa según el separador de su formato. Por decisión
+     * expresa del propietario (INC-004-C, sustituye el criterio anterior de
+     * aceptar la fecha nativa con cualquier presentación) el formato de celda
+     * también debe ser exactamente dd/mm/aaaa o dd-mm-aaaa: si no lo es (d/m/aa,
+     * aaaa-mm-dd, d/mm/aaaa, el formato corto regional integrado 14, etc.), la
+     * celda se registra en la clave CLAVE_FECHAS_FORMATO_NO_PERMITIDO con la
+     * descripción de su formato, que se juzga a partir del código guardado en el
+     * archivo (nunca de la configuración regional del servidor).
+     *
+     * Números (INC-004-B): un número nativo cuyo formato visible añade algo más
+     * que dígitos (moneda, formato contable, separadores de miles, decimales o
+     * notación científica de presentación) se entrega con su valor real: entero
+     * exacto («2899923500», «-5000000») o decimal con punto y hasta 15 cifras
+     * significativas, la precisión de Excel («1500.5»). Se conservan como antes:
+     * el formato General y todo texto visible que ya es solo dígitos (incluidos
+     * los rellenos con ceros, p. ej. «08001» con formato 00000), los porcentajes
+     * (D-B2: 0,25 mostrado «25%» no se reinterpreta), las horas, las fórmulas y
+     * los valores que no admiten una representación exacta sin exponente.
      *
      * @param list<list<mixed>> $filas Salida de toArray() (fila 1 = índice 0).
+     * @return array<int, array<int, string>> fechas nativas con formato no permitido, por índice de `rows`
      */
-    private function fechasNativasComoTextoDocumental(Worksheet $sheet, array &$filas): void
+    private function valoresNativosComoTextoDocumental(Worksheet $sheet, array &$filas): array
     {
         $libro = $sheet->getParent();
 
         if ($libro === null) {
-            return;
+            return [];
         }
 
-        $esFormatoFecha = [];
+        $formatos = [];
+        $noPermitidas = [];
         $calendarioAnterior = Date::getExcelCalendar();
         Date::setExcelCalendar($libro->getExcelCalendar());
 
@@ -382,25 +408,97 @@ class ExcelReader
                 $celda = $sheet->getCell($coordenada);
                 $valor = $celda->getValue();
 
-                if ($celda->getDataType() !== DataType::TYPE_NUMERIC || !is_numeric($valor)
-                    || (float) $valor < 1 || floor((float) $valor) !== (float) $valor) {
+                if ($celda->getDataType() !== DataType::TYPE_NUMERIC || !is_numeric($valor)) {
                     continue;
                 }
 
                 $xf = $celda->getXfIndex();
+                $formato = $formatos[$xf] ??= $this->describirFormato($libro->getCellXfByIndex($xf)->getNumberFormat());
+                $numero = (float) $valor;
 
-                if (!isset($esFormatoFecha[$xf])) {
-                    $formato = $libro->getCellXfByIndex($xf)->getNumberFormat();
-                    $codigo = preg_replace('/"[^"]*"|\[[^\]]*\]|\\\\./', '', (string) $formato->getFormatCode());
-                    $esFormatoFecha[$xf] = Date::isDateTimeFormat($formato) && preg_match('/[dy]/i', (string) $codigo) === 1;
+                if ($formato['fecha']) {
+                    if ($numero < 1 || floor($numero) !== $numero) {
+                        continue; // con hora o fuera de rango: como antes (texto visible, inválido como fecha)
+                    }
+
+                    $fecha = Date::excelToDateTimeObject($numero);
+                    $filas[$fila - 1][$columna - 1] = $fecha->format($formato['separador'] === '-' ? 'd-m-Y' : 'd/m/Y');
+
+                    if ($formato['separador'] === null) {
+                        $noPermitidas[$fila - 2][$columna - 1] = $fecha->format('d/m/Y') . " (fecha de Excel con formato de celda {$formato['descripcion']})";
+                    }
+
+                    continue;
                 }
 
-                if ($esFormatoFecha[$xf]) {
-                    $filas[$fila - 1][$columna - 1] = Date::excelToDateTimeObject((float) $valor)->format('d/m/Y');
+                $visible = $filas[$fila - 1][$columna - 1];
+
+                if ($formato['hora'] || $formato['porcentaje'] || (is_string($visible) && preg_match('/^[0-9]+$/', $visible) === 1)) {
+                    continue;
+                }
+
+                $real = self::valorReal($valor);
+
+                if ($real !== null) {
+                    $filas[$fila - 1][$columna - 1] = $real;
                 }
             }
         } finally {
             Date::setExcelCalendar($calendarioAnterior);
         }
+
+        return $noPermitidas;
+    }
+
+    /**
+     * @return array{fecha: bool, hora: bool, porcentaje: bool, separador: ?string, descripcion: string}
+     */
+    private function describirFormato(\PhpOffice\PhpSpreadsheet\Style\NumberFormat $formato): array
+    {
+        $codigo = (string) $formato->getFormatCode();
+        // Sin literales entre comillas, corchetes ([$-es-CO], colores) ni escapes.
+        $limpio = preg_replace('/"[^"]*"|\[[^\]]*\]|\\\\./', '', $codigo);
+        $esFechaHora = Date::isDateTimeFormat($formato);
+        $esFecha = $esFechaHora && preg_match('/[dy]/i', (string) $limpio) === 1;
+
+        // INC-004-C: solo la primera sección (números) y, en ella, exactamente
+        // dd/mm/yyyy o dd-mm-yyyy (admite el prefijo de configuración regional
+        // y las barras escapadas, que no cambian lo que se muestra).
+        $primera = strtolower(str_replace('\\', '', (string) preg_replace('/\[\$[^\]]*\]/', '', explode(';', $codigo)[0])));
+        $separador = preg_match('/^dd([\/-])mm\1yyyy$/', $primera, $m) === 1 ? $m[1] : null;
+        $integrado = $formato->getBuiltInFormatCode();
+
+        return [
+            'fecha' => $esFecha,
+            'hora' => $esFechaHora && !$esFecha,
+            'porcentaje' => str_contains((string) $limpio, '%'),
+            'separador' => $separador,
+            'descripcion' => $integrado !== false
+                ? "integrado n.º {$integrado} de Excel" . ($integrado >= 14 && $integrado <= 22 ? ' (fecha corta según la configuración regional)' : '')
+                : "«{$codigo}»",
+        ];
+    }
+
+    /** Representación exacta del valor numérico guardado, sin formato; null si exigiría exponente. */
+    private static function valorReal(int|float|string $valor): ?string
+    {
+        if (is_int($valor)) {
+            return (string) $valor;
+        }
+
+        $numero = (float) $valor;
+
+        if (!is_finite($numero)) {
+            return null;
+        }
+
+        if (floor($numero) === $numero) {
+            return abs($numero) < 1e18 ? sprintf('%.0F', $numero) : null;
+        }
+
+        // Hasta 15 cifras significativas (precisión de Excel), sin depender de la configuración regional.
+        $texto = sprintf('%.15H', $numero);
+
+        return stripos($texto, 'E') === false ? $texto : null;
     }
 }
