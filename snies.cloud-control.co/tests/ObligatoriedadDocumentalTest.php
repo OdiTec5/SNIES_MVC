@@ -96,8 +96,9 @@ class ObligatoriedadDocumentalTest extends TestCase
         $porClase = array_count_values($clases);
         ksort($porClase);
 
+        // Sprint 6.3 (D-6.3-1): 3 columnas A reclasificadas provisionalmente como C.
         self::assertCount(81, $clases);
-        self::assertSame(['A' => 46, 'B' => 35], $porClase);
+        self::assertSame(['A' => 43, 'B' => 35, 'C' => 3], $porClase);
         self::assertSame([
             'ADMITIDO.ID_BENEFICIARIO_LEY_VETERANOS' => ['anio' => 2023, 'semestre' => 1],
             'ADMITIDO.ID_ESTRATO' => ['anio' => 2022, 'semestre' => 1],
@@ -251,6 +252,307 @@ class ObligatoriedadDocumentalTest extends TestCase
         [$errores] = $this->validar($libro, $definicion);
 
         self::assertContains('COMPLETENESS_REQUIRED_EMPTY|ADMITIDO|2|ID_ESTRATO', $errores);
+    }
+
+    // ===================== Sprint 6.3: condiciones por fila =====================
+
+    private const HOJA_DOCENTE = 'DOCENTE_UNIVERSIDAD_PUBLICA';
+
+    /** Las 4 nulidades añadidas en el cierre del 6.3 (Q-03; manual 6.8 p. 73 y 74). */
+    private const NULIDAD_Q03 = ['PUNTOS_PATENTES' => 74, 'PUNTOS_PREGRADO' => 73, 'PUNTOS_PREMIOS' => 74, 'PUNTOS_TRADUCCIONES' => 74];
+
+    /** @return list<string> columnas de una hoja con la clave dada en la definición efectiva */
+    private function conClave(int $plantilla, string $hoja, string $clave): array
+    {
+        $definicion = $this->definiciones()[$plantilla];
+        $columnas = array_column(array_column($definicion['sheets'], null, 'name')[$hoja]['columns'], null, 'name');
+
+        return array_keys(array_filter($columnas, static fn ($c) => isset($c[$clave])));
+    }
+
+    /** @return list<string> errores de un libro válido de la plantilla con la fila 2 de `$hoja` ajustada */
+    private function erroresCon(int $plantilla, string $hoja, array $valores): array
+    {
+        $definicion = $this->definiciones()[$plantilla];
+        $libro = $this->libroValido($definicion);
+        $libro[$hoja]['f'][0] = $valores + $libro[$hoja]['f'][0];
+
+        return $this->validar($libro, $definicion)[0];
+    }
+
+    public function test_definiciones_con_las_condiciones_aprobadas(): void
+    {
+        $condiciones = 0;
+        $nulidades = 0;
+
+        foreach (ObligatoriedadDocumental::todas() as $columnas) {
+            foreach ($columnas as $regla) {
+                $condiciones += isset($regla['cuando']) ? 1 : 0;
+                $nulidades += isset($regla['vacia_cuando']) ? 1 : 0;
+            }
+        }
+
+        self::assertSame(40, $condiciones);
+        self::assertSame(23, $nulidades);
+        self::assertCount(23, array_filter(
+            $this->conClave(2199, self::HOJA_DOCENTE, 'required_when'),
+            static fn ($c) => str_contains($c, 'PUNTOS')
+        ));
+        // Las 23 nulidades coinciden exactamente con las 23 obligatoriedades del decreto 1279.
+        self::assertSame(
+            array_values(array_filter($this->conClave(2199, self::HOJA_DOCENTE, 'required_when'), static fn ($c) => str_contains($c, 'PUNTOS'))),
+            $this->conClave(2199, self::HOJA_DOCENTE, 'empty_when')
+        );
+        foreach (self::NULIDAD_Q03 as $columna => $pagina) {
+            self::assertSame('6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. ' . $pagina, ObligatoriedadDocumental::para(self::HOJA_DOCENTE, $columna)['fuente_vacia']);
+        }
+
+        // Q-02: condición compuesta; reclasificadas (D-6.3-1): sin condición, opcionales.
+        self::assertSame(['todas' => [
+            ['column' => 'ID_IES_ESTUDIO', 'vacia' => true],
+            ['column' => 'ID_NIVEL_MAX_ESTUDIO', 'in' => ['1', '2', '3', '4', '5', '6', '7', '8', '9', '11']],
+        ]], $this->columna(2199, self::HOJA_DOCENTE, 'NOMBRE_INSTITUCION_ESTUDIO')['required_when']);
+        self::assertFalse($this->columna(2199, self::HOJA_DOCENTE, 'NOMBRE_INSTITUCION_ESTUDIO')['required']);
+        foreach ([2619 => 'MOV_DOCENTE_HACIA_EL_EXTERIOR', 2621 => 'MOV_ESTUD_HACIA_EL_EXTERIOR', 2623 => 'MOV_ADMITIVO_HACIA_EL_EXTERIOR'] as $id => $hoja) {
+            $columna = $this->columna($id, $hoja, 'VALOR_FINANCIACION_NACIONAL');
+            self::assertSame('C', $columna['condicional_documental']);
+            self::assertFalse($columna['required']);
+            self::assertArrayNotHasKey('required_when', $columna);
+            self::assertArrayHasKey('max_length', $columna);
+        }
+
+        // D-6.3-4: Participante sin cambios en este sprint.
+        self::assertTrue($this->columna(1022, 'PARTICIPANTE', 'DIRECCION_INSTITUCIONAL')['required']);
+        self::assertTrue($this->columna(1022, 'PARTICIPANTE', 'EMAIL_INSTITUCIONAL')['required']);
+    }
+
+    public function test_decreto_1279_con_s_n_vacio_e_invalido(): void
+    {
+        $puntos = array_values(array_filter(
+            $this->conClave(2199, self::HOJA_DOCENTE, 'required_when'),
+            fn ($c) => ($this->columna(2199, self::HOJA_DOCENTE, $c)['required_when']['column'] ?? null) === 'APLICA_DECRETO_1279'
+        ));
+        self::assertCount(23, $puntos);
+        $vacios = array_fill_keys($puntos, '');
+        $llenos = array_fill_keys($puntos, '5');
+        $nulas = $this->conClave(2199, self::HOJA_DOCENTE, 'empty_when');
+        $codigos = static fn (array $errores, string $prefijo) => array_values(array_filter($errores, static fn ($e) => str_starts_with($e, $prefijo)));
+
+        // S: obligatorias (23 errores con campo vacío; ninguno diligenciadas).
+        self::assertCount(23, $codigos($this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => 'S'] + $vacios), 'COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY'));
+        self::assertSame([], $codigos($this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => 'S'] + $llenos), 'COMPLETENESS'));
+        self::assertSame([], $codigos($this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => 'S'] + $llenos), 'CONSISTENCY'));
+
+        // N: vacías sin error; diligenciadas -> las 23 deben estar vacías.
+        self::assertSame([], $this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => 'N'] + $vacios));
+        $conValor = $codigos($this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => 'N'] + $llenos), 'CONSISTENCY_CONDITIONAL_MUST_BE_EMPTY');
+        self::assertCount(23, $conValor);
+        foreach ($nulas as $columna) {
+            self::assertContains("CONSISTENCY_CONDITIONAL_MUST_BE_EMPTY|" . self::HOJA_DOCENTE . "|2|{$columna}", $conValor);
+        }
+
+        // Vacío: solo el error propio del disparador (obligatorio); sin derivados.
+        self::assertSame(
+            ['COMPLETENESS_REQUIRED_EMPTY|' . self::HOJA_DOCENTE . '|2|APLICA_DECRETO_1279'],
+            $this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => ''] + $vacios)
+        );
+
+        // Inválido: ni obligatoriedad ni nulidad derivadas (solo los errores propios del
+        // disparador, p. ej. la longitud de "SI").
+        $derivados = static fn (array $errores) => array_values(array_filter($errores, static fn ($e) => !str_ends_with($e, '|APLICA_DECRETO_1279')));
+        foreach (['s', 'X', ' S', 'SI'] as $invalido) {
+            self::assertSame([], $derivados($this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => $invalido] + $vacios)), "'{$invalido}'");
+            self::assertSame([], $derivados($this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => $invalido] + $llenos)), "'{$invalido}'");
+        }
+        self::assertSame(
+            ['FORMAT_MAX_LENGTH|' . self::HOJA_DOCENTE . '|2|APLICA_DECRETO_1279'],
+            $this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => 'SI'] + $vacios)
+        );
+
+        // Longitud conservada con S.
+        self::assertContains(
+            'FORMAT_MAX_LENGTH|' . self::HOJA_DOCENTE . '|2|PUNTOS_CATEGORIA',
+            $this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => 'S', 'PUNTOS_CATEGORIA' => '1234567'] + $llenos)
+        );
+    }
+
+    public function test_titulo_convalidado_y_pais_170(): void
+    {
+        $error = 'COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|' . self::HOJA_DOCENTE . '|2|TITULO_CONVALIDADO';
+        $con = fn (string $pais, string $titulo = '') => $this->erroresCon(2199, self::HOJA_DOCENTE, ['ID_PAIS_INSTITUCION_ESTUDIO' => $pais, 'TITULO_CONVALIDADO' => $titulo]);
+
+        self::assertContains($error, $con('032'));
+        self::assertNotContains($error, $con('032', 'S'));
+        self::assertNotContains($error, $con('170'));
+        self::assertNotContains($error, $con(''));
+        self::assertNotContains($error, $con('ABC'));
+        self::assertNotContains($error, $con('1700'));
+        self::assertContains('FORMAT_MAX_LENGTH|' . self::HOJA_DOCENTE . '|2|TITULO_CONVALIDADO', $con('032', 'SS'));
+
+        $errores = $this->erroresCon(2199, self::HOJA_DOCENTE, ['ID_PAIS_INSTITUCION_ESTUDIO' => '032', 'TITULO_CONVALIDADO' => '']);
+        $mensaje = array_values(array_filter($errores, static fn ($e) => str_ends_with($e, 'TITULO_CONVALIDADO')));
+        self::assertCount(1, $mensaje, 'Un solo error por celda y causa.');
+    }
+
+    public function test_titulo_pregrado_y_documento_nt(): void
+    {
+        $error = 'COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|DIRECTIVO|2|TITULO_PREGRADO';
+        $con = fn (string $tipo, string $titulo = '') => $this->erroresCon(2197, 'DIRECTIVO', ['ID_TIPO_DOCUMENTO' => $tipo, 'TITULO_PREGRADO' => $titulo]);
+
+        foreach (['CC', 'DE', 'CE', 'PS'] as $tipo) {
+            self::assertContains($error, $con($tipo), $tipo);
+            self::assertNotContains($error, $con($tipo, 'Ingeniero'), $tipo);
+        }
+
+        self::assertNotContains($error, $con('NT'));
+        self::assertNotContains($error, $con('cc'));
+        self::assertNotContains($error, $con('XX'));
+        self::assertSame(['COMPLETENESS_REQUIRED_EMPTY|DIRECTIVO|2|ID_TIPO_DOCUMENTO'], $con(''));
+    }
+
+    public function test_fuentes_nacional_e_internacional_de_1_a_8_y_fuera_del_conjunto(): void
+    {
+        $casos = [];
+
+        foreach (ObligatoriedadDocumental::todas() as $hoja => $columnas) {
+            foreach ($columnas as $campo => $regla) {
+                if (in_array($regla['cuando']['column'] ?? null, ['ID_FUENTE_INTERNACIONAL', 'ID_FUENTE_NACIONAL'], true)) {
+                    $casos[] = [$hoja, $campo, $regla['cuando']['column']];
+                }
+            }
+        }
+
+        self::assertCount(14, $casos);
+        $porHoja = [];
+
+        foreach ($this->definiciones() as $id => $definicion) {
+            foreach ($definicion['sheets'] as $hoja) {
+                $porHoja[$hoja['name']] = $id;
+            }
+        }
+
+        foreach ($casos as [$hoja, $campo, $fuente]) {
+            $id = $porHoja[$hoja];
+            $error = "COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|{$hoja}|2|{$campo}";
+
+            foreach (['1', '8'] as $valor) {
+                self::assertContains($error, $this->erroresCon($id, $hoja, [$fuente => $valor, $campo => '']), "{$hoja}.{$campo} {$valor}");
+            }
+
+            self::assertNotContains($error, $this->erroresCon($id, $hoja, [$fuente => '1', $campo => '9']), "{$hoja}.{$campo} diligenciado");
+
+            foreach (['9', '0', '01', ''] as $fuera) {
+                self::assertNotContains($error, $this->erroresCon($id, $hoja, [$fuente => $fuera, $campo => '']), "{$hoja}.{$campo} '{$fuera}'");
+            }
+        }
+
+        // Todos los valores 1..8 en una columna.
+        foreach (['1', '2', '3', '4', '5', '6', '7', '8'] as $valor) {
+            self::assertContains(
+                'COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|ACTIVIDAD_BIENESTAR|2|VLR_FINANCIACION_NACIONAL',
+                $this->erroresCon(2636, 'ACTIVIDAD_BIENESTAR', ['ID_FUENTE_NACIONAL' => $valor, 'VLR_FINANCIACION_NACIONAL' => ''])
+            );
+        }
+    }
+
+    public function test_financiacion_nacional_reclasificada_c_no_se_exige(): void
+    {
+        foreach ([2619 => 'MOV_DOCENTE_HACIA_EL_EXTERIOR', 2621 => 'MOV_ESTUD_HACIA_EL_EXTERIOR', 2623 => 'MOV_ADMITIVO_HACIA_EL_EXTERIOR'] as $id => $hoja) {
+            $errores = $this->erroresCon($id, $hoja, ['ID_FUENTE_INTERNACIONAL' => '1', 'VALOR_FINANCIACION_NACIONAL' => '']);
+            self::assertSame([], array_values(array_filter($errores, static fn ($e) => str_ends_with($e, 'VALOR_FINANCIACION_NACIONAL'))), "{$id}");
+
+            $largo = str_repeat('9', $this->columna($id, $hoja, 'VALOR_FINANCIACION_NACIONAL')['max_length'] + 1);
+            self::assertContains("FORMAT_MAX_LENGTH|{$hoja}|2|VALOR_FINANCIACION_NACIONAL", $this->erroresCon($id, $hoja, ['VALOR_FINANCIACION_NACIONAL' => $largo]));
+        }
+    }
+
+    /** Q-02: ID_IES_ESTUDIO vacío Y docente con título (ID_NIVEL_MAX_ESTUDIO en 1..9 u 11). */
+    public function test_nombre_institucion_estudio_condicion_compuesta(): void
+    {
+        $error = 'COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|' . self::HOJA_DOCENTE . '|2|NOMBRE_INSTITUCION_ESTUDIO';
+        $con = fn (string $nivel, string $ies, string $nombre = '') => $this->erroresCon(2199, self::HOJA_DOCENTE, [
+            'ID_NIVEL_MAX_ESTUDIO' => $nivel, 'ID_IES_ESTUDIO' => $ies, 'NOMBRE_INSTITUCION_ESTUDIO' => $nombre,
+        ]);
+
+        foreach (['1', '3', '9', '11'] as $nivel) {
+            self::assertContains($error, $con($nivel, ''), "con título {$nivel}, IES vacía");
+            self::assertNotContains($error, $con($nivel, '', 'Universidad X'), "con título {$nivel}, nombre diligenciado");
+            self::assertNotContains($error, $con($nivel, '1101'), "con título {$nivel}, IES diligenciada");
+        }
+
+        self::assertNotContains($error, $con('10', ''), 'Docente sin título (10).');
+        foreach (['', ' ', '0', '12', '03', 'X', '10 '] as $nivel) {
+            self::assertNotContains($error, $con($nivel, ''), "nivel vacío o inválido '{$nivel}'");
+        }
+        self::assertContains($error, $con('3', '   '), 'IES solo espacios cuenta como vacía.');
+
+        $errores = $con('3', '');
+        $mensaje = array_values(array_filter($errores, static fn ($e) => str_ends_with($e, 'NOMBRE_INSTITUCION_ESTUDIO')));
+        self::assertCount(1, $mensaje, 'Un solo error por celda y causa.');
+
+        $largo = str_repeat('A', $this->columna(2199, self::HOJA_DOCENTE, 'NOMBRE_INSTITUCION_ESTUDIO')['max_length'] + 1);
+        self::assertContains('FORMAT_MAX_LENGTH|' . self::HOJA_DOCENTE . '|2|NOMBRE_INSTITUCION_ESTUDIO', $con('10', '', $largo));
+    }
+
+    /** Q-03: cada una de las 4 nulidades añadidas, con S, N, cero, disparador vacío e inválido y su celda. */
+    public function test_cuatro_nulidades_q03_individualmente(): void
+    {
+        $definicion = $this->definiciones()[2199];
+        $encabezados = array_column(array_column($definicion['sheets'], null, 'name')[self::HOJA_DOCENTE]['columns'], 'name');
+
+        foreach (array_keys(self::NULIDAD_Q03) as $columna) {
+            $nulidad = 'CONSISTENCY_CONDITIONAL_MUST_BE_EMPTY|' . self::HOJA_DOCENTE . "|2|{$columna}";
+            $propios = fn (array $errores) => array_values(array_filter($errores, static fn ($e) => str_ends_with($e, "|{$columna}")));
+
+            self::assertSame([], $propios($this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => 'S', $columna => '7'])), "{$columna} S");
+            self::assertSame(['COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|' . self::HOJA_DOCENTE . "|2|{$columna}"], $propios($this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => 'S', $columna => ''])), "{$columna} S vacío");
+            self::assertSame([], $propios($this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => 'N', $columna => ''])), "{$columna} N vacío");
+            self::assertSame([$nulidad], $propios($this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => 'N', $columna => '7'])), "{$columna} N diligenciado");
+            // Cero: es un valor informado (no vacío), igual que en el resto del motor.
+            self::assertSame([$nulidad], $propios($this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => 'N', $columna => '0'])), "{$columna} N con 0");
+            foreach (['', 'n', 'X'] as $control) {
+                self::assertSame([], $propios($this->erroresCon(2199, self::HOJA_DOCENTE, ['APLICA_DECRETO_1279' => $control, $columna => '7'])), "{$columna} control '{$control}'");
+            }
+
+            // Celda física.
+            $libro = $this->libroValido($definicion);
+            $libro[self::HOJA_DOCENTE]['f'][0] = ['APLICA_DECRETO_1279' => 'N', $columna => '7'] + $libro[self::HOJA_DOCENTE]['f'][0];
+            $ruta = $this->escribir($libro);
+            $crudo = (new ExcelReader())->read($ruta);
+            $controlador = new PrevalidacionController();
+            $motor = (new \ReflectionMethod($controlador, 'construirMotor'))->invoke($controlador, ['periodo_anio' => 2026, 'periodo_semestre' => 1], MapaColumnas::desdeHojasCrudas($crudo), EstructuraOficialDefinicion::identidad($crudo));
+            $error = array_values(array_filter($motor->validate((new ExcelToDataAdapter())->adapt($crudo, $definicion), $definicion)->errors(), static fn ($e) => $e->column === $columna))[0];
+            self::assertSame(MapaColumnas::letraColumna(array_search($columna, $encabezados, true)) . '2', $error->cell, $columna);
+        }
+    }
+
+    /** Caso residual documentado (Q-05): docente sin título con país extranjero sí exige TITULO_CONVALIDADO (regla sin cambios). */
+    public function test_caso_residual_titulo_convalidado_en_docente_sin_titulo(): void
+    {
+        $errores = $this->erroresCon(2199, self::HOJA_DOCENTE, ['ID_NIVEL_MAX_ESTUDIO' => '10', 'ID_PAIS_INSTITUCION_ESTUDIO' => '032', 'TITULO_CONVALIDADO' => '']);
+
+        self::assertContains('COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|' . self::HOJA_DOCENTE . '|2|TITULO_CONVALIDADO', $errores);
+        self::assertNotContains(
+            'COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|' . self::HOJA_DOCENTE . '|2|TITULO_CONVALIDADO',
+            $this->erroresCon(2199, self::HOJA_DOCENTE, ['ID_NIVEL_MAX_ESTUDIO' => '10', 'ID_PAIS_INSTITUCION_ESTUDIO' => '', 'TITULO_CONVALIDADO' => '']),
+            'Sin país informado no se exige.'
+        );
+    }
+
+    /** Las advertencias del 6.1 no dependen de las nuevas condiciones. */
+    public function test_advertencias_independientes_de_las_condiciones(): void
+    {
+        $definicion = $this->definiciones()[2199];
+        $libro = $this->libroValido($definicion);
+        [, $antes] = $this->validar($libro, $definicion);
+
+        $libro[self::HOJA_DOCENTE]['f'][0]['APLICA_DECRETO_1279'] = 'S';
+        $libro[self::HOJA_DOCENTE]['f'][0]['PUNTOS_CATEGORIA'] = '';
+        [$errores, $despues] = $this->validar($libro, $definicion);
+
+        self::assertContains('COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|' . self::HOJA_DOCENTE . '|2|PUNTOS_CATEGORIA', $errores);
+        self::assertNotEmpty($antes);
+        self::assertSame($antes, $despues);
     }
 
     /** @return array{0: list<string>, 1: list<string>} claves de errores y de advertencias */

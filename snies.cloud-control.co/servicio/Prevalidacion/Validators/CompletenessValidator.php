@@ -104,8 +104,6 @@ class CompletenessValidator implements ValidatorInterface
                     // Vacío: null, "" o solo espacios en blanco (también Unicode).
                     if (CondicionPorFila::estaVacio($value)) {
                         if ($condicion !== null) {
-                            $control = CondicionPorFila::columnaDeControl($condicion);
-
                             $result->addError(
                                 new ValidationError(
                                     code: 'COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY',
@@ -115,7 +113,7 @@ class CompletenessValidator implements ValidatorInterface
                                     row: $excelRow,
                                     column: $columnName,
                                     value: $value,
-                                    message: "El campo {$columnName} es obligatorio cuando {$control} es {$row[$control]}.",
+                                    message: "El campo {$columnName} es obligatorio cuando " . CondicionPorFila::describir($condicion, $row) . '.',
                                     cell: $this->mapa?->celda($sheetName, $columnName, $excelRow),
                                 )
                             );

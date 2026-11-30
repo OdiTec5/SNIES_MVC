@@ -27,9 +27,42 @@ namespace Servicio\Prevalidacion;
  * - `required_from`: obligatoria desde ese periodo de reporte, comparado
  *   con el periodo de la carga (`CompletenessValidator`).
  * En todos los casos se conservan formato y longitud.
+ *
+ * Sprint 6.3 (6B-3, decisiones D-6.3-1 a D-6.3-4):
+ * - `cuando`: condición documentada que hace obligatoria la columna en la
+ *   fila; se escribe como `required_when` (CompletenessValidator).
+ * - `vacia_cuando`: el manual exige que la columna quede vacía; se escribe
+ *   como `empty_when` (CampoCondicionalValidator). Las 23 columnas de puntos
+ *   del decreto 1279 (manual 6.8, p. 73-75; 4 de ellas añadidas en el cierre, Q-03).
+ * - `clase` C (`motivo`): reclasificación provisional, opcional hasta su
+ *   revisión expresa (consulta pendiente al MEN). Distinta de las 5 columnas
+ *   C del Sprint 6.2, que no figuran aquí y siguen obligatorias.
+ * Condiciones compuestas: `todas` (conjunción) y `vacia` (CondicionPorFila).
  */
 final class ObligatoriedadDocumental
 {
+    /** Fuente nacional: valores válidos de ID_FUENTE_NACIONAL según la nota oficial (1..8). */
+    private const FUENTES_NACIONALES = ['1', '2', '3', '4', '5', '6', '7', '8'];
+
+    private const DECRETO_1279_S = ['column' => 'APLICA_DECRETO_1279', 'in' => ['S']];
+    private const DECRETO_1279_N = ['column' => 'APLICA_DECRETO_1279', 'in' => ['N']];
+    // Misma lista de fuentes que R03 (sin duplicarla).
+    private const FUENTE_INTERNACIONAL = ['column' => 'ID_FUENTE_INTERNACIONAL', 'in' => ReglasNegocioDefinicion::FUENTES_VALIDAS];
+    private const FUENTE_NACIONAL = ['column' => 'ID_FUENTE_NACIONAL', 'in' => self::FUENTES_NACIONALES];
+    // «Diferente a NIT»: solo un tipo de documento válido según la nota (CC, DE, CE, PS, NT).
+    private const DOCUMENTO_DISTINTO_DE_NIT = ['column' => 'ID_TIPO_DOCUMENTO', 'not_in' => ['NT'], 'dominio' => ['CC', 'DE', 'CE', 'PS', 'NT']];
+    // «País diferente a Colombia (170)»: solo un código numérico (3) según la nota.
+    private const PAIS_DE_ESTUDIO_DISTINTO_DE_COLOMBIA = ['column' => 'ID_PAIS_INSTITUCION_ESTUDIO', 'not_in' => ['170'], 'dominio' => '/^[0-9]{1,3}$/'];
+    // ID_NIVEL_MAX_ESTUDIO (nota oficial y manual 6.8, p. 72): valores 1..11; 10 = «Docente sin título».
+    private const NIVELES_CON_TITULO = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '11'];
+    // Manual 6.8, p. 73: «Obligatorio si es un docente con título y ID_IES_ESTUDIO es nulo».
+    private const IES_VACIA_Y_DOCENTE_CON_TITULO = ['todas' => [
+        ['column' => 'ID_IES_ESTUDIO', 'vacia' => true],
+        ['column' => 'ID_NIVEL_MAX_ESTUDIO', 'in' => self::NIVELES_CON_TITULO],
+    ]];
+
+    private const MOTIVO_FINANCIACION_NACIONAL = 'D-6.3-1: la nota la exige «si se tiene fuente de financiación internacional» y la hoja no tiene ID_FUENTE_NACIONAL; posible error del Excel oficial (auditoría 07, D-03). Opcional hasta la consulta al MEN.';
+
     private const CONDICIONALES = [
         // 1022 participante
         'PARTICIPANTE' => [
@@ -80,7 +113,7 @@ final class ObligatoriedadDocumental
         ],
         // 2197 directivos
         'DIRECTIVO' => [
-            'TITULO_PREGRADO' => ['clase' => 'A', 'fuente' => '6.2 DIRECTIVOS, p. 64'],
+            'TITULO_PREGRADO' => ['clase' => 'A', 'fuente' => '6.2 DIRECTIVOS, p. 64', 'cuando' => self::DOCUMENTO_DISTINTO_DE_NIT],
         ],
         // 2199 docentes universidad pública
         'DOCENTE_UNIVERSIDAD_PUBLICA' => [
@@ -89,35 +122,35 @@ final class ObligatoriedadDocumental
             'ID_MUNICIPIO_NACIMIENTO' => ['clase' => 'B', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
             'ID_PAIS_INSTITUCION_ESTUDIO' => ['clase' => 'B', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 73'],
             'ID_PAIS_NACIMIENTO' => ['clase' => 'B', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'NOMBRE_INSTITUCION_ESTUDIO' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 73'],
-            'PUNTOS_ARTICULOS_REVISTA' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_BONIFIC_X_EXP' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_BONIFIC_X_PRODUCCION' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_CAP_LIBRO' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_CATEGORIA' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_DOCTORADO' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_ESPECIALIZACION' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_ESPECIALIZACION_MEDICA' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_EXP_ADTIVA' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_EXP_CALIFICADA' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_LIBROS' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_MAESTRIA' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_OBRA_ARTISTICA' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_OTRAS_SALARIALES' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_PATENTES' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_PREGRADO' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_PREMIOS' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_PRODUCCION_TECNICA' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_SOFTWARE' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_TRADUCCIONES' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'PUNTOS_VIDEOS' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'TITULO_CONVALIDADO' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'TOTAL_PUNTOS_BONIFICACION' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'TOTAL_PUNTOS_SALARIALES' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
+            'NOMBRE_INSTITUCION_ESTUDIO' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 73', 'cuando' => self::IES_VACIA_Y_DOCENTE_CON_TITULO],
+            'PUNTOS_ARTICULOS_REVISTA' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 74'],
+            'PUNTOS_BONIFIC_X_EXP' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 75'],
+            'PUNTOS_BONIFIC_X_PRODUCCION' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 75'],
+            'PUNTOS_CAP_LIBRO' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 74'],
+            'PUNTOS_CATEGORIA' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 73'],
+            'PUNTOS_DOCTORADO' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 74'],
+            'PUNTOS_ESPECIALIZACION' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 74'],
+            'PUNTOS_ESPECIALIZACION_MEDICA' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 74'],
+            'PUNTOS_EXP_ADTIVA' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 74'],
+            'PUNTOS_EXP_CALIFICADA' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 74'],
+            'PUNTOS_LIBROS' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 74'],
+            'PUNTOS_MAESTRIA' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 74'],
+            'PUNTOS_OBRA_ARTISTICA' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 74'],
+            'PUNTOS_OTRAS_SALARIALES' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 75'],
+            'PUNTOS_PATENTES' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 74'],
+            'PUNTOS_PREGRADO' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 73'],
+            'PUNTOS_PREMIOS' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 74'],
+            'PUNTOS_PRODUCCION_TECNICA' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 74'],
+            'PUNTOS_SOFTWARE' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 74'],
+            'PUNTOS_TRADUCCIONES' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 74'],
+            'PUNTOS_VIDEOS' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 75'],
+            'TITULO_CONVALIDADO' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::PAIS_DE_ESTUDIO_DISTINTO_DE_COLOMBIA],
+            'TOTAL_PUNTOS_BONIFICACION' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 75'],
+            'TOTAL_PUNTOS_SALARIALES' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 75'],
         ],
         // 2619 movilidad de docentes hacia el exterior
         'MOV_DOCENTE_HACIA_EL_EXTERIOR' => [
-            'VALOR_FINANCIACION_NACIONAL' => ['clase' => 'A', 'fuente' => '9.3 MOVILIDAD DE DOCENTES HACIA EL EXTERIOR, p. 122'],
+            'VALOR_FINANCIACION_NACIONAL' => ['clase' => 'C', 'fuente' => '9.3 MOVILIDAD DE DOCENTES HACIA EL EXTERIOR, p. 122', 'motivo' => self::MOTIVO_FINANCIACION_NACIONAL],
         ],
         // 2620 movilidad de estudiantes del exterior hacia Colombia
         'MOV_ESTUD_HACIA_COLOMBIA' => [
@@ -125,49 +158,49 @@ final class ObligatoriedadDocumental
         ],
         // 2621 movilidad de estudiantes hacia el exterior
         'MOV_ESTUD_HACIA_EL_EXTERIOR' => [
-            'VALOR_FINANCIACION_NACIONAL' => ['clase' => 'A', 'fuente' => '9.1 MOVILIDAD DE ESTUDIANTES HACIA EL EXTERIOR, p. 117'],
+            'VALOR_FINANCIACION_NACIONAL' => ['clase' => 'C', 'fuente' => '9.1 MOVILIDAD DE ESTUDIANTES HACIA EL EXTERIOR, p. 117', 'motivo' => self::MOTIVO_FINANCIACION_NACIONAL],
         ],
         // 2623 movilidad de personal administrativo hacia el exterior
         'MOV_ADMITIVO_HACIA_EL_EXTERIOR' => [
-            'VALOR_FINANCIACION_NACIONAL' => ['clase' => 'A', 'fuente' => '9.5 MOVILIDAD DE PERSONAL ADMINISTRATIVO HACIA EL EXTERIOR, p. 130'],
+            'VALOR_FINANCIACION_NACIONAL' => ['clase' => 'C', 'fuente' => '9.5 MOVILIDAD DE PERSONAL ADMINISTRATIVO HACIA EL EXTERIOR, p. 130', 'motivo' => self::MOTIVO_FINANCIACION_NACIONAL],
         ],
         // 2627 otras actividades de investigación
         'OTRAS_ACTIV_FTE_INTERNACIONAL' => [
-            'ID_PAIS_FINANCIADOR' => ['clase' => 'A', 'fuente' => '12.5.2 Otras_activ_fte_internacional, p. 199'],
+            'ID_PAIS_FINANCIADOR' => ['clase' => 'A', 'fuente' => '12.5.2 Otras_activ_fte_internacional, p. 199', 'cuando' => self::FUENTE_INTERNACIONAL],
         ],
         // 2629 proyectos de investigación
         'PROY_INVEST_FTE_INTERNACIONAL' => [
-            'ID_PAIS_FINANCIADOR' => ['clase' => 'A', 'fuente' => '12.6.4 Proy_invest_fte_internacional, p. 204'],
+            'ID_PAIS_FINANCIADOR' => ['clase' => 'A', 'fuente' => '12.6.4 Proy_invest_fte_internacional, p. 204', 'cuando' => self::FUENTE_INTERNACIONAL],
         ],
         // 2636 actividad de bienestar
         'ACTIVIDAD_BIENESTAR' => [
-            'ID_PAIS_FINANCIADOR' => ['clase' => 'A', 'fuente' => '10.1 ACTIVIDAD DE BIENESTAR, p. 138'],
-            'NOMBRE_ENTIDAD_FTE_INTERNAC' => ['clase' => 'A', 'fuente' => '10.1 ACTIVIDAD DE BIENESTAR, p. 138'],
-            'VLR_FINANCIACION_INTERNACIONAL' => ['clase' => 'A', 'fuente' => '10.1 ACTIVIDAD DE BIENESTAR, p. 138'],
-            'VLR_FINANCIACION_NACIONAL' => ['clase' => 'A', 'fuente' => '10.1 ACTIVIDAD DE BIENESTAR, p. 138'],
+            'ID_PAIS_FINANCIADOR' => ['clase' => 'A', 'fuente' => '10.1 ACTIVIDAD DE BIENESTAR, p. 138', 'cuando' => self::FUENTE_INTERNACIONAL],
+            'NOMBRE_ENTIDAD_FTE_INTERNAC' => ['clase' => 'A', 'fuente' => '10.1 ACTIVIDAD DE BIENESTAR, p. 138', 'cuando' => self::FUENTE_INTERNACIONAL],
+            'VLR_FINANCIACION_INTERNACIONAL' => ['clase' => 'A', 'fuente' => '10.1 ACTIVIDAD DE BIENESTAR, p. 138', 'cuando' => self::FUENTE_INTERNACIONAL],
+            'VLR_FINANCIACION_NACIONAL' => ['clase' => 'A', 'fuente' => '10.1 ACTIVIDAD DE BIENESTAR, p. 138', 'cuando' => self::FUENTE_NACIONAL],
         ],
         // 2637 actividad cultural
         'ACTIVIDAD_CULTURAL' => [
-            'NOMBRE_INSTITUCION' => ['clase' => 'A', 'fuente' => '11.5.1 Actividad_cultural, p. 160'],
-            'VLR_FINANCIACION_NACIONAL' => ['clase' => 'A', 'fuente' => '11.5.1 Actividad_cultural, p. 160'],
+            'NOMBRE_INSTITUCION' => ['clase' => 'A', 'fuente' => '11.5.1 Actividad_cultural, p. 160', 'cuando' => self::FUENTE_INTERNACIONAL],
+            'VLR_FINANCIACION_NACIONAL' => ['clase' => 'A', 'fuente' => '11.5.1 Actividad_cultural, p. 160', 'cuando' => self::FUENTE_NACIONAL],
         ],
         // 2638 consultoría
         'CONSULTORIA' => [
-            'NOMBRE_INSTITUCION' => ['clase' => 'A', 'fuente' => '1.5.3 11.3.1.Consultoria, p. 146'],
-            'VLR_FINANCIACION_NACIONAL' => ['clase' => 'A', 'fuente' => '1.5.3 11.3.1.Consultoria, p. 146'],
+            'NOMBRE_INSTITUCION' => ['clase' => 'A', 'fuente' => '1.5.3 11.3.1.Consultoria, p. 146', 'cuando' => self::FUENTE_INTERNACIONAL],
+            'VLR_FINANCIACION_NACIONAL' => ['clase' => 'A', 'fuente' => '1.5.3 11.3.1.Consultoria, p. 146', 'cuando' => self::FUENTE_NACIONAL],
         ],
         // 2641 evento cultural
         'EVENTO_CULTURAL' => [
-            'NOMBRE_INSTITUCION' => ['clase' => 'A', 'fuente' => '11.4.1 Evento_cultural, p. 158'],
-            'VLR_FINANCIACION_NACIONAL' => ['clase' => 'A', 'fuente' => '11.4.1 Evento_cultural, p. 158'],
+            'NOMBRE_INSTITUCION' => ['clase' => 'A', 'fuente' => '11.4.1 Evento_cultural, p. 158', 'cuando' => self::FUENTE_INTERNACIONAL],
+            'VLR_FINANCIACION_NACIONAL' => ['clase' => 'A', 'fuente' => '11.4.1 Evento_cultural, p. 158', 'cuando' => self::FUENTE_NACIONAL],
         ],
         // 2642 proyecto de extensión
         'PROY_EXT_FUENTE_INTERNACIONAL' => [
-            'ID_PAIS_FINANCIADOR' => ['clase' => 'A', 'fuente' => '11.7.6 Proy _ext_fuente_internacional, p. 174'],
+            'ID_PAIS_FINANCIADOR' => ['clase' => 'A', 'fuente' => '11.7.6 Proy _ext_fuente_internacional, p. 174', 'cuando' => self::FUENTE_INTERNACIONAL],
         ],
         // 2643 servicios de extensión
         'SERV_EXT_FUENTE_INTERNACIONAL' => [
-            'ID_PAIS_FINANCIADOR' => ['clase' => 'A', 'fuente' => '11.6.6 Serv_ext_fuente_internacional, p. 167'],
+            'ID_PAIS_FINANCIADOR' => ['clase' => 'A', 'fuente' => '11.6.6 Serv_ext_fuente_internacional, p. 167', 'cuando' => self::FUENTE_INTERNACIONAL],
         ],
         // 900627 (NULL)
         'GRADUADO_MASIVO' => [
@@ -181,7 +214,7 @@ final class ObligatoriedadDocumental
     ];
 
     /**
-     * @return array{clase: 'A'|'B', fuente: string, required_from?: array{anio: int, semestre: int}}|null
+     * @return array{clase: 'A'|'B'|'C', fuente: string, required_from?: array{anio: int, semestre: int}, cuando?: array<string, mixed>, vacia_cuando?: array<string, mixed>, fuente_vacia?: string, motivo?: string}|null
      */
     public static function para(string $hoja, string $columna): ?array
     {
@@ -208,6 +241,14 @@ final class ObligatoriedadDocumental
 
         if (isset($condicional['required_from'])) {
             $columna['required_from'] = $condicional['required_from'];
+        }
+
+        if (isset($condicional['cuando'])) {
+            $columna['required_when'] = $condicional['cuando'];
+        }
+
+        if (isset($condicional['vacia_cuando'])) {
+            $columna['empty_when'] = $condicional['vacia_cuando'];
         }
 
         return $columna;

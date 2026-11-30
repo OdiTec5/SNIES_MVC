@@ -14,6 +14,7 @@ use Servicio\Prevalidacion\EstructuraOficialDefinicion;
 use Servicio\Prevalidacion\Excel\ExcelAnnotator;
 use Servicio\Prevalidacion\Excel\ExcelReader;
 use Servicio\Prevalidacion\Excel\MapaColumnas;
+use Servicio\Prevalidacion\Validators\CondicionPorFila;
 
 /**
  * INC-001 — cobertura de TODAS las plantillas activas del catálogo (no de
@@ -253,7 +254,11 @@ class CoberturaCatalogoTest extends TestCase
                 $vacia[$columna['name']] = '';
 
                 $agregar($vacia, match (true) {
-                    isset($columna['required_when']) => 'COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY',
+                    // Sprint 6.3: la condición se evalúa sobre la fila (un disparador sin
+                    // allowed_values recibe '1' en la fila válida y puede no cumplirla).
+                    isset($columna['required_when']) => CondicionPorFila::cumple($columna['required_when'], $vacia)
+                        ? 'COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY'
+                        : null,
                     // Sprint 6.2: exigible si el periodo de la carga (2026-1, prevalidarRuta) alcanza el de inicio.
                     isset($columna['required_from']) => [2026, 1] >= [$columna['required_from']['anio'], $columna['required_from']['semestre']]
                         ? 'COMPLETENESS_REQUIRED_EMPTY'

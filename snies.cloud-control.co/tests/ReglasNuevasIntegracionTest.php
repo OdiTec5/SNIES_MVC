@@ -421,11 +421,16 @@ class ReglasNuevasIntegracionTest extends TestCase
         ]));
 
         self::assertContains('COMPLETENESS_REQUIRED_EMPTY|PROY_INVEST_FTE_INTERNACIONAL|2|ID_FUENTE_INTERNACIONAL', $this->errores($resultado));
-        // Sprint 6.2 (D-02): ID_PAIS_FINANCIADOR es condicional documental de clase A; su
-        // required_when llega en el Sprint 6.3. R03 sigue sin aplicarse en esta hoja.
-        self::assertArrayNotHasKey('required_when', $columnas['ID_PAIS_FINANCIADOR']);
+        // Sprint 6.3: ID_PAIS_FINANCIADOR es obligatorio para fuente internacional (catálogo
+        // documental, misma lista que R03). R03 sigue sin aplicarse en esta hoja (sin allowed_values).
         self::assertSame('A', $columnas['ID_PAIS_FINANCIADOR']['condicional_documental']);
-        self::assertNotContains('COMPLETENESS_REQUIRED_EMPTY|PROY_INVEST_FTE_INTERNACIONAL|2|ID_PAIS_FINANCIADOR', $this->errores($resultado));
+        self::assertSame('ID_FUENTE_INTERNACIONAL', $columnas['ID_PAIS_FINANCIADOR']['required_when']['column']);
+        self::assertNotContains('COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|PROY_INVEST_FTE_INTERNACIONAL|2|ID_PAIS_FINANCIADOR', $this->errores($resultado), 'Fuente vacía: sin error derivado.');
+
+        $conFuente = $this->prevalidar($definicion, $this->escribirCarga($definicion, [
+            'PROY_INVEST_FTE_INTERNACIONAL' => [['ID_FUENTE_INTERNACIONAL' => '3', 'ID_PAIS_FINANCIADOR' => '']],
+        ]));
+        self::assertContains('COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|PROY_INVEST_FTE_INTERNACIONAL|2|ID_PAIS_FINANCIADOR', $this->errores($conFuente));
     }
 
     public function test_bienestar_con_encabezado_alternativo_conserva_el_comportamiento_original(): void
@@ -433,18 +438,26 @@ class ReglasNuevasIntegracionTest extends TestCase
         $definicion = $this->definicion('actividad de bienestar', 'Actividad de bienestar', '06355b1b9fbd25fb108563a3d7b00b8d.xlsx', 'bienestar');
         $columnas = $this->columnasHoja($definicion, 'ACTIVIDAD_BIENESTAR');
 
+        // R03 sigue sin aplicarse (sin allowed_values y sin condición en la fuente).
         foreach (['ID_FUENTE_INTERNACIONAL', 'ID_PAIS_FINANCIADOR', 'VLR_FINANCIACION_INTERNACIONAL'] as $nombre) {
-            self::assertArrayNotHasKey('required_when', $columnas[$nombre], $nombre);
             self::assertArrayNotHasKey('allowed_values', $columnas[$nombre], $nombre);
+        }
+        self::assertArrayNotHasKey('required_when', $columnas['ID_FUENTE_INTERNACIONAL']);
+
+        // Sprint 6.3: PAIS y VLR internacionales son obligatorios para fuente internacional (catálogo documental).
+        foreach (['ID_PAIS_FINANCIADOR', 'VLR_FINANCIACION_INTERNACIONAL'] as $nombre) {
+            self::assertSame('ID_FUENTE_INTERNACIONAL', $columnas[$nombre]['required_when']['column'], $nombre);
         }
 
         $resultado = $this->prevalidar($definicion, $this->escribirCarga($definicion, ['ACTIVIDAD_BIENESTAR' => [[]]]));
 
-        // ID_FUENTE_INTERNACIONAL es de clase C (sin cambios en 6.2): sigue obligatoria y R03 no se aplica.
+        // ID_FUENTE_INTERNACIONAL es de clase C (sin cambios): sigue obligatoria; sin fuente no hay derivados.
         self::assertContains('COMPLETENESS_REQUIRED_EMPTY|ACTIVIDAD_BIENESTAR|2|ID_FUENTE_INTERNACIONAL', $this->errores($resultado));
-        // Sprint 6.2 (D-02): ID_PAIS_FINANCIADOR es condicional de clase A, pendiente del Sprint 6.3.
-        self::assertSame('A', $columnas['ID_PAIS_FINANCIADOR']['condicional_documental']);
-        self::assertNotContains('COMPLETENESS_REQUIRED_EMPTY|ACTIVIDAD_BIENESTAR|2|ID_PAIS_FINANCIADOR', $this->errores($resultado));
+        self::assertNotContains('COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|ACTIVIDAD_BIENESTAR|2|ID_PAIS_FINANCIADOR', $this->errores($resultado));
+
+        $conFuente = $this->prevalidar($definicion, $this->escribirCarga($definicion, ['ACTIVIDAD_BIENESTAR' => [['ID_FUENTE_INTERNACIONAL' => '2']]]));
+        self::assertContains('COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|ACTIVIDAD_BIENESTAR|2|ID_PAIS_FINANCIADOR', $this->errores($conFuente));
+        self::assertContains('COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|ACTIVIDAD_BIENESTAR|2|VLR_FINANCIACION_INTERNACIONAL', $this->errores($conFuente));
     }
 
     // ===================== Equivalencia verificada (D8): Consultoría, varias hojas =====================

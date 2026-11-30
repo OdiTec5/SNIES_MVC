@@ -114,7 +114,7 @@ final class ReglasNegocioDefinicion
 
     private const MOVILIDAD_VALIDOS = ['S', 'N'];
 
-    private const FUENTES_VALIDAS = ['1', '2', '3', '4', '5', '6', '7', '8'];
+    public const FUENTES_VALIDAS = ['1', '2', '3', '4', '5', '6', '7', '8'];
 
     public static function aplicar(array $definicion, ?string $moduloSlug = null, ?string $plantillaSlug = null): array
     {
