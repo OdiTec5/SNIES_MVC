@@ -97,8 +97,9 @@ class ObligatoriedadDocumentalTest extends TestCase
         ksort($porClase);
 
         // Sprint 6.3 (D-6.3-1): 3 columnas A reclasificadas provisionalmente como C.
-        self::assertCount(81, $clases);
-        self::assertSame(['A' => 43, 'B' => 35, 'C' => 3], $porClase);
+        // Sprint 6.5 (D-6.5-1): 2 columnas B de Participante añadidas.
+        self::assertCount(83, $clases);
+        self::assertSame(['A' => 43, 'B' => 37, 'C' => 3], $porClase);
         self::assertSame([
             'ADMITIDO.ID_BENEFICIARIO_LEY_VETERANOS' => ['anio' => 2023, 'semestre' => 1],
             'ADMITIDO.ID_ESTRATO' => ['anio' => 2022, 'semestre' => 1],
@@ -165,7 +166,7 @@ class ObligatoriedadDocumentalTest extends TestCase
         }
 
         self::assertCount(57, $this->definiciones());
-        self::assertSame(81, $condicionales);
+        self::assertSame(83, $condicionales);
     }
 
     public function test_las_5_columnas_de_clase_c_conservan_su_obligatoriedad(): void
@@ -326,9 +327,12 @@ class ObligatoriedadDocumentalTest extends TestCase
             self::assertArrayHasKey('max_length', $columna);
         }
 
-        // D-6.3-4: Participante sin cambios en este sprint.
-        self::assertTrue($this->columna(1022, 'PARTICIPANTE', 'DIRECCION_INSTITUCIONAL')['required']);
-        self::assertTrue($this->columna(1022, 'PARTICIPANTE', 'EMAIL_INSTITUCIONAL')['required']);
+        // D-6.5-1 (sustituye a D-6.3-4): Participante pasa a clase B, opcional con advertencia.
+        foreach (['DIRECCION_INSTITUCIONAL', 'EMAIL_INSTITUCIONAL'] as $campo) {
+            self::assertFalse($this->columna(1022, 'PARTICIPANTE', $campo)['required']);
+            self::assertSame('B', $this->columna(1022, 'PARTICIPANTE', $campo)['condicional_documental']);
+            self::assertSame(200, $this->columna(1022, 'PARTICIPANTE', $campo)['max_length'], 'Longitud conservada.');
+        }
     }
 
     public function test_decreto_1279_con_s_n_vacio_e_invalido(): void

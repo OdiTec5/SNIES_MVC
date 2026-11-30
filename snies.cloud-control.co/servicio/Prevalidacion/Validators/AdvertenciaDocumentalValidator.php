@@ -18,6 +18,11 @@ use Servicio\Prevalidacion\ValidationError;
  * de las columnas de la regla; sin registros no hay nada pendiente de
  * verificar. Usa `addWarning()`: no cuenta como error, no cambia
  * `isValid()` y no impide que los demás validadores se ejecuten.
+ *
+ * Sprint 6.5: una regla con `contar => vacias` cuenta, en cambio, los
+ * registros con ALGUNA de sus columnas sin diligenciar (cada registro una
+ * sola vez; mismo criterio de vacío; 0 es un valor). Sin registros así no
+ * se emite. El contador de advertencias suma advertencias, no registros.
  */
 class AdvertenciaDocumentalValidator implements ValidatorInterface
 {
@@ -32,11 +37,18 @@ class AdvertenciaDocumentalValidator implements ValidatorInterface
             }
 
             foreach ($advertencias as $advertencia) {
-                $registros = $this->registrosConDato($data[$nombre], $advertencia['columnas']);
+                $vacias = ($advertencia['contar'] ?? null) === AdvertenciasDocumentales::CONTAR_VACIAS;
+                $registros = $vacias
+                    ? $this->registrosConVacias($data[$nombre], $advertencia['columnas'])
+                    : $this->registrosConDato($data[$nombre], $advertencia['columnas']);
 
                 if ($registros === 0) {
                     continue;
                 }
+
+                $etiqueta = $vacias
+                    ? 'Registros con alguna de estas columnas sin diligenciar'
+                    : 'Registros de la hoja que dependen de esta comprobación';
 
                 $result->addWarning(new ValidationError(
                     code: $advertencia['id'],
@@ -44,11 +56,33 @@ class AdvertenciaDocumentalValidator implements ValidatorInterface
                     severity: 'advertencia',
                     sheet: $nombre,
                     column: implode(', ', $advertencia['columnas']),
-                    message: "{$advertencia['mensaje']} Registros de la hoja que dependen de esta comprobación: {$registros}. "
+                    message: "{$advertencia['mensaje']} {$etiqueta}: {$registros}. "
                         . "Fuente: {$advertencia['fuente']}.",
                 ));
             }
         }
+    }
+
+    /**
+     * Sprint 6.5: registros (filas ya adaptadas; las filas totalmente vacías
+     * no llegan) con al menos una columna de la regla presente y vacía.
+     *
+     * @param list<array<string, mixed>> $filas
+     */
+    private function registrosConVacias(array $filas, array $columnas): int
+    {
+        $n = 0;
+
+        foreach ($filas as $fila) {
+            foreach ($columnas as $columna) {
+                if (array_key_exists($columna, $fila) && CondicionPorFila::estaVacio($fila[$columna])) {
+                    $n++;
+                    break;
+                }
+            }
+        }
+
+        return $n;
     }
 
     /** @param list<array<string, mixed>> $filas */

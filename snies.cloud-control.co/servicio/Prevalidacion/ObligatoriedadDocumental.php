@@ -45,6 +45,11 @@ namespace Servicio\Prevalidacion;
  *   declaradas aquí y en R03.
  * - `SIN_TIPO`: columnas cuyo tipo documental no se activa (D-6.4-2,
  *   estados financieros; columnas de periodo que ya valida R01).
+ *
+ * Sprint 6.5 (6B-5): una entrada B puede declarar `advertencia` (id de una
+ * regla de `AdvertenciasDocumentales`); `aplicar()` la deja en la columna
+ * como `advertencia_documental` y la advertencia se agrupa por hoja. La
+ * clave hoja + encabezado alcanza también las plantillas sin slug.
  */
 final class ObligatoriedadDocumental
 {
@@ -116,49 +121,52 @@ final class ObligatoriedadDocumental
     private const CONDICIONALES = [
         // 1022 participante
         'PARTICIPANTE' => [
-            'EMAIL_PERSONAL' => ['clase' => 'B', 'fuente' => '2.1 PARTICIPANTE, p. 17'],
+            // Sprint 6.5 (D-6.5-1): nota oficial «Obligatario para autoridades» (manual 2.1, p. 19).
+            'DIRECCION_INSTITUCIONAL' => ['clase' => 'B', 'fuente' => '2.1 PARTICIPANTE, p. 19', 'advertencia' => AdvertenciasDocumentales::ADV_ROL_DEL_PARTICIPANTE],
+            'EMAIL_INSTITUCIONAL' => ['clase' => 'B', 'fuente' => '2.1 PARTICIPANTE, p. 19', 'advertencia' => AdvertenciasDocumentales::ADV_ROL_DEL_PARTICIPANTE],
+            'EMAIL_PERSONAL' => ['clase' => 'B', 'fuente' => '2.1 PARTICIPANTE, p. 17', 'advertencia' => AdvertenciasDocumentales::ADV_ROL_DEL_PARTICIPANTE],
             'FECHA_NACIMIENTO' => ['clase' => 'B', 'fuente' => '2.1 PARTICIPANTE, p. 18'],
-            'ID_MUNICIPIO' => ['clase' => 'B', 'fuente' => '2.1 PARTICIPANTE, p. 19'],
-            'ID_PAIS' => ['clase' => 'B', 'fuente' => '2.1 PARTICIPANTE, p. 17'],
-            'TELEFONO_CONTACTO' => ['clase' => 'B', 'fuente' => '2.1 PARTICIPANTE, p. 17'],
+            'ID_MUNICIPIO' => ['clase' => 'B', 'fuente' => '2.1 PARTICIPANTE, p. 19', 'advertencia' => AdvertenciasDocumentales::ADV_PAIS_NACIMIENTO_COLOMBIA],
+            'ID_PAIS' => ['clase' => 'B', 'fuente' => '2.1 PARTICIPANTE, p. 17', 'advertencia' => AdvertenciasDocumentales::ADV_ROL_DEL_PARTICIPANTE],
+            'TELEFONO_CONTACTO' => ['clase' => 'B', 'fuente' => '2.1 PARTICIPANTE, p. 17', 'advertencia' => AdvertenciasDocumentales::ADV_ROL_DEL_PARTICIPANTE],
         ],
         // 1327 admitidos
         'ADMITIDO' => [
-            'EMAIL_PERSONAL' => ['clase' => 'B', 'fuente' => '3.4 ADMITIDOS, p. 24'],
-            'FECHA_NACIMIENTO' => ['clase' => 'B', 'fuente' => '3.4 ADMITIDOS, p. 24'],
+            'EMAIL_PERSONAL' => ['clase' => 'B', 'fuente' => '3.4 ADMITIDOS, p. 24', 'advertencia' => AdvertenciasDocumentales::ADV_IES_PUBLICA_GENERACION_E],
+            'FECHA_NACIMIENTO' => ['clase' => 'B', 'fuente' => '3.4 ADMITIDOS, p. 24', 'advertencia' => AdvertenciasDocumentales::ADV_IES_PUBLICA_GENERACION_E],
             'ID_BENEFICIARIO_LEY_VETERANOS' => ['clase' => 'A', 'fuente' => '3.4 ADMITIDOS, p. 24', 'required_from' => ['anio' => 2023, 'semestre' => 1]],
             'ID_ESTRATO' => ['clase' => 'A', 'fuente' => '3.4 ADMITIDOS, p. 24', 'required_from' => ['anio' => 2022, 'semestre' => 1]],
             'ID_MUNICIPIO' => ['clase' => 'B', 'fuente' => '3.4 ADMITIDOS, p. 26'],
-            'TELEFONO_CONTACTO' => ['clase' => 'B', 'fuente' => '3.4 ADMITIDOS, p. 24'],
+            'TELEFONO_CONTACTO' => ['clase' => 'B', 'fuente' => '3.4 ADMITIDOS, p. 24', 'advertencia' => AdvertenciasDocumentales::ADV_IES_PUBLICA_GENERACION_E],
         ],
         // 1330 primer
         'ESTUDIANTE_PRIMER_CURSO' => [
-            'COD_PRUEBA_SABER_11' => ['clase' => 'B', 'fuente' => '3.5 ESTUDIANTES DE PRIMER CURSO, p. 27'],
-            'FECHA_PRUEBA_SABER_11' => ['clase' => 'B', 'fuente' => '3.5 ESTUDIANTES DE PRIMER CURSO, p. 27'],
+            'COD_PRUEBA_SABER_11' => ['clase' => 'B', 'fuente' => '3.5 ESTUDIANTES DE PRIMER CURSO, p. 27', 'advertencia' => AdvertenciasDocumentales::ADV_PROGRAMA_PREGRADO],
+            'FECHA_PRUEBA_SABER_11' => ['clase' => 'B', 'fuente' => '3.5 ESTUDIANTES DE PRIMER CURSO, p. 27', 'advertencia' => AdvertenciasDocumentales::ADV_PROGRAMA_PREGRADO],
         ],
         // 1333 graduados
         'GRADUADO' => [
-            'EMAIL_PERSONAL' => ['clase' => 'B', 'fuente' => '3.11 GRADUADOS, p. 38'],
-            'FECHA_SNP_SABER_PRO' => ['clase' => 'B', 'fuente' => '3.11 GRADUADOS, p. 38'],
+            'EMAIL_PERSONAL' => ['clase' => 'B', 'fuente' => '3.11 GRADUADOS, p. 38', 'advertencia' => AdvertenciasDocumentales::ADV_DATO_EN_PARTICIPANTE],
+            'FECHA_SNP_SABER_PRO' => ['clase' => 'B', 'fuente' => '3.11 GRADUADOS, p. 38', 'advertencia' => AdvertenciasDocumentales::ADV_PROGRAMA_PREGRADO],
             'ID_MUNICIPIO' => ['clase' => 'B', 'fuente' => '3.11 GRADUADOS, p. 39'],
-            'SNP_SABER_PRO' => ['clase' => 'B', 'fuente' => '3.11 GRADUADOS, p. 38'],
-            'TELEFONO_CONTACTO' => ['clase' => 'B', 'fuente' => '3.11 GRADUADOS, p. 38'],
+            'SNP_SABER_PRO' => ['clase' => 'B', 'fuente' => '3.11 GRADUADOS, p. 38', 'advertencia' => AdvertenciasDocumentales::ADV_PROGRAMA_PREGRADO],
+            'TELEFONO_CONTACTO' => ['clase' => 'B', 'fuente' => '3.11 GRADUADOS, p. 38', 'advertencia' => AdvertenciasDocumentales::ADV_DATO_EN_PARTICIPANTE],
         ],
         // 1337 matriculados
         'MATRICULADO' => [
-            'EMAIL_PERSONAL' => ['clase' => 'B', 'fuente' => '3.6 MATRICULADOS, p. 32'],
-            'FECHA_NACIMIENTO' => ['clase' => 'B', 'fuente' => '3.6 MATRICULADOS, p. 32'],
+            'EMAIL_PERSONAL' => ['clase' => 'B', 'fuente' => '3.6 MATRICULADOS, p. 32', 'advertencia' => AdvertenciasDocumentales::ADV_IES_PUBLICA_DESDE_2019],
+            'FECHA_NACIMIENTO' => ['clase' => 'B', 'fuente' => '3.6 MATRICULADOS, p. 32', 'advertencia' => AdvertenciasDocumentales::ADV_DATO_EN_PARTICIPANTE],
             'ID_ESTRATO' => ['clase' => 'A', 'fuente' => '3.6 MATRICULADOS, p. 32', 'required_from' => ['anio' => 2021, 'semestre' => 2]],
             'ID_MUNICIPIO' => ['clase' => 'B', 'fuente' => '3.6 MATRICULADOS, p. 33'],
-            'ID_MUNICIPIO_NACIMIENTO' => ['clase' => 'B', 'fuente' => '3.6 MATRICULADOS, p. 32'],
-            'ID_PAIS_NACIMIENTO' => ['clase' => 'B', 'fuente' => '3.6 MATRICULADOS, p. 32'],
-            'TELEFONO_CONTACTO' => ['clase' => 'B', 'fuente' => '3.6 MATRICULADOS, p. 32'],
-            'VALOR_NETO_MATRICULA' => ['clase' => 'B', 'fuente' => '3.6 MATRICULADOS, p. 32'],
+            'ID_MUNICIPIO_NACIMIENTO' => ['clase' => 'B', 'fuente' => '3.6 MATRICULADOS, p. 32', 'advertencia' => AdvertenciasDocumentales::ADV_DATO_EN_PARTICIPANTE],
+            'ID_PAIS_NACIMIENTO' => ['clase' => 'B', 'fuente' => '3.6 MATRICULADOS, p. 32', 'advertencia' => AdvertenciasDocumentales::ADV_DATO_EN_PARTICIPANTE],
+            'TELEFONO_CONTACTO' => ['clase' => 'B', 'fuente' => '3.6 MATRICULADOS, p. 32', 'advertencia' => AdvertenciasDocumentales::ADV_IES_PUBLICA_DESDE_2019],
+            'VALOR_NETO_MATRICULA' => ['clase' => 'B', 'fuente' => '3.6 MATRICULADOS, p. 32', 'advertencia' => AdvertenciasDocumentales::ADV_IES_PUBLICA_DESDE_2019],
         ],
         // 2196 autoridades
         'AUTORIDAD' => [
-            'DIRECCION' => ['clase' => 'B', 'fuente' => '6.1 AUTORIDADES, p. 63'],
-            'EMAIL' => ['clase' => 'B', 'fuente' => '6.1 AUTORIDADES, p. 63'],
+            'DIRECCION' => ['clase' => 'B', 'fuente' => '6.1 AUTORIDADES, p. 63', 'advertencia' => AdvertenciasDocumentales::ADV_DATO_EN_PARTICIPANTE],
+            'EMAIL' => ['clase' => 'B', 'fuente' => '6.1 AUTORIDADES, p. 63', 'advertencia' => AdvertenciasDocumentales::ADV_DATO_EN_PARTICIPANTE],
             'FECHA_INGRESO' => ['clase' => 'B', 'fuente' => '6.1 AUTORIDADES, p. 64'],
         ],
         // 2197 directivos
@@ -167,11 +175,11 @@ final class ObligatoriedadDocumental
         ],
         // 2199 docentes universidad pública
         'DOCENTE_UNIVERSIDAD_PUBLICA' => [
-            'EMAIL_INSTITUCIONAL' => ['clase' => 'B', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'FECHA_NACIMIENTO' => ['clase' => 'B', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
-            'ID_MUNICIPIO_NACIMIENTO' => ['clase' => 'B', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
+            'EMAIL_INSTITUCIONAL' => ['clase' => 'B', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'advertencia' => AdvertenciasDocumentales::ADV_DATO_EN_PARTICIPANTE],
+            'FECHA_NACIMIENTO' => ['clase' => 'B', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'advertencia' => AdvertenciasDocumentales::ADV_DATO_EN_PARTICIPANTE],
+            'ID_MUNICIPIO_NACIMIENTO' => ['clase' => 'B', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'advertencia' => AdvertenciasDocumentales::ADV_DATO_EN_PARTICIPANTE],
             'ID_PAIS_INSTITUCION_ESTUDIO' => ['clase' => 'B', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 73'],
-            'ID_PAIS_NACIMIENTO' => ['clase' => 'B', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72'],
+            'ID_PAIS_NACIMIENTO' => ['clase' => 'B', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'advertencia' => AdvertenciasDocumentales::ADV_DATO_EN_PARTICIPANTE],
             'NOMBRE_INSTITUCION_ESTUDIO' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 73', 'cuando' => self::IES_VACIA_Y_DOCENTE_CON_TITULO],
             'PUNTOS_ARTICULOS_REVISTA' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 74'],
             'PUNTOS_BONIFIC_X_EXP' => ['clase' => 'A', 'fuente' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 72', 'cuando' => self::DECRETO_1279_S, 'vacia_cuando' => self::DECRETO_1279_N, 'fuente_vacia' => '6.8 DOCENTE_UNIVERSIDAD_PUBLICA, p. 75'],
@@ -254,17 +262,17 @@ final class ObligatoriedadDocumental
         ],
         // 900627 (NULL)
         'GRADUADO_MASIVO' => [
-            'FECHA_SNP_SABER_PRO' => ['clase' => 'B', 'fuente' => '3.11 GRADUADOS, p. 38'],
+            'FECHA_SNP_SABER_PRO' => ['clase' => 'B', 'fuente' => '3.11 GRADUADOS, p. 38', 'advertencia' => AdvertenciasDocumentales::ADV_PROGRAMA_PREGRADO],
         ],
         // 900628 (NULL)
         'PRIMER_CURSO_MASIVO' => [
-            'COD_PRUEBA_SABER_11' => ['clase' => 'B', 'fuente' => '3.15 PRIMER CURSO MASIVO, p. 46'],
-            'FECHA_PRUEBA_SABER_11' => ['clase' => 'B', 'fuente' => '3.15 PRIMER CURSO MASIVO, p. 46'],
+            'COD_PRUEBA_SABER_11' => ['clase' => 'B', 'fuente' => '3.15 PRIMER CURSO MASIVO, p. 46', 'advertencia' => AdvertenciasDocumentales::ADV_PROGRAMA_PREGRADO],
+            'FECHA_PRUEBA_SABER_11' => ['clase' => 'B', 'fuente' => '3.15 PRIMER CURSO MASIVO, p. 46', 'advertencia' => AdvertenciasDocumentales::ADV_PROGRAMA_PREGRADO],
         ],
     ];
 
     /**
-     * @return array{clase: 'A'|'B'|'C', fuente: string, required_from?: array{anio: int, semestre: int}, cuando?: array<string, mixed>, vacia_cuando?: array<string, mixed>, fuente_vacia?: string, motivo?: string}|null
+     * @return array{clase: 'A'|'B'|'C', fuente: string, required_from?: array{anio: int, semestre: int}, cuando?: array<string, mixed>, vacia_cuando?: array<string, mixed>, fuente_vacia?: string, motivo?: string, advertencia?: string}|null
      */
     public static function para(string $hoja, string $columna): ?array
     {
@@ -299,6 +307,10 @@ final class ObligatoriedadDocumental
 
         if (isset($condicional['vacia_cuando'])) {
             $columna['empty_when'] = $condicional['vacia_cuando'];
+        }
+
+        if (isset($condicional['advertencia'])) {
+            $columna['advertencia_documental'] = $condicional['advertencia'];
         }
 
         return $columna;

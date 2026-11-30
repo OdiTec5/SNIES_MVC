@@ -26,6 +26,17 @@ final class AdvertenciasDocumentales
 
     public const FUENTE = 'Manual de Validaciones por Plantilla V.8.12 (dic. 2025)';
 
+    // Sprint 6.5 (6B-5): contexto externo de las columnas de clase B.
+    public const ADV_DATO_EN_PARTICIPANTE = 'ADV_DATO_EN_PARTICIPANTE';
+    public const ADV_PROGRAMA_PREGRADO = 'ADV_PROGRAMA_PREGRADO';
+    public const ADV_ROL_DEL_PARTICIPANTE = 'ADV_ROL_DEL_PARTICIPANTE';
+    public const ADV_IES_PUBLICA_GENERACION_E = 'ADV_IES_PUBLICA_GENERACION_E';
+    public const ADV_IES_PUBLICA_DESDE_2019 = 'ADV_IES_PUBLICA_DESDE_2019';
+    public const ADV_PAIS_NACIMIENTO_COLOMBIA = 'ADV_PAIS_NACIMIENTO_COLOMBIA';
+
+    /** Modo de conteo del Sprint 6.5: registros con alguna columna de la regla sin diligenciar. */
+    public const CONTAR_VACIAS = 'vacias';
+
     /** Reglas aprobadas, por identificador estable (es también el código del hallazgo). */
     private const REGLAS = [
         'ADV_PERIODO_ABIERTO_HECAA' => [
@@ -35,6 +46,49 @@ final class AdvertenciasDocumentales
                 . 'solo se conoce en HECAA-SNIES; aquí se compara únicamente con el periodo asociado a la carga.',
             'requiere' => 'Estado oficial de apertura del periodo en HECAA-SNIES.',
             'mensaje' => 'El estado oficial de apertura del periodo de reporte deberá verificarse en HECAA-SNIES.',
+        ],
+        // Sprint 6.5: las columnas de cada hoja salen de ObligatoriedadDocumental (`advertencia`).
+        self::ADV_DATO_EN_PARTICIPANTE => [
+            'categoria' => 'contexto_externo',
+            'contar' => self::CONTAR_VACIAS,
+            'motivo' => 'El manual exige estas columnas si el dato no existe en el registro de PARTICIPANTE, que se consulta en HECAA-SNIES.',
+            'requiere' => 'Registro del participante en HECAA-SNIES.',
+            'mensaje' => 'Estas columnas son obligatorias cuando el dato no existe en el registro de PARTICIPANTE de HECAA-SNIES. Verifique allí los registros que las dejan vacías.',
+        ],
+        self::ADV_PROGRAMA_PREGRADO => [
+            'categoria' => 'contexto_externo',
+            'contar' => self::CONTAR_VACIAS,
+            'motivo' => 'El manual exige estas columnas para programas de pregrado; el nivel del programa no consta en el archivo.',
+            'requiere' => 'Nivel de formación del programa en el SNIES.',
+            'mensaje' => 'Estas columnas son obligatorias para programas de pregrado. Verifique en el SNIES el nivel de los programas de los registros que las dejan vacías.',
+        ],
+        self::ADV_ROL_DEL_PARTICIPANTE => [
+            'categoria' => 'contexto_externo',
+            'contar' => self::CONTAR_VACIAS,
+            'motivo' => 'El manual exige estas columnas según el rol de la persona (graduado; matriculado o docente; autoridad), que la hoja no indica.',
+            'requiere' => 'Rol de cada participante en los demás reportes.',
+            'mensaje' => 'Estas columnas son obligatorias según el rol de la persona (graduado; matriculado o docente; autoridad). Verifique el rol de los registros que las dejan vacías.',
+        ],
+        self::ADV_IES_PUBLICA_GENERACION_E => [
+            'categoria' => 'contexto_externo',
+            'contar' => self::CONTAR_VACIAS,
+            'motivo' => 'El manual exige estas columnas para admitidos de IES públicas vinculadas al componente de equidad de Generación E.',
+            'requiere' => 'Vinculación al componente de equidad de Generación E.',
+            'mensaje' => 'Estas columnas son obligatorias para admitidos de IES públicas vinculadas al componente de equidad de Generación E. Verifique esa vinculación para los registros que las dejan vacías.',
+        ],
+        self::ADV_IES_PUBLICA_DESDE_2019 => [
+            'categoria' => 'contexto_externo',
+            'contar' => self::CONTAR_VACIAS,
+            'motivo' => 'El manual exige estas columnas para matriculados de IES públicas a partir del reporte de 2019; la naturaleza de la IES no está registrada localmente.',
+            'requiere' => 'Naturaleza jurídica de la IES en el SNIES.',
+            'mensaje' => 'Estas columnas son obligatorias para matriculados de IES públicas desde el reporte de 2019. Verifique la naturaleza de la IES si hay registros que las dejan vacías.',
+        ],
+        self::ADV_PAIS_NACIMIENTO_COLOMBIA => [
+            'categoria' => 'contexto_externo',
+            'contar' => self::CONTAR_VACIAS,
+            'motivo' => 'La nota exige el municipio si el país de nacimiento es Colombia; la hoja no identifica el país de nacimiento.',
+            'requiere' => 'País de nacimiento del participante.',
+            'mensaje' => 'Esta columna es obligatoria cuando el país de nacimiento es Colombia. Verifique el país de nacimiento de los registros que la dejan vacía.',
         ],
     ];
 
@@ -173,21 +227,18 @@ final class AdvertenciasDocumentales
      */
     public static function aplicar(array $definicion, ?string $moduloSlug, ?string $plantillaSlug): array
     {
-        // Complementarias (slug NULL): sin identidad verificable, no aplica.
-        $hojas = self::PERIODO_ABIERTO[$moduloSlug ?? ''][$plantillaSlug ?? ''] ?? null;
-
-        if ($hojas === null) {
-            return $definicion;
-        }
+        // Periodo: complementarias (slug NULL) sin identidad verificable, no aplica.
+        $hojas = self::PERIODO_ABIERTO[$moduloSlug ?? ''][$plantillaSlug ?? ''] ?? [];
 
         foreach ($definicion['sheets'] ?? [] as $i => $hoja) {
             $referencia = $hojas[$hoja['name'] ?? ''] ?? null;
 
-            if ($referencia === null || !self::periodoLocalActivo($hoja)) {
-                continue;
+            if ($referencia !== null && self::periodoLocalActivo($hoja)) {
+                $hoja = self::agregar($hoja, 'ADV_PERIODO_ABIERTO_HECAA', $referencia[0], $referencia[1]);
             }
 
-            $definicion['sheets'][$i] = self::agregar($hoja, 'ADV_PERIODO_ABIERTO_HECAA', $referencia[0], $referencia[1]);
+            // Sprint 6.5: contexto externo de las columnas B (por hoja, sin depender del slug).
+            $definicion['sheets'][$i] = self::agregarContextoExterno($hoja);
         }
 
         return $definicion;
@@ -202,6 +253,39 @@ final class AdvertenciasDocumentales
         }
 
         return false;
+    }
+
+    /**
+     * Sprint 6.5: una advertencia por regla con las columnas de la hoja que
+     * la declaran (`advertencia_documental`) y sus referencias del manual.
+     */
+    private static function agregarContextoExterno(array $hoja): array
+    {
+        $porRegla = [];
+
+        foreach ($hoja['columns'] ?? [] as $columna) {
+            if (isset($columna['advertencia_documental'], self::REGLAS[$columna['advertencia_documental']])) {
+                $porRegla[$columna['advertencia_documental']][] = (string) $columna['name'];
+            }
+        }
+
+        foreach ($porRegla as $id => $columnas) {
+            if (in_array($id, array_column($hoja[self::CLAVE_HOJA] ?? [], 'id'), true)) {
+                continue;
+            }
+
+            $fuentes = array_unique(array_map(
+                static fn (string $c) => ObligatoriedadDocumental::para((string) $hoja['name'], $c)['fuente'] ?? '',
+                $columnas
+            ));
+
+            $hoja[self::CLAVE_HOJA][] = ['id' => $id] + self::REGLAS[$id] + [
+                'columnas' => $columnas,
+                'fuente' => self::FUENTE . ', ' . implode('; ', array_filter($fuentes)),
+            ];
+        }
+
+        return $hoja;
     }
 
     private static function agregar(array $hoja, string $id, string $seccion, int $pagina): array

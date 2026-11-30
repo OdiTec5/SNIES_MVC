@@ -116,7 +116,10 @@ class AdvertenciasSeveridadTest extends TestCase
             }
 
             foreach (self::advertencias($this->definicionOficial($p)) as $a) {
-                $hojas[] = "{$id}:{$a}";
+                // Sprint 6.5: solo la advertencia piloto (las de contexto externo se prueban aparte).
+                if (str_ends_with($a, ':' . self::ID)) {
+                    $hojas[] = "{$id}:{$a}";
+                }
             }
         }
 
