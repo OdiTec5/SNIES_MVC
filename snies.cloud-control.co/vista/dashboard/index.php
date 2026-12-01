@@ -211,7 +211,7 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
     <?php endif; ?>
 
     <h2 class="section-title">Accesos</h2>
-    <div class="card-grid">
+    <div class="card-grid card-grid--accesos">
         <article class="card">
             <h3 class="card__title">Mis módulos</h3>
             <p class="card__meta">
