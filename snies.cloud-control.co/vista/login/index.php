@@ -13,7 +13,10 @@
 <main class="login-card">
     <img class="login-card__logo" src="<?= e(url('assets/images/login-logo-ua.png')) ?>"
          alt="Universidad del Atlántico — Vigilada Mineducación">
-    <p class="login-card__subtitle login-card__subtitle--pvs">PVS</p>
+    <p class="login-identidad">
+        <span class="login-identidad__sigla">PVS</span>
+        <span class="login-identidad__nombre">(Prevalidador SNIES)</span>
+    </p>
 
     <?php if ($error !== null): ?>
         <p class="login-alert"><?= e($error) ?></p>

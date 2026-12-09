@@ -17,7 +17,10 @@
 <main class="login-card<?= $enviado ? '' : ' login-card--registro' ?>">
     <img class="login-card__logo" src="<?= e(url('assets/images/login-logo-ua.png')) ?>"
          alt="Universidad del Atlántico — Vigilada Mineducación">
-    <h1 class="login-card__subtitle login-card__subtitle--pvs">PVS</h1>
+    <h1 class="login-identidad">
+        <span class="login-identidad__sigla">PVS</span>
+        <span class="login-identidad__nombre">(Prevalidador SNIES)</span>
+    </h1>
     <p class="login-card__lead">Solicitud de acceso para personal institucional.</p>
 
     <?php if ($enviado): ?>
