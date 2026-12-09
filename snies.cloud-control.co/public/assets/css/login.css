@@ -38,9 +38,15 @@ body.login-body {
     overflow-x: hidden;
     font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     color: var(--login-text);
-    background-image: url("../images/login-fondo-campus-aereo.jpg");
+    /* INC-010: fotografía aérea del campus entregada por el propietario
+       (JPEG original 4032x2268, sin recomprimir ni reescalar). El punto de
+       anclaje desplazado a la derecha mantiene el bloque principal y la
+       plazoleta visibles cuando la ventana es vertical y cover recorta los
+       lados. */
+    background-color: var(--login-blue);
+    background-image: url("../images/login-fondo-campus-pvs.jpg");
     background-size: cover;
-    background-position: center;
+    background-position: 58% 50%;
     background-repeat: no-repeat;
     background-attachment: fixed;
     display: flex;
@@ -75,6 +81,24 @@ body.login-body {
     margin: -10px 0 20px;
     font-size: 0.88rem;
     color: var(--login-text-muted);
+}
+
+/* INC-010: identidad visual PVS bajo el logo (login y registro; misma
+   tipografía, tamaño, color y separación en ambas pantallas). El
+   letter-spacing deja un espacio tras la última letra: el padding-left
+   igual lo compensa para que la sigla quede centrada respecto al logo. */
+.login-card__subtitle--pvs {
+    margin: -8px 0 18px;
+    padding-left: 0.08em;
+    font-size: 1.65rem;
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: 0.08em;
+    color: var(--login-blue);
+}
+
+.login-card h1.login-card__subtitle--pvs {
+    font-weight: 700;
 }
 
 .login-alert {
@@ -238,6 +262,40 @@ body.login-body--registro {
     font-weight: inherit;
 }
 
+/* INC-010: formulario de registro en CSS Grid de dos columnas. Filas por
+   afinidad: nombre | correo, institución | dependencia, contraseña |
+   confirmación; el mensaje y el botón ocupan el ancho completo. El orden
+   del DOM (y por tanto del tabulador) coincide con el orden visual de
+   lectura (fila por fila). Sin alturas fijas ni overflow oculto: los
+   errores por campo amplían su fila sin recortar nada. */
+.login-card--registro {
+    max-width: 760px;
+    padding-top: 28px;
+    padding-bottom: 22px;
+}
+
+.login-form--registro {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 18px;
+    row-gap: 14px;
+    align-items: start;
+}
+
+.login-form--registro .login-field {
+    margin-bottom: 0;
+    min-width: 0;
+}
+
+.login-form--registro .login-field--completo,
+.login-form--registro .login-submit {
+    grid-column: 1 / -1;
+}
+
+.login-form--registro .login-submit {
+    margin-top: 4px;
+}
+
 .login-card__lead {
     text-align: center;
     margin: 0 0 20px;
@@ -274,6 +332,30 @@ a.login-submit {
 }
 
 /* ---------- Responsive ---------- */
+
+/* INC-010: por debajo de 640px las dos columnas quedarían por debajo de
+   ~270px de control; se pasa a una sola columna. */
+@media (max-width: 640px) {
+    .login-form--registro {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* INC-010: en tabletas y móviles el fondo fijo + cover se escala respecto
+   de toda la página (y en Safari iOS se ignora o se amplía en exceso):
+   con desplazamiento normal la fotografía conserva su nitidez. html crece
+   con el contenido (esta hoja solo se carga en las pantallas de acceso)
+   para que la fotografía cubra también la parte desplazada del registro. */
+@media (max-width: 1024px) and (hover: none), (max-width: 640px) {
+    html {
+        height: auto;
+        min-height: 100%;
+    }
+
+    body.login-body {
+        background-attachment: scroll;
+    }
+}
 
 @media (max-width: 480px) {
     .login-card {

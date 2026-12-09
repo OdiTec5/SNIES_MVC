@@ -144,7 +144,10 @@ $navMisModulosActiva = $navEsActivo('/mis-modulos');
                 <img class="app-sidebar__brand-logo"
                      src="<?= e(url('assets/images/logo-universidad-atlantico.png')) ?>"
                      alt="Universidad del Atlántico">
-                <span class="app-sidebar__brand-text">Prevalidador SNIES/HECAA</span>
+                <span class="app-sidebar__brand-text">
+                    <span class="app-sidebar__brand-sigla">PVS</span>
+                    <span class="app-sidebar__brand-nombre">(Prevalidador SNIES)</span>
+                </span>
             </a>
         </div>
 

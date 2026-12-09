@@ -34,7 +34,7 @@ $calendarioJsVersion = @filemtime(base_path('public/assets/js/dashboard-calendar
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Panel — Prevalidador SNIES/HECAA</title>
+    <title>PVS | Dashboard</title>
     <link rel="stylesheet" href="<?= e(url('assets/css/app.css')) ?>?v=<?= asset_version('assets/css/app.css') ?>">
 </head>
 <body>

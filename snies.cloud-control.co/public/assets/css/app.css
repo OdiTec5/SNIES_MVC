@@ -373,6 +373,33 @@ html.sidebar-collapsed .app-sidebar__group summary {
     text-overflow: ellipsis;
 }
 
+/* INC-010: identificación PVS en dos líneas centradas: la sigla como
+   elemento principal y el nombre, entre paréntesis, más pequeño y ligero.
+   display:block en cada línea (no flex en el contenedor) para que la
+   regla móvil «.app-sidebar__brand-text { display: inline }» siga
+   funcionando sin fundir las dos líneas. */
+.app-sidebar__brand-sigla,
+.app-sidebar__brand-nombre {
+    display: block;
+    text-align: center;
+}
+
+.app-sidebar__brand-sigla {
+    padding-left: 0.08em;
+    font-size: 1.35rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    line-height: 1.15;
+}
+
+.app-sidebar__brand-nombre {
+    margin-top: 2px;
+    font-size: 0.78rem;
+    font-weight: 500;
+    line-height: 1.3;
+    opacity: 0.85;
+}
+
 /* ---------- Cabecera superior (campanita + usuario) ---------- */
 
 .app-header {

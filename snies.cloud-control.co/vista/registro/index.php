@@ -10,14 +10,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Solicitar acceso — Prevalidador SNIES/HECAA</title>
+    <title>PVS | Registro</title>
     <link rel="stylesheet" href="<?= e(url('assets/css/login.css')) ?>?v=<?= asset_version('assets/css/login.css') ?>">
 </head>
 <body class="login-body login-body--registro">
-<main class="login-card">
+<main class="login-card<?= $enviado ? '' : ' login-card--registro' ?>">
     <img class="login-card__logo" src="<?= e(url('assets/images/login-logo-ua.png')) ?>"
          alt="Universidad del Atlántico — Vigilada Mineducación">
-    <h1 class="login-card__subtitle">Prevalidador SNIES/HECAA</h1>
+    <h1 class="login-card__subtitle login-card__subtitle--pvs">PVS</h1>
     <p class="login-card__lead">Solicitud de acceso para personal institucional.</p>
 
     <?php if ($enviado): ?>
@@ -27,7 +27,7 @@
         </p>
         <a class="login-submit" href="<?= e(url('login')) ?>">Ir a iniciar sesión</a>
     <?php else: ?>
-        <form method="post" action="<?= e(url('registro')) ?>">
+        <form class="login-form--registro" method="post" action="<?= e(url('registro')) ?>">
             <?= csrf_field() ?>
 
             <div class="login-field">
@@ -94,7 +94,7 @@
                 <input class="login-input" type="password" id="password_confirmacion" name="password_confirmacion" required>
             </div>
 
-            <div class="login-field">
+            <div class="login-field login-field--completo">
                 <label for="mensaje">Para qué necesita acceso (opcional)</label>
                 <textarea class="login-input" id="mensaje" name="mensaje" rows="3" maxlength="1000"><?= e((string) ($valores['mensaje'] ?? '')) ?></textarea>
                 <?php if (isset($errores['mensaje'])): ?>
