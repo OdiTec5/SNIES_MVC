@@ -45,12 +45,14 @@ class EstructuraOficialDefinicionTest extends TestCase
         self::assertFalse(E::identidadCompleta(null));
     }
 
+    /** Código exacto; nombre sin distinguir mayúsculas/minúsculas (INC-007-C), pero sin aproximaciones. */
     public function test_misma_identidad_es_exacta(): void
     {
         $a = ['nombre' => 'Cursos', 'codigo' => '106'];
         self::assertTrue(E::mismaIdentidad($a, $a + ['control' => true]));
         self::assertFalse(E::mismaIdentidad($a, ['nombre' => 'Cursos', 'codigo' => '107']));
-        self::assertFalse(E::mismaIdentidad($a, ['nombre' => 'cursos', 'codigo' => '106']));
+        self::assertTrue(E::mismaIdentidad($a, ['nombre' => 'cursos', 'codigo' => '106']));
+        self::assertFalse(E::mismaIdentidad($a, ['nombre' => 'Curso', 'codigo' => '106']));
         self::assertFalse(E::mismaIdentidad($a, ['nombre' => null, 'codigo' => null]));
     }
 

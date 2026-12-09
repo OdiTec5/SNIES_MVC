@@ -447,9 +447,11 @@ class RangosDocumentalesTest extends TestCase
         self::assertSame(["COMPLETENESS_REQUIRED_EMPTY|{$h}|2|INSTITUCION_MULTILATERAL"], $this->validar(2617, $h, ['INSTITUCION_MULTILATERAL' => '', 'ID_PAIS_INSTITUCION_ASOCIADA' => ''])[0]);
     }
 
-    public function test_2622_conserva_y_2636_fuente_vacia_valida_e_invalida(): void
+    public function test_2622_regla_06_y_2636_fuente_vacia_valida_e_invalida(): void
     {
-        self::assertSame(['COMPLETENESS_REQUIRED_EMPTY|MOV_ADMITIVO_HACIA_COLOMBIA|2|VALOR_FINANCIACION_NACIONAL'], $this->validar(2622, 'MOV_ADMITIVO_HACIA_COLOMBIA', ['VALOR_FINANCIACION_NACIONAL' => '', 'ID_FUENTE_NACIONAL_INVESTIG' => ''])[0], '2622 sin cambios (consulta pendiente).');
+        // INC-007 D1 sustituye la decisión provisional Q-07 del Sprint 6.6 para 2622.
+        self::assertSame([], $this->validar(2622, 'MOV_ADMITIVO_HACIA_COLOMBIA', ['VALOR_FINANCIACION_NACIONAL' => '', 'ID_FUENTE_NACIONAL_INVESTIG' => ''])[0], '2622: sin fuente ni importe, válido.');
+        self::assertSame(['COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY|MOV_ADMITIVO_HACIA_COLOMBIA|2|VALOR_FINANCIACION_NACIONAL'], $this->validar(2622, 'MOV_ADMITIVO_HACIA_COLOMBIA', ['VALOR_FINANCIACION_NACIONAL' => '', 'ID_FUENTE_NACIONAL_INVESTIG' => '2'])[0], '2622: fuente válida exige el importe.');
 
         $h = 'ACTIVIDAD_BIENESTAR';
         $sinFuente = ['ID_FUENTE_INTERNACIONAL' => '', 'ID_PAIS_FINANCIADOR' => '', 'NOMBRE_ENTIDAD_FTE_INTERNAC' => '', 'VLR_FINANCIACION_INTERNACIONAL' => ''];

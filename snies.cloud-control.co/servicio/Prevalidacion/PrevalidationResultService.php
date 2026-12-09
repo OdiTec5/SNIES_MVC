@@ -18,7 +18,10 @@ class PrevalidationResultService
     // INC-004: 1.2.0 incorpora el dominio CINE desde la tabla de referencia, el valor real de
     // los números nativos y el formato estricto de fechas. Cada prevalidación guarda la versión
     // con la que se ejecutó; las anteriores conservan la suya (sin migración).
-    private const VERSION_MOTOR = '1.2.0';
+    // INC-007: 1.2.1 incorpora la financiación nacional condicional de la movilidad hacia
+    // Colombia (2618, 2620, 2622), el dominio documental 1..22 de ID_FUENTE_NACIONAL_INVESTIG
+    // (8 hojas) y la comparación del nombre de INFO sin mayúsculas/minúsculas.
+    private const VERSION_MOTOR = '1.2.1';
 
     /**
      * Crea el registro inicial de una ejecución, en estado EN_PROCESO.

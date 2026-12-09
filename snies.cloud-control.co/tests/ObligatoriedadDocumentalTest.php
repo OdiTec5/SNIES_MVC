@@ -182,10 +182,13 @@ class ObligatoriedadDocumentalTest extends TestCase
         self::assertSame(['column' => 'INSTITUCION_MULTILATERAL', 'in' => ['N']], $asociada['required_when']);
         self::assertSame(['S', 'N'], $this->columna(2617, 'CONVENIOS_INTERNAC_INSTUCIONES', 'INSTITUCION_MULTILATERAL')['allowed_values']);
 
-        // 2622: contradicción nota/manual: se conserva la obligatoriedad absoluta (consulta pendiente).
+        // 2622: el Sprint 6.6 (Q-07) conservó la obligatoriedad absoluta a la espera de la consulta;
+        // INC-007 D1 la sustituye por decisión expresa del propietario (Regla 06 de
+        // ReglasNegocioDefinicion, no ObligatoriedadDocumental): importe obligatorio solo con fuente válida.
         $valor = $this->columna(2622, 'MOV_ADMITIVO_HACIA_COLOMBIA', 'VALOR_FINANCIACION_NACIONAL');
         self::assertNull(ObligatoriedadDocumental::para('MOV_ADMITIVO_HACIA_COLOMBIA', 'VALOR_FINANCIACION_NACIONAL'));
-        self::assertTrue($valor['required']);
+        self::assertFalse($valor['required']);
+        self::assertSame(['column' => 'ID_FUENTE_NACIONAL_INVESTIG', 'in' => \Servicio\Prevalidacion\ReglasNegocioDefinicion::FUENTES_NACIONALES_INVESTIG], $valor['required_when']);
         self::assertArrayNotHasKey('condicional_documental', $valor);
 
         // 2636: nota autorreferente; opcional, con dominio y condiciones dependientes conservados.

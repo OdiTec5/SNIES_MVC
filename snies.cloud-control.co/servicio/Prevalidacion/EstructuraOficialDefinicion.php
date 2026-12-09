@@ -99,7 +99,7 @@ final class EstructuraOficialDefinicion
     }
 
     /**
-     * Comparación exacta de código y nombre (solo se unifican los espacios).
+     * Comparación exacta del código; el nombre se compara con `mismoNombre()`.
      *
      * @param array{nombre?: ?string, codigo?: ?string} $esperada
      * @param array{nombre?: ?string, codigo?: ?string} $encontrada
@@ -107,7 +107,23 @@ final class EstructuraOficialDefinicion
     public static function mismaIdentidad(array $esperada, array $encontrada): bool
     {
         return ($esperada['codigo'] ?? null) === ($encontrada['codigo'] ?? null)
-            && ($esperada['nombre'] ?? null) === ($encontrada['nombre'] ?? null);
+            && self::mismoNombre($esperada['nombre'] ?? null, $encontrada['nombre'] ?? null);
+    }
+
+    /**
+     * INC-007-C: mismo nombre de plantilla salvo mayúsculas/minúsculas y
+     * espacios exteriores o repetidos («…hacia Colombia» = «…hacia colombia»).
+     * Plegado de mayúsculas Unicode: conserva tildes, eñes y todo carácter
+     * significativo; no es una comparación aproximada (ninguna palabra,
+     * letra ni signo se ignora). Solo para comparar: nunca cambia la hoja INFO.
+     */
+    public static function mismoNombre(?string $a, ?string $b): bool
+    {
+        if ($a === null || $b === null) {
+            return $a === $b;
+        }
+
+        return mb_convert_case(self::texto($a), MB_CASE_FOLD, 'UTF-8') === mb_convert_case(self::texto($b), MB_CASE_FOLD, 'UTF-8');
     }
 
     /**
@@ -148,7 +164,7 @@ final class EstructuraOficialDefinicion
             return self::MOTIVO_INFO;
         }
 
-        if ($slug !== null && $slug !== '' && $identidad['nombre'] !== self::texto($nombrePlantilla)) {
+        if ($slug !== null && $slug !== '' && !self::mismoNombre($identidad['nombre'], $nombrePlantilla)) {
             return self::MOTIVO_IDENTIDAD;
         }
 

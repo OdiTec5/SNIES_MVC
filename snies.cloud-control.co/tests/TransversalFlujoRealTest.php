@@ -23,9 +23,10 @@ use Servicio\Prevalidacion\PrevalidationResultService;
  */
 class TransversalFlujoRealTest extends TestCase
 {
-    use MaestroDePruebaTrait;
+    use LibroOficialTrait;
 
-    private const ADMITIDOS = 'storage/templates/75154a2fa90857ced1ce29c9ee8c1e32.xlsx';
+    // INC-007 (D5): Excel oficial vigente de «Admitidos», resuelto por el catálogo.
+    private string $admitidos = '';
 
     private ?PDO $pdo = null;
 
@@ -47,9 +48,11 @@ class TransversalFlujoRealTest extends TestCase
             self::markTestSkipped('Requiere MariaDB en ejecución: ' . $e->getMessage());
         }
 
-        if (getenv('DB_DATABASE') !== 'snies_mvc_test' || !is_file(base_path(self::ADMITIDOS))) {
-            self::markTestSkipped('Requiere snies_mvc_test y el archivo oficial real de Admitidos.');
+        if (getenv('DB_DATABASE') !== 'snies_mvc_test' || (glob(dirname(__DIR__) . '/storage/templates/*.xlsx') ?: []) === []) {
+            self::markTestSkipped('Requiere snies_mvc_test y los Excel oficiales en storage/templates.');
         }
+
+        $this->admitidos = $this->archivoOficialVigente('admitidos');
 
         $this->marca = 'phpunit_inc003_' . bin2hex(random_bytes(3));
     }
@@ -90,7 +93,7 @@ class TransversalFlujoRealTest extends TestCase
         $this->subproceso('ejecutar', $cargaId);
 
         $prevalidacion = $this->prevalidacion($cargaId);
-        self::assertSame(['COMPLETADA', 1, '1.2.0'], [$prevalidacion['estado'], (int) $prevalidacion['total_errores'], $prevalidacion['version_motor']]);
+        self::assertSame(['COMPLETADA', 1, '1.2.1'], [$prevalidacion['estado'], (int) $prevalidacion['total_errores'], $prevalidacion['version_motor']]);
         self::assertSame('Con errores', $this->estadoCarga($cargaId), 'Nunca «Prevalidada» con un documento inexistente.');
 
         $detalles = (new PrevalidationResultService())->detalles((int) $prevalidacion['id']);
@@ -115,7 +118,7 @@ class TransversalFlujoRealTest extends TestCase
     }
 
     /**
-     * INC-004: resultados históricos. Cada prevalidación conserva su versión; un resultado 1.1.0
+     * INC-004 / INC-007: resultados históricos. Cada prevalidación conserva su versión; un resultado 1.1.0
      * sigue mostrando las comprobaciones transversales que ejecutó y uno anterior a 1.1.0 no se
      * las atribuye. La vista no atribuye a ninguna versión las reglas de INC-004 (no las enumera).
      */
@@ -128,11 +131,12 @@ class TransversalFlujoRealTest extends TestCase
         $id = (int) $this->prevalidacion($cargaId)['id'];
         $ver = fn () => (string) preg_replace('/\s+/', ' ', $this->subproceso('verResultado', $cargaId));
 
-        self::assertSame('1.2.0', $this->prevalidacion($cargaId)['version_motor'], 'La ejecución nueva registra 1.2.0.');
+        self::assertSame('1.2.1', $this->prevalidacion($cargaId)['version_motor'], 'La ejecución nueva registra 1.2.1 (INC-007).');
         self::assertStringContainsString('ejecutó la validación transversal', $ver());
-        self::assertStringContainsString('<td>1.2.0</td>', $ver());
+        self::assertStringContainsString('<td>1.2.1</td>', $ver());
 
-        foreach (['1.1.0' => true, '1.0.0' => false, '1.10.0' => true] as $version => $conTransversal) {
+        // INC-007: las versiones históricas 1.2.0, 1.1.0 y 1.0.0 conservan su presentación.
+        foreach (['1.2.0' => true, '1.1.0' => true, '1.0.0' => false, '1.10.0' => true] as $version => $conTransversal) {
             $this->pdo->prepare('UPDATE prevalidaciones SET version_motor = ? WHERE id = ?')->execute([$version, $id]);
             $html = $ver();
             self::assertStringContainsString("<td>{$version}</td>", $html, 'Se muestra la versión histórica guardada.');
@@ -192,7 +196,7 @@ class TransversalFlujoRealTest extends TestCase
         $modulo = $this->crear('modulos', 'INSERT INTO modulos (nombre, slug, activo) VALUES (?, ?, 1)', ["Modulo {$this->marca}", "modulo-{$this->marca}"]);
         // Nombre de la hoja INFO oficial; slug ajeno a las definiciones curadas (ruta automática real).
         $plantilla = $this->crear('plantillas', 'INSERT INTO plantillas (modulo_id, nombre, slug, activa) VALUES (?, ?, ?, 1)', [$modulo, 'Admitidos', "admitidos-{$this->marca}"]);
-        $version = $this->crear('plantilla_versiones', "INSERT INTO plantilla_versiones (plantilla_id, version, nombre_archivo_original, archivo_path, activa) VALUES (?, '1.0', 'Admitidos.xlsx', ?, 1)", [$plantilla, self::ADMITIDOS]);
+        $version = $this->crear('plantilla_versiones', "INSERT INTO plantilla_versiones (plantilla_id, version, nombre_archivo_original, archivo_path, activa) VALUES (?, '1.0', 'Admitidos.xlsx', ?, 1)", [$plantilla, $this->admitidos]);
 
         $libro = new Spreadsheet();
         $hoja = $libro->getActiveSheet()->setTitle('ADMITIDO');
@@ -200,7 +204,7 @@ class TransversalFlujoRealTest extends TestCase
         foreach (array_values($documentos) as $i => $documento) {
             $hoja->fromArray([(int) $periodo['anio'], (int) $periodo['semestre'], 'CC', $documento, 123456, 8001, '3000000000', 'prueba@example.com', '01/01/2000', 2, 1], null, 'A' . ($i + 2));
         }
-        $oficial = IOFactory::load(base_path(self::ADMITIDOS));
+        $oficial = IOFactory::load(base_path($this->admitidos));
         $libro->createSheet()->setTitle('INFO')->fromArray($oficial->getSheetByName('INFO')->toArray(null, true, true, false));
         $ruta = storage_path('uploads') . "/{$this->marca}_" . uniqid() . '.xlsx';
         (new Xlsx($libro))->save($ruta);

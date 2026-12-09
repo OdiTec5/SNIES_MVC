@@ -95,7 +95,8 @@ class PrevalidationResultServiceTest extends TestCase
         self::assertNotNull($guardado['duracion_ms']);
         // INC-003: 1.1.0 incorpora la validación transversal en las plantillas oficiales.
         // INC-004: 1.2.0 (dominio CINE, números nativos y fechas estrictas).
-        self::assertSame('1.2.0', $guardado['version_motor']);
+        // INC-007: 1.2.1 (financiación nacional condicional y nombre de INFO).
+        self::assertSame('1.2.1', $guardado['version_motor']);
 
         $detalles = $service->detalles($prevalidacionId);
         self::assertCount(1, $detalles);

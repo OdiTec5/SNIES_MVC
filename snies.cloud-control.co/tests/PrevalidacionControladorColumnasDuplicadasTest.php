@@ -20,13 +20,16 @@ use Servicio\Prevalidacion\Excel\ExcelToDataAdapter;
  * duplicadas y encabezados repetidos", Hallazgo 3 — prueba de integración
  * real (no solo unitaria, ver `DuplicateHeaderDetectorTest` para esa parte):
  * mismo patrón que `NuevasReglasValidacionIntegracionTest`, usando la MISMA
- * versión REAL ya existente de "proyectos de investigación"
- * (plantilla_versiones.id = 3216) solo como referencia de lectura. Lo único
+ * plantilla REAL "proyectos de investigación" (su Excel oficial vigente,
+ * resuelto por el catálogo; INC-007 D5: antes la fila 3216) solo como
+ * referencia de lectura. Lo único
  * que esta prueba crea (y borra en tearDown) es una fila desechable en
  * `cargas` y su `prevalidaciones`/`prevalidacion_detalles` asociada.
  */
 class PrevalidacionControladorColumnasDuplicadasTest extends TestCase
 {
+    use LibroOficialTrait;
+
     private ?PDO $pdo = null;
 
     /** @var list<array{tabla:string,id:int|string,columnaId?:string}> */
@@ -35,7 +38,9 @@ class PrevalidacionControladorColumnasDuplicadasTest extends TestCase
     /** @var list<string> */
     private array $archivosCreados = [];
 
-    private const PROYECTOS_INVESTIGACION_VERSION_ID = 3216;
+    private int $proyectosVersionId = 0;
+
+    private string $proyectosArchivo = '';
 
     private const PROYECTOS_INVESTIGACION_SLUG = 'proyectos de investigación';
 
@@ -53,19 +58,22 @@ class PrevalidacionControladorColumnasDuplicadasTest extends TestCase
             self::markTestSkipped('Requiere MariaDB en ejecución: ' . $e->getMessage());
         }
 
-        $stmt = $this->pdo->prepare(
-            "SELECT pv.id, p.slug FROM plantilla_versiones pv
-             JOIN plantillas p ON p.id = pv.plantilla_id
-             WHERE pv.id = :id"
-        );
-        $stmt->execute(['id' => self::PROYECTOS_INVESTIGACION_VERSION_ID]);
-        $fila = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if ($fila === false || $fila['slug'] !== self::PROYECTOS_INVESTIGACION_SLUG) {
-            self::markTestSkipped(
-                'La versión real de "proyectos de investigación" esperada ya no existe o cambió de slug.'
-            );
+        if ((glob(dirname(__DIR__) . '/storage/templates/*.xlsx') ?: []) === []) {
+            self::markTestSkipped('No hay Excel oficiales en storage/templates.');
         }
+
+        // INC-007 (D5): versión propia y desechable de la plantilla real, con su
+        // Excel oficial VIGENTE (antes, la fila 3216 de la base de pruebas, cuyo
+        // archivo ya no existe). Se borra en tearDown.
+        $plantillaId = $this->columnaUnica("SELECT id FROM plantillas WHERE slug = '" . self::PROYECTOS_INVESTIGACION_SLUG . "'");
+        if ($plantillaId === null) {
+            self::fail('La plantilla real "proyectos de investigación" no existe en la base de pruebas.');
+        }
+        $this->proyectosArchivo = $this->archivoOficialVigente(self::PROYECTOS_INVESTIGACION_SLUG);
+        $this->proyectosVersionId = $this->crear('plantilla_versiones',
+            'INSERT INTO plantilla_versiones (plantilla_id, version, nombre_archivo_original, archivo_path, hash, activa) VALUES (?, ?, ?, ?, ?, 0)',
+            [$plantillaId, 'phpunit-' . bin2hex(random_bytes(4)), 'Proyectos de investigación.xlsx', $this->proyectosArchivo, hash_file('sha256', base_path($this->proyectosArchivo))]
+        );
     }
 
     protected function tearDown(): void
@@ -130,7 +138,7 @@ class PrevalidacionControladorColumnasDuplicadasTest extends TestCase
                 (:plantilla_version_id, :periodo_id, :user_id, :institucion_id, :dependencia_id,
                  :estado_id, :nombre, :archivo_path, :mime_type, :tamano_bytes, :hash)',
             [
-                'plantilla_version_id' => self::PROYECTOS_INVESTIGACION_VERSION_ID,
+                'plantilla_version_id' => $this->proyectosVersionId,
                 'periodo_id' => $periodoId,
                 'user_id' => $this->idUsuarioAdmin(),
                 'institucion_id' => $institucionId,
@@ -260,9 +268,9 @@ class PrevalidacionControladorColumnasDuplicadasTest extends TestCase
      */
     public function test_ninguna_plantilla_oficial_real_reporta_falsos_positivos(): void
     {
-        $archivos = $this->pdo->query(
-            "SELECT DISTINCT archivo_path FROM plantilla_versiones WHERE archivo_path IS NOT NULL AND archivo_path <> ''"
-        )->fetchAll(PDO::FETCH_COLUMN);
+        // INC-007 (D5): los Excel oficiales vigentes del catálogo (las rutas de
+        // plantilla_versiones de la base de pruebas pueden estar desfasadas).
+        $archivos = array_values(array_filter(array_column(self::catalogo(), 'archivo')));
 
         if ($archivos === []) {
             self::markTestSkipped('No hay plantillas oficiales con archivo de referencia sembradas.');

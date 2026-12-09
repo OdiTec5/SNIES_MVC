@@ -89,6 +89,23 @@ trait LibroOficialTrait
         return self::$catalogo;
     }
 
+    /**
+     * INC-007 (D5): Excel oficial VIGENTE de una plantilla del catálogo, por
+     * slug, con el mismo emparejamiento que `catalogo()` (huella o nombre de
+     * INFO). Evita fijar nombres de archivo de `storage/templates/`, que
+     * cambian cada vez que se vuelve a publicar una plantilla.
+     */
+    private function archivoOficialVigente(string $slug): string
+    {
+        foreach (self::catalogo() as $plantilla) {
+            if ($plantilla['slug'] === $slug && $plantilla['archivo'] !== null) {
+                return $plantilla['archivo'];
+            }
+        }
+
+        self::fail("Sin Excel oficial local verificable para la plantilla «{$slug}».");
+    }
+
     private function definicionOficial(array $plantilla): array
     {
         if ($plantilla['archivo'] === null) {

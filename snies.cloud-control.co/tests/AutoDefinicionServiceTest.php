@@ -35,7 +35,7 @@ use Servicio\Prevalidacion\Validators\StructureValidator;
  */
 class AutoDefinicionServiceTest extends TestCase
 {
-    use MaestroDePruebaTrait;
+    use LibroOficialTrait;
 
     private ?PDO $pdo = null;
 
@@ -45,11 +45,13 @@ class AutoDefinicionServiceTest extends TestCase
     /** @var list<string> */
     private array $archivosCreados = [];
 
-    private const ADMITIDOS = 'storage/templates/75154a2fa90857ced1ce29c9ee8c1e32.xlsx';
+    // INC-007 (D5): Excel oficial VIGENTE de cada plantilla, resuelto por el catálogo
+    // (antes, nombres de archivo fijos que desaparecían al volver a publicar la plantilla).
+    private string $admitidos = '';
 
-    private const CUPOS_PROYECTADOS = 'storage/templates/7a96bb523bf1f1bd6b83562f1507bbd5.xlsx';
+    private string $cuposProyectados = '';
 
-    private const EMPRESA = 'storage/templates/ccbd3b1ca7d3aebaf7416f2b61244b78.xlsx';
+    private string $empresa = '';
 
     protected function setUp(): void
     {
@@ -65,11 +67,13 @@ class AutoDefinicionServiceTest extends TestCase
             self::markTestSkipped('Requiere MariaDB en ejecución: ' . $e->getMessage());
         }
 
-        foreach ([self::ADMITIDOS, self::CUPOS_PROYECTADOS, self::EMPRESA] as $ruta) {
-            if (!is_file(base_path($ruta))) {
-                self::markTestSkipped("Falta el archivo oficial real requerido para esta prueba: {$ruta}.");
-            }
+        if ((glob(dirname(__DIR__) . '/storage/templates/*.xlsx') ?: []) === []) {
+            self::markTestSkipped('No hay Excel oficiales en storage/templates.');
         }
+
+        $this->admitidos = $this->archivoOficialVigente('admitidos');
+        $this->cuposProyectados = $this->archivoOficialVigente('cupos proyectados');
+        $this->empresa = $this->archivoOficialVigente('empresa');
     }
 
     protected function tearDown(): void
@@ -103,7 +107,7 @@ class AutoDefinicionServiceTest extends TestCase
      */
     public function test_genera_definicion_generica_real_de_admitidos(): void
     {
-        $definicion = (new AutoDefinicionService())->generar(base_path(self::ADMITIDOS), 'Admitidos');
+        $definicion = (new AutoDefinicionService())->generar(base_path($this->admitidos), 'Admitidos');
 
         self::assertNotNull($definicion);
         self::assertTrue($definicion['auto_generado']);
@@ -152,7 +156,7 @@ class AutoDefinicionServiceTest extends TestCase
      */
     public function test_genera_definicion_generica_real_de_cupos_proyectados_con_comentario_atipico(): void
     {
-        $definicion = (new AutoDefinicionService())->generar(base_path(self::CUPOS_PROYECTADOS), 'Cupos proyectados y matrícula esperada');
+        $definicion = (new AutoDefinicionService())->generar(base_path($this->cuposProyectados), 'Cupos proyectados y matrícula esperada');
 
         self::assertNotNull($definicion);
 
@@ -172,7 +176,7 @@ class AutoDefinicionServiceTest extends TestCase
     /** E: una estructura radicalmente distinta (2 columnas, nada de participantes/periodo) también se reconoce sin asumir nada de Inscritos. */
     public function test_genera_definicion_generica_real_de_empresa_con_estructura_minima(): void
     {
-        $definicion = (new AutoDefinicionService())->generar(base_path(self::EMPRESA), 'Empresas de la IES');
+        $definicion = (new AutoDefinicionService())->generar(base_path($this->empresa), 'Empresas de la IES');
 
         self::assertNotNull($definicion);
 
@@ -213,7 +217,7 @@ class AutoDefinicionServiceTest extends TestCase
 
     public function test_resolver_deriva_definicion_auto_cuando_no_hay_curada_pero_hay_archivo_real(): void
     {
-        $resolucion = DefinicionesPorPlantilla::resolverParaPrevalidar('admitidos-no-curada-en-prueba', 'Admitidos', self::ADMITIDOS);
+        $resolucion = DefinicionesPorPlantilla::resolverParaPrevalidar('admitidos-no-curada-en-prueba', 'Admitidos', $this->admitidos);
 
         self::assertSame('auto', $resolucion['origen']);
         self::assertTrue($resolucion['definicion']['auto_generado']);
@@ -343,7 +347,7 @@ class AutoDefinicionServiceTest extends TestCase
      */
     public function test_motor_ejecuta_reglas_generales_reales_y_omite_las_transversales_no_configuradas(): void
     {
-        $definicion = (new AutoDefinicionService())->generar(base_path(self::ADMITIDOS), 'Admitidos');
+        $definicion = (new AutoDefinicionService())->generar(base_path($this->admitidos), 'Admitidos');
         self::assertNotNull($definicion);
 
         // Fila 1: válida (todos los campos obligatorios reales presentes).
@@ -451,7 +455,7 @@ class AutoDefinicionServiceTest extends TestCase
         $plantillaVersionId = $this->crear('plantilla_versiones',
             "INSERT INTO plantilla_versiones (plantilla_id, version, nombre_archivo_original, archivo_path, activa)
              VALUES (:plantilla_id, '1.0', 'Admitidos.xlsx', :archivo_path, 1)",
-            ['plantilla_id' => $plantillaId, 'archivo_path' => self::ADMITIDOS]
+            ['plantilla_id' => $plantillaId, 'archivo_path' => $this->admitidos]
         );
 
         $rutaDatos = $this->generarXlsxAdmitidosValido($sufijo);
@@ -462,7 +466,7 @@ class AutoDefinicionServiceTest extends TestCase
         $libro->getSheetByName('ADMITIDO')->setCellValue('A2', (int) $periodo['anio'])->setCellValue('B2', (int) $periodo['semestre']);
 
         // INC-001: un archivo válido conserva la hoja INFO oficial.
-        $oficial = \PhpOffice\PhpSpreadsheet\IOFactory::load(base_path(self::ADMITIDOS));
+        $oficial = \PhpOffice\PhpSpreadsheet\IOFactory::load(base_path($this->admitidos));
         $libro->createSheet()->setTitle('INFO')->fromArray($oficial->getSheetByName('INFO')->toArray(null, true, true, false));
         (new Xlsx($libro))->save($rutaDatos);
 

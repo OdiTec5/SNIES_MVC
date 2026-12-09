@@ -17,7 +17,8 @@ namespace Servicio\Prevalidacion;
  * consta en el manual. Fuente: auditoría 6A/6B, inventario de las 86
  * columnas «condición tratada como obligatoriedad absoluta». Las 5 de clase C
  * del 6.2 se resolvieron en el Sprint 6.6 (Q-07): 4 figuran aquí y 2622
- * VALOR_FINANCIACION_NACIONAL conserva su obligatoriedad.
+ * VALOR_FINANCIACION_NACIONAL conservó su obligatoriedad hasta INC-007 D1, que la
+ * sustituyó por la Regla 06 de ReglasNegocioDefinicion (decisión del propietario).
  *
  * Clave: hoja oficial + encabezado oficial (sin colisiones en las 57
  * plantillas activas; lo vigila ObligatoriedadDocumentalTest).
@@ -56,7 +57,7 @@ namespace Servicio\Prevalidacion;
  * obligatoriedad de su nota); «docente con título» en 2199; 2617 según
  * INSTITUCION_MULTILATERAL; 2636 ID_FUENTE_INTERNACIONAL opcional; `RANGOS`
  * (tipo `numero`, `min_value`, `max_value`, `min_length`). 2622
- * VALOR_FINANCIACION_NACIONAL sigue obligatoria (nota frente a manual: consulta).
+ * VALOR_FINANCIACION_NACIONAL: ver Regla 06 de ReglasNegocioDefinicion (INC-007 D1).
  */
 final class ObligatoriedadDocumental
 {
