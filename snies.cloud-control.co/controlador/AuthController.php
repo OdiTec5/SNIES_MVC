@@ -110,18 +110,32 @@ class AuthController extends Controller
         redirect('/dashboard');
     }
 
+    /**
+     * INC-005: el token CSRF es único por sesión, así que una página
+     * anterior a la sesión actual (sesión expirada en el servidor, cerrada
+     * en otra pestaña o segundo envío) trae un token que ya no coincide.
+     * Sin sesión autenticada no hay nada que proteger y lo pedido ya se
+     * cumple: se envía al login. Con sesión autenticada, un token ausente
+     * o incorrecto nunca la cierra (protección CSRF intacta).
+     */
     public function logout(): void
     {
-        if (!verify_csrf_token($_POST['_csrf_token'] ?? null)) {
-            http_response_code(403);
-            echo 'Solicitud inválida.';
+        $auth = new AuthService();
+        $token = $_POST['_csrf_token'] ?? null;
 
-            return;
+        if (verify_csrf_token(is_string($token) ? $token : null)) {
+            $auth->logout();
+
+            redirect('/login');
         }
 
-        (new AuthService())->logout();
+        if (!$auth->check()) {
+            redirect('/login');
+        }
 
-        redirect('/login');
+        http_response_code(403);
+        echo 'No fue posible cerrar la sesión porque la solicitud ya no es válida. '
+            . '<a href="' . e(url('dashboard')) . '">Regrese al panel</a> e intente cerrar sesión nuevamente.';
     }
 
     /**

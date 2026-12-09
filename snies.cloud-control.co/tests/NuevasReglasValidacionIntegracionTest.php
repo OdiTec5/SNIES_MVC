@@ -21,9 +21,9 @@ use Servicio\Prevalidacion\DefinicionesPorPlantilla;
  * en el flujo real carga → prevalidación").
  *
  * Usa la VERSIÓN REAL YA EXISTENTE de la plantilla oficial "proyectos de
- * investigación" (plantilla_versiones.id = 3216, archivo
- * storage/templates/d196c960da724f2d6ef0deacb2fce308.xlsx) solo como
- * REFERENCIA DE LECTURA — nunca se modifica ni se borra. Lo único que esta
+ * investigación" (su Excel oficial vigente, resuelto por el catálogo; INC-007
+ * D5: antes la fila 3216 y un nombre de archivo fijo) solo como REFERENCIA
+ * DE LECTURA — nunca se modifica ni se borra. Lo único que esta
  * prueba crea (y borra en tearDown) es una fila desechable en `cargas` y su
  * `prevalidaciones`/`prevalidacion_detalles` asociada, con un archivo de
  * prueba propio que reproduce la estructura real de esa plantilla con 3
@@ -31,6 +31,9 @@ use Servicio\Prevalidacion\DefinicionesPorPlantilla;
  */
 class NuevasReglasValidacionIntegracionTest extends TestCase
 {
+    use TablaReferenciaDePruebaTrait;
+    use LibroOficialTrait;
+
     private ?PDO $pdo = null;
 
     /** @var list<array{tabla:string,id:int|string,columnaId?:string}> */
@@ -39,11 +42,11 @@ class NuevasReglasValidacionIntegracionTest extends TestCase
     /** @var list<string> */
     private array $archivosCreados = [];
 
-    private const PROYECTOS_INVESTIGACION_VERSION_ID = 3216;
+    private int $proyectosVersionId = 0;
 
     private const PROYECTOS_INVESTIGACION_SLUG = 'proyectos de investigación';
 
-    private const PROYECTOS_INVESTIGACION_ARCHIVO = 'storage/templates/d196c960da724f2d6ef0deacb2fce308.xlsx';
+    private string $proyectosArchivo = '';
 
     protected function setUp(): void
     {
@@ -59,24 +62,22 @@ class NuevasReglasValidacionIntegracionTest extends TestCase
             self::markTestSkipped('Requiere MariaDB en ejecución: ' . $e->getMessage());
         }
 
-        if (!is_file(base_path(self::PROYECTOS_INVESTIGACION_ARCHIVO))) {
-            self::markTestSkipped('Falta el archivo oficial real de "proyectos de investigación".');
+        if ((glob(dirname(__DIR__) . '/storage/templates/*.xlsx') ?: []) === []) {
+            self::markTestSkipped('No hay Excel oficiales en storage/templates.');
         }
 
-        $stmt = $this->pdo->prepare(
-            "SELECT pv.id, p.slug FROM plantilla_versiones pv
-             JOIN plantillas p ON p.id = pv.plantilla_id
-             WHERE pv.id = :id"
+        // INC-007 (D5): versión propia y desechable de la plantilla real, con su
+        // Excel oficial VIGENTE (antes, la fila 3216 de la base de pruebas, cuyo
+        // archivo ya no existe). Se borra en tearDown.
+        $plantillaId = $this->columnaUnica("SELECT id FROM plantillas WHERE slug = '" . self::PROYECTOS_INVESTIGACION_SLUG . "'");
+        if ($plantillaId === null) {
+            self::fail('La plantilla real "proyectos de investigación" no existe en la base de pruebas.');
+        }
+        $this->proyectosArchivo = $this->archivoOficialVigente(self::PROYECTOS_INVESTIGACION_SLUG);
+        $this->proyectosVersionId = $this->crear('plantilla_versiones',
+            'INSERT INTO plantilla_versiones (plantilla_id, version, nombre_archivo_original, archivo_path, hash, activa) VALUES (?, ?, ?, ?, ?, 0)',
+            [$plantillaId, 'phpunit-' . bin2hex(random_bytes(4)), 'Proyectos de investigación.xlsx', $this->proyectosArchivo, hash_file('sha256', base_path($this->proyectosArchivo))]
         );
-        $stmt->execute(['id' => self::PROYECTOS_INVESTIGACION_VERSION_ID]);
-        $fila = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if ($fila === false || $fila['slug'] !== self::PROYECTOS_INVESTIGACION_SLUG) {
-            self::markTestSkipped(
-                'La versión real de "proyectos de investigación" esperada ya no existe o cambió de slug '
-                . '(no se asume: se omite esta prueba en vez de operar sobre datos distintos a los auditados).'
-            );
-        }
     }
 
     protected function tearDown(): void
@@ -116,7 +117,7 @@ class NuevasReglasValidacionIntegracionTest extends TestCase
         $resolucion = DefinicionesPorPlantilla::resolverParaPrevalidar(
             self::PROYECTOS_INVESTIGACION_SLUG,
             'Proyectos de investigación',
-            self::PROYECTOS_INVESTIGACION_ARCHIVO
+            $this->proyectosArchivo
         );
 
         self::assertSame('auto', $resolucion['origen'], 'Esta plantilla no tiene definición curada: debe resolver por auto-generación.');
@@ -153,7 +154,7 @@ class NuevasReglasValidacionIntegracionTest extends TestCase
 
     public function test_sin_slug_la_definicion_auto_generada_nunca_declara_columnas_unicas(): void
     {
-        $definicion = (new AutoDefinicionService())->generar(base_path(self::PROYECTOS_INVESTIGACION_ARCHIVO), 'Proyectos de investigación');
+        $definicion = (new AutoDefinicionService())->generar(base_path($this->proyectosArchivo), 'Proyectos de investigación');
 
         foreach ($definicion['sheets'] as $hoja) {
             foreach ($hoja['columns'] as $columna) {
@@ -201,7 +202,7 @@ class NuevasReglasValidacionIntegracionTest extends TestCase
                 (:plantilla_version_id, :periodo_id, :user_id, :institucion_id, :dependencia_id,
                  :estado_id, :nombre, :archivo_path, :mime_type, :tamano_bytes, :hash)',
             [
-                'plantilla_version_id' => self::PROYECTOS_INVESTIGACION_VERSION_ID,
+                'plantilla_version_id' => $this->proyectosVersionId,
                 'periodo_id' => $periodoId,
                 'user_id' => $this->idUsuarioAdmin(),
                 'institucion_id' => $institucionId,
@@ -282,7 +283,7 @@ class NuevasReglasValidacionIntegracionTest extends TestCase
                 (:plantilla_version_id, :periodo_id, :user_id, :institucion_id, :dependencia_id,
                  :estado_id, :nombre, :archivo_path, :mime_type, :tamano_bytes, :hash)',
             [
-                'plantilla_version_id' => self::PROYECTOS_INVESTIGACION_VERSION_ID,
+                'plantilla_version_id' => $this->proyectosVersionId,
                 'periodo_id' => $periodoId,
                 'user_id' => $this->idUsuarioAdmin(),
                 'institucion_id' => $institucionId,
@@ -351,7 +352,7 @@ class NuevasReglasValidacionIntegracionTest extends TestCase
                 (:plantilla_version_id, :periodo_id, :user_id, :institucion_id, :dependencia_id,
                  :estado_id, :nombre, :archivo_path, :mime_type, :tamano_bytes, :hash)',
             [
-                'plantilla_version_id' => self::PROYECTOS_INVESTIGACION_VERSION_ID,
+                'plantilla_version_id' => $this->proyectosVersionId,
                 'periodo_id' => $periodoId,
                 'user_id' => $this->idUsuarioAdmin(),
                 'institucion_id' => $institucionId,
@@ -518,7 +519,14 @@ class NuevasReglasValidacionIntegracionTest extends TestCase
         file_put_contents($rutaScript, $script);
         $this->archivosCreados[] = $rutaScript;
 
-        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($rutaScript) . ' 2>&1', $lineas, $codigo);
+        // INC-004-A: la plantilla declara ID_CINE_CAMPO_DETALLADO; su tabla de referencia
+        // debe estar registrada (de lo contrario la ejecución termina, con razón, en error técnico).
+        try {
+            $this->registrarTablaCine();
+            exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($rutaScript) . ' 2>&1', $lineas, $codigo);
+        } finally {
+            $this->eliminarTablasDePrueba();
+        }
 
         return ['codigo' => $codigo, 'salida' => implode("\n", $lineas)];
     }

@@ -35,6 +35,8 @@ use Servicio\Prevalidacion\Validators\StructureValidator;
  */
 class AutoDefinicionServiceTest extends TestCase
 {
+    use LibroOficialTrait;
+
     private ?PDO $pdo = null;
 
     /** @var list<array{tabla:string,id:int|string,columnaId?:string}> */
@@ -43,11 +45,13 @@ class AutoDefinicionServiceTest extends TestCase
     /** @var list<string> */
     private array $archivosCreados = [];
 
-    private const ADMITIDOS = 'storage/templates/75154a2fa90857ced1ce29c9ee8c1e32.xlsx';
+    // INC-007 (D5): Excel oficial VIGENTE de cada plantilla, resuelto por el catálogo
+    // (antes, nombres de archivo fijos que desaparecían al volver a publicar la plantilla).
+    private string $admitidos = '';
 
-    private const CUPOS_PROYECTADOS = 'storage/templates/7a96bb523bf1f1bd6b83562f1507bbd5.xlsx';
+    private string $cuposProyectados = '';
 
-    private const EMPRESA = 'storage/templates/ccbd3b1ca7d3aebaf7416f2b61244b78.xlsx';
+    private string $empresa = '';
 
     protected function setUp(): void
     {
@@ -63,11 +67,13 @@ class AutoDefinicionServiceTest extends TestCase
             self::markTestSkipped('Requiere MariaDB en ejecución: ' . $e->getMessage());
         }
 
-        foreach ([self::ADMITIDOS, self::CUPOS_PROYECTADOS, self::EMPRESA] as $ruta) {
-            if (!is_file(base_path($ruta))) {
-                self::markTestSkipped("Falta el archivo oficial real requerido para esta prueba: {$ruta}.");
-            }
+        if ((glob(dirname(__DIR__) . '/storage/templates/*.xlsx') ?: []) === []) {
+            self::markTestSkipped('No hay Excel oficiales en storage/templates.');
         }
+
+        $this->admitidos = $this->archivoOficialVigente('admitidos');
+        $this->cuposProyectados = $this->archivoOficialVigente('cupos proyectados');
+        $this->empresa = $this->archivoOficialVigente('empresa');
     }
 
     protected function tearDown(): void
@@ -101,7 +107,7 @@ class AutoDefinicionServiceTest extends TestCase
      */
     public function test_genera_definicion_generica_real_de_admitidos(): void
     {
-        $definicion = (new AutoDefinicionService())->generar(base_path(self::ADMITIDOS), 'Admitidos');
+        $definicion = (new AutoDefinicionService())->generar(base_path($this->admitidos), 'Admitidos');
 
         self::assertNotNull($definicion);
         self::assertTrue($definicion['auto_generado']);
@@ -121,13 +127,24 @@ class AutoDefinicionServiceTest extends TestCase
         self::assertArrayHasKey('ID_TIPO_DOCUMENTO', $columnas);
         self::assertTrue($columnas['ID_TIPO_DOCUMENTO']['required']);
         self::assertTrue($columnas['NUM_DOCUMENTO']['required']);
-        self::assertTrue($columnas['TELEFONO_CONTACTO']['required']);
+        // Sprint 6.2: «Obligatorio para admitidos de IES públicas…» es condicional (clase B).
+        self::assertFalse($columnas['TELEFONO_CONTACTO']['required']);
+        self::assertSame('B', $columnas['TELEFONO_CONTACTO']['condicional_documental']);
+        self::assertSame(['anio' => 2022, 'semestre' => 1], $columnas['ID_ESTRATO']['required_from']);
+        self::assertSame(1, $columnas['ID_ESTRATO']['max_length'], 'La longitud se conserva.');
         self::assertFalse($columnas['AÑO']['required'], 'AÑO es opcional según su comentario real, igual que en Inscritos.');
+
+        // INC-003-A: la referencia al maestro no se infiere; ADMITIDO figura en la declaración
+        // aprobada (TransversalParticipantesDocumental) y solo su NUM_DOCUMENTO la recibe.
+        self::assertSame('num_documento', $columnas['NUM_DOCUMENTO']['participante_ref']);
+        self::assertArrayNotHasKey('participante_modo', $columnas['NUM_DOCUMENTO'], 'Modo obligatorio (sin marca «si_existe»).');
 
         foreach ($columnas as $columna) {
             self::assertSame('text', $columna['read_as'], 'Toda columna auto-generada debe leerse como texto para no inventar un tipo estricto.');
             self::assertArrayNotHasKey('allowed_values', $columna, 'No se debe inventar un catálogo.');
-            self::assertArrayNotHasKey('participante_ref', $columna, 'No se debe inventar una referencia transversal a Participantes.');
+            if ($columna['name'] !== 'NUM_DOCUMENTO') {
+                self::assertArrayNotHasKey('participante_ref', $columna, 'Solo el documento declarado referencia al maestro.');
+            }
             self::assertArrayNotHasKey('periodo_ref', $columna, 'No se debe inventar una referencia al periodo.');
         }
     }
@@ -139,7 +156,7 @@ class AutoDefinicionServiceTest extends TestCase
      */
     public function test_genera_definicion_generica_real_de_cupos_proyectados_con_comentario_atipico(): void
     {
-        $definicion = (new AutoDefinicionService())->generar(base_path(self::CUPOS_PROYECTADOS), 'Cupos proyectados y matrícula esperada');
+        $definicion = (new AutoDefinicionService())->generar(base_path($this->cuposProyectados), 'Cupos proyectados y matrícula esperada');
 
         self::assertNotNull($definicion);
 
@@ -159,7 +176,7 @@ class AutoDefinicionServiceTest extends TestCase
     /** E: una estructura radicalmente distinta (2 columnas, nada de participantes/periodo) también se reconoce sin asumir nada de Inscritos. */
     public function test_genera_definicion_generica_real_de_empresa_con_estructura_minima(): void
     {
-        $definicion = (new AutoDefinicionService())->generar(base_path(self::EMPRESA), 'Empresas de la IES');
+        $definicion = (new AutoDefinicionService())->generar(base_path($this->empresa), 'Empresas de la IES');
 
         self::assertNotNull($definicion);
 
@@ -200,7 +217,7 @@ class AutoDefinicionServiceTest extends TestCase
 
     public function test_resolver_deriva_definicion_auto_cuando_no_hay_curada_pero_hay_archivo_real(): void
     {
-        $resolucion = DefinicionesPorPlantilla::resolverParaPrevalidar('admitidos-no-curada-en-prueba', 'Admitidos', self::ADMITIDOS);
+        $resolucion = DefinicionesPorPlantilla::resolverParaPrevalidar('admitidos-no-curada-en-prueba', 'Admitidos', $this->admitidos);
 
         self::assertSame('auto', $resolucion['origen']);
         self::assertTrue($resolucion['definicion']['auto_generado']);
@@ -323,23 +340,25 @@ class AutoDefinicionServiceTest extends TestCase
      * B/C/D: con la definición auto-generada real de "Admitidos", el
      * motor SÍ ejecuta estructura/completitud/formato (detecta un campo
      * obligatorio real vacío y no marca un opcional vacío como error),
-     * y NO ejecuta ninguna regla transversal (participantes/periodo)
-     * porque la definición auto-generada no las declara — exactamente
-     * la aplicabilidad declarativa ya probada para las curadas.
+     * y NO ejecuta la regla de periodo porque la definición auto-generada
+     * no la declara. INC-003-A: la validación transversal de Participantes
+     * SÍ se ejecuta (ADMITIDO está en la declaración aprobada): el documento
+     * registrado pasa y el que no está en el maestro se reporta.
      */
     public function test_motor_ejecuta_reglas_generales_reales_y_omite_las_transversales_no_configuradas(): void
     {
-        $definicion = (new AutoDefinicionService())->generar(base_path(self::ADMITIDOS), 'Admitidos');
+        $definicion = (new AutoDefinicionService())->generar(base_path($this->admitidos), 'Admitidos');
         self::assertNotNull($definicion);
 
         // Fila 1: válida (todos los campos obligatorios reales presentes).
-        // Fila 2: ID_MUNICIPIO (obligatorio real) vacío; AÑO (opcional real) también vacío.
+        // Fila 2: PRO_CONSECUTIVO (obligatorio real) vacío; AÑO (opcional real) también vacío;
+        // ID_MUNICIPIO vacío: condicional entre los Sprints 6.2 y 6.5; obligatorio desde el 6.6 (D-6.6-1).
         $datosCrudos = [
             'ADMITIDO' => [
                 'headers' => ['AÑO', 'SEMESTRE', 'ID_TIPO_DOCUMENTO', 'NUM_DOCUMENTO', 'PRO_CONSECUTIVO', 'ID_MUNICIPIO', 'TELEFONO_CONTACTO', 'EMAIL_PERSONAL', 'FECHA_NACIMIENTO', 'ID_ESTRATO', 'ID_BENEFICIARIO_LEY_VETERANOS'],
                 'rows' => [
                     [2024, 1, 'CC', '1000000001', 123456, 8001, '3000000000', 'a@b.com', '01/01/2000', 2, 1],
-                    [null, 1, 'CC', '1000000002', 123456, null, '3000000000', 'a@b.com', '01/01/2000', 2, 1],
+                    [null, 1, 'CC', '1000000002', null, null, '3000000000', 'a@b.com', '01/01/2000', 2, 1],
                 ],
             ],
         ];
@@ -355,18 +374,29 @@ class AutoDefinicionServiceTest extends TestCase
             ->addValidator(new ParticipanteDatosValidator())
             ->addValidator(new PeriodoValidator(2024, 1));
 
-        $resultado = $motor->validate($datos, $definicion);
+        $this->sembrarCentinela();
+        $this->insertarParticipante('1000000001', 'PRUEBA', 'PRUEBA');
+
+        try {
+            $resultado = $motor->validate($datos, $definicion);
+        } finally {
+            $this->limpiarMaestroDePrueba();
+        }
 
         $codigos = array_map(static fn ($e) => $e->code . ':' . $e->column, $resultado->errors());
+        $participantes = array_values(array_filter($resultado->errors(), static fn ($e) => $e->category === 'participante'));
+        self::assertCount(1, $participantes, 'Solo el documento que no está en el maestro.');
+        self::assertSame(['PARTICIPANTE_NO_ENCONTRADO', 3, '1000000002'], [$participantes[0]->code, $participantes[0]->row, $participantes[0]->value]);
 
-        self::assertContains('COMPLETENESS_REQUIRED_EMPTY:ID_MUNICIPIO', $codigos, 'El campo obligatorio real vacío debe reportarse.');
+        self::assertContains('COMPLETENESS_REQUIRED_EMPTY:PRO_CONSECUTIVO', $codigos, 'El campo obligatorio real vacío debe reportarse.');
+        // Sprint 6.6 (D-6.6-1): la nota de 1327 ID_MUNICIPIO dice «Obligatario» sin condición.
+        self::assertContains('COMPLETENESS_REQUIRED_EMPTY:ID_MUNICIPIO', $codigos, 'Obligatoriedad recuperada (D-6.6-1).');
 
         foreach ($codigos as $codigo) {
             self::assertStringNotContainsString('AÑO', $codigo, 'AÑO es opcional: no debe reportarse vacío como error.');
         }
 
         foreach ($resultado->errors() as $error) {
-            self::assertNotSame('participante', $error->category, 'No debe ejecutarse ninguna regla de Participantes: no está configurada.');
             self::assertNotSame('periodo', $error->category, 'No debe ejecutarse ninguna regla de periodo: no está configurada.');
         }
     }
@@ -386,7 +416,15 @@ class AutoDefinicionServiceTest extends TestCase
 
         $institucionId = (int) $this->columnaUnica('SELECT id FROM instituciones LIMIT 1');
         $dependenciaId = (int) $this->columnaUnica('SELECT id FROM dependencias LIMIT 1');
-        $periodoId = (int) $this->columnaUnica('SELECT id FROM periodos LIMIT 1');
+        // Sprint 3D: periodo DETERMINISTA (el activo más antiguo; antes `LIMIT 1`
+        // sin orden) y, más abajo, el archivo se escribe con el AÑO/SEMESTRE de
+        // ESE periodo: desde el Sprint 3B toda plantilla con AÑO/SEMESTRE se
+        // compara contra el periodo de la carga, y un año fijo 2024 ya no es
+        // un dato correcto para una carga de otro periodo.
+        $periodo = $this->pdo
+            ->query('SELECT id, anio, semestre FROM periodos WHERE activo = 1 ORDER BY anio, semestre, id LIMIT 1')
+            ->fetch(PDO::FETCH_ASSOC);
+        $periodoId = $periodo === false ? 0 : (int) $periodo['id'];
 
         if ($institucionId === 0 || $dependenciaId === 0 || $periodoId === 0) {
             self::markTestSkipped('Requiere catálogos base ya sembrados (instituciones/dependencias/periodos).');
@@ -401,7 +439,9 @@ class AutoDefinicionServiceTest extends TestCase
             'INSERT INTO plantillas (modulo_id, nombre, slug, activa) VALUES (:modulo_id, :nombre, :slug, 1)',
             [
                 'modulo_id' => $moduloId,
-                'nombre' => "Admitidos Prueba $sufijo",
+                // INC-001: el nombre debe ser el que declara la hoja INFO del
+                // archivo oficial reutilizado (el módulo es nuevo: no colisiona).
+                'nombre' => 'Admitidos',
                 // Slug deliberadamente DISTINTO de 'admitidos' real: no debe
                 // existir en DefinicionesPorPlantilla::MAPA, para forzar la
                 // ruta de auto-generación (no la curada).
@@ -415,14 +455,30 @@ class AutoDefinicionServiceTest extends TestCase
         $plantillaVersionId = $this->crear('plantilla_versiones',
             "INSERT INTO plantilla_versiones (plantilla_id, version, nombre_archivo_original, archivo_path, activa)
              VALUES (:plantilla_id, '1.0', 'Admitidos.xlsx', :archivo_path, 1)",
-            ['plantilla_id' => $plantillaId, 'archivo_path' => self::ADMITIDOS]
+            ['plantilla_id' => $plantillaId, 'archivo_path' => $this->admitidos]
         );
 
         $rutaDatos = $this->generarXlsxAdmitidosValido($sufijo);
 
+        // AÑO (A2) y SEMESTRE (B2) del mismo periodo de la carga; el resto del
+        // archivo válido no cambia.
+        $libro = \PhpOffice\PhpSpreadsheet\IOFactory::load($rutaDatos);
+        $libro->getSheetByName('ADMITIDO')->setCellValue('A2', (int) $periodo['anio'])->setCellValue('B2', (int) $periodo['semestre']);
+
+        // INC-001: un archivo válido conserva la hoja INFO oficial.
+        $oficial = \PhpOffice\PhpSpreadsheet\IOFactory::load(base_path($this->admitidos));
+        $libro->createSheet()->setTitle('INFO')->fromArray($oficial->getSheetByName('INFO')->toArray(null, true, true, false));
+        (new Xlsx($libro))->save($rutaDatos);
+
         $cargaId = $this->crearCarga($plantillaVersionId, $periodoId, $institucionId, $dependenciaId, $rutaDatos);
 
-        $resultado = $this->ejecutarEnSubproceso($cargaId, $this->idUsuarioAdmin());
+        // INC-003-A: el documento del archivo está en el maestro (participante global de prueba).
+        try {
+            $this->sembrarMaestroDesdeArchivo($rutaDatos);
+            $resultado = $this->ejecutarEnSubproceso($cargaId, $this->idUsuarioAdmin());
+        } finally {
+            $this->limpiarMaestroDePrueba();
+        }
         self::assertSame(0, $resultado['codigo'], 'El subproceso debió terminar sin errores: ' . $resultado['salida']);
 
         $prevalidacion = $this->pdo->prepare('SELECT estado, total_errores FROM prevalidaciones WHERE carga_id = :id ORDER BY id DESC LIMIT 1');

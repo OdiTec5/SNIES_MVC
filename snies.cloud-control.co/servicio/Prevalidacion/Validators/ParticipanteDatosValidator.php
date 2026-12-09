@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Servicio\Prevalidacion\Validators;
 
-use Nucleo\Database;
-use PDO;
+use Servicio\Participantes\MaestroParticipantesConsulta;
+use Servicio\Prevalidacion\Excel\MapaColumnas;
 use Servicio\Prevalidacion\PrevalidationResult;
 use Servicio\Prevalidacion\ValidationError;
 
@@ -57,6 +57,15 @@ use Servicio\Prevalidacion\ValidationError;
  * coincida con el primero y "PERTUZ" con el segundo por separado — debe
  * rechazarse. Validar cada campo de forma independiente (como hacía una
  * versión anterior de este método) dejaba pasar exactamente este caso.
+ *
+ * INC-003-A (decisión D2 del propietario, sustituye el criterio exacto del
+ * Sprint 4N): la comparación ignora mayúsculas, tildes y espacios sobrantes
+ * (`MaestroParticipantesConsulta::normalizar()`), sin coincidencias
+ * aproximadas ni parciales y sin modificar el archivo ni el maestro. Los
+ * registros llegan de la consulta compartida (lotes, alcance de la
+ * institución de la carga + globales) y el error lleva su celda física.
+ * Funciona igual en los dos modos (`obligatorio` y `si_existe`): si el
+ * documento no está en el maestro, nunca genera error de nombre o apellido.
  */
 class ParticipanteDatosValidator implements ValidatorInterface
 {
@@ -72,8 +81,12 @@ class ParticipanteDatosValidator implements ValidatorInterface
         'primer_apellido' => 'PARTICIPANTE_APELLIDO_DIFERENTE',
     ];
 
-    /** @var array<string, list<array<string, mixed>>> Memoria de esta ejecución: num_documento => filas del maestro. */
-    private array $cacheRegistros = [];
+    private readonly MaestroParticipantesConsulta $maestro;
+
+    public function __construct(?MaestroParticipantesConsulta $maestro = null, private readonly ?MapaColumnas $mapa = null)
+    {
+        $this->maestro = $maestro ?? new MaestroParticipantesConsulta();
+    }
 
     public function validate(array $data, array $definition, PrevalidationResult $result): void
     {
@@ -91,6 +104,9 @@ class ParticipanteDatosValidator implements ValidatorInterface
             if ($columnaDocumento === null || $columnasComparar === []) {
                 continue;
             }
+
+            // Una sola lectura por lotes para toda la hoja (compartida con ParticipantesValidator).
+            $this->maestro->cargarDocumentos(array_map(static fn ($fila) => $fila[$columnaDocumento] ?? null, $data[$sheetName]));
 
             foreach ($data[$sheetName] as $index => $fila) {
                 $this->validarFila($fila, $index + 2, $sheetName, $columnaDocumento, $columnasComparar, $result);
@@ -110,7 +126,7 @@ class ParticipanteDatosValidator implements ValidatorInterface
         array $columnasComparar,
         PrevalidationResult $result
     ): void {
-        $documento = $this->normalizar($fila[$columnaDocumento] ?? null);
+        $documento = self::normalizar($fila[$columnaDocumento] ?? null);
 
         // Documento vacío: responsabilidad de CompletenessValidator. Nunca
         // intentamos resolver un participante sin documento.
@@ -118,7 +134,7 @@ class ParticipanteDatosValidator implements ValidatorInterface
             return;
         }
 
-        $registros = $this->registrosDelMaestro($documento);
+        $registros = $this->maestro->registros($documento);
 
         // Documento inexistente en el maestro: ParticipantesValidator ya
         // reporta PARTICIPANTE_NO_ENCONTRADO para esta misma fila/columna.
@@ -133,7 +149,7 @@ class ParticipanteDatosValidator implements ValidatorInterface
         $comparaciones = [];
 
         foreach ($columnasComparar as $columnName => $campoParticipante) {
-            $valorArchivo = $this->normalizar($fila[$columnName] ?? null);
+            $valorArchivo = self::normalizar($fila[$columnName] ?? null);
 
             if ($valorArchivo === null) {
                 continue;
@@ -172,13 +188,14 @@ class ParticipanteDatosValidator implements ValidatorInterface
             $coincide = false;
 
             foreach ($registros as $registro) {
-                $valorMaestro = $this->normalizar($registro[$datos['campo']] ?? null);
+                $valorMaestro = self::normalizar($registro[$datos['campo']] ?? null);
 
                 if ($valorMaestro === null) {
                     continue;
                 }
 
-                $valoresMaestro[$valorMaestro] = true;
+                // El mensaje muestra el valor tal como está en el maestro (sin normalizar).
+                $valoresMaestro[$valorMaestro] = trim((string) $registro[$datos['campo']]);
 
                 if ($valorMaestro === $datos['valor']) {
                     $coincide = true;
@@ -186,7 +203,7 @@ class ParticipanteDatosValidator implements ValidatorInterface
             }
 
             $coincideAislado[$columnName] = $coincide;
-            $valoresPorColumna[$columnName] = array_keys($valoresMaestro);
+            $valoresPorColumna[$columnName] = array_values($valoresMaestro);
         }
 
         $todosCoincidenAislados = !in_array(false, $coincideAislado, true);
@@ -221,7 +238,7 @@ class ParticipanteDatosValidator implements ValidatorInterface
     private function registroCoincideEnTodo(array $registro, array $comparaciones): bool
     {
         foreach ($comparaciones as $datos) {
-            $valorMaestro = $this->normalizar($registro[$datos['campo']] ?? null);
+            $valorMaestro = self::normalizar($registro[$datos['campo']] ?? null);
 
             if ($valorMaestro !== $datos['valor']) {
                 return false;
@@ -254,6 +271,7 @@ class ParticipanteDatosValidator implements ValidatorInterface
             row: $excelRow,
             column: $columnName,
             value: $valorOriginal,
+            cell: $this->mapa?->celda($sheetName, $columnName, $excelRow),
             message: "El {$etiqueta} ({$columnName}) no coincide con el registrado en el maestro de Participantes para este documento (valor(es) en el maestro: {$listaValores})."
         ));
     }
@@ -292,31 +310,9 @@ class ParticipanteDatosValidator implements ValidatorInterface
         return $resultado;
     }
 
-    /**
-     * @return list<array<string, mixed>>
-     */
-    private function registrosDelMaestro(string $numDocumento): array
+    /** Forma de comparación aprobada (D2): una sola implementación para documento y nombres. */
+    private static function normalizar(mixed $valor): ?string
     {
-        if (isset($this->cacheRegistros[$numDocumento])) {
-            return $this->cacheRegistros[$numDocumento];
-        }
-
-        $stmt = Database::getConnection()->prepare(
-            'SELECT primer_nombre, primer_apellido FROM participantes WHERE num_documento = :doc'
-        );
-        $stmt->execute(['doc' => $numDocumento]);
-
-        return $this->cacheRegistros[$numDocumento] = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    }
-
-    private function normalizar(mixed $valor): ?string
-    {
-        if ($valor === null) {
-            return null;
-        }
-
-        $texto = trim((string) $valor);
-
-        return $texto === '' ? null : $texto;
+        return MaestroParticipantesConsulta::normalizar($valor);
     }
 }

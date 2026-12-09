@@ -4,11 +4,29 @@ declare(strict_types=1);
 
 namespace Servicio\Prevalidacion\Validators;
 
+use Servicio\Prevalidacion\Excel\MapaColumnas;
 use Servicio\Prevalidacion\PrevalidationResult;
 use Servicio\Prevalidacion\ValidationError;
 
 class CompletenessValidator implements ValidatorInterface
 {
+    /**
+     * `$mapa` (opcional) solo aporta la celda física exacta de los errores:
+     * condicional (Sprint 3D) y original `COMPLETENESS_REQUIRED_EMPTY`
+     * (INC-001). Sin mapa, o si la posición es ambigua, no llevan celda.
+     *
+     * Sprint 6.2: `$periodoAnio`/`$periodoSemestre` son el periodo de la
+     * carga (el mismo que recibe `PeriodoValidator`), solo para evaluar
+     * `required_from`. Sin periodo conocido no se exige: nunca se usa la
+     * fecha del servidor ni se supone un periodo.
+     */
+    public function __construct(
+        private readonly ?MapaColumnas $mapa = null,
+        private readonly ?int $periodoAnio = null,
+        private readonly ?int $periodoSemestre = null,
+    ) {
+    }
+
     public function validate(
         array $data,
         array $definition,
@@ -51,7 +69,23 @@ class CompletenessValidator implements ValidatorInterface
 
                     $columnName = $columnDefinition['name'];
 
-                    $required = $columnDefinition['required'] ?? false;
+                    /*
+                     * Sprint 3B: obligatoriedad condicional por fila. Si la
+                     * columna declara `required_when` (solo lo escribe
+                     * ReglasNegocioDefinicion), esa condición determina si
+                     * la columna es obligatoria EN ESTA FILA; `required`
+                     * se conserva en la definición pero no se usa para
+                     * ella. Sin `required_when`, el comportamiento es
+                     * exactamente el original.
+                     */
+                    $condicion = $columnDefinition['required_when'] ?? null;
+                    $desde = $columnDefinition['required_from'] ?? null;
+
+                    $required = match (true) {
+                        $condicion !== null => CondicionPorFila::cumple($condicion, $row),
+                        $desde !== null => $this->exigibleDesde($desde),
+                        default => $columnDefinition['required'] ?? false,
+                    };
 
                     if (!$required) {
                         continue;
@@ -67,17 +101,26 @@ class CompletenessValidator implements ValidatorInterface
 
                     $value = $row[$columnName];
 
-                    /*
-                     * Consideramos vacío:
-                     *
-                     * null
-                     * ""
-                     * espacios
-                     */
-                    if (
-                        $value === null ||
-                        (is_string($value) && trim($value) === '')
-                    ) {
+                    // Vacío: null, "" o solo espacios en blanco (también Unicode).
+                    if (CondicionPorFila::estaVacio($value)) {
+                        if ($condicion !== null) {
+                            $result->addError(
+                                new ValidationError(
+                                    code: 'COMPLETENESS_CONDITIONAL_REQUIRED_EMPTY',
+                                    category: 'completitud',
+                                    severity: 'error',
+                                    sheet: $sheetName,
+                                    row: $excelRow,
+                                    column: $columnName,
+                                    value: $value,
+                                    message: "El campo {$columnName} es obligatorio cuando " . CondicionPorFila::describir($condicion, $row) . '.',
+                                    cell: $this->mapa?->celda($sheetName, $columnName, $excelRow),
+                                )
+                            );
+
+                            continue;
+                        }
+
                         $result->addError(
                             new ValidationError(
                                 code: 'COMPLETENESS_REQUIRED_EMPTY',
@@ -87,12 +130,30 @@ class CompletenessValidator implements ValidatorInterface
                                 row: $excelRow,
                                 column: $columnName,
                                 value: $value,
-                                message: "El campo obligatorio {$columnName} está vacío."
+                                message: $desde !== null
+                                    ? "El campo {$columnName} es obligatorio a partir del periodo {$desde['anio']}-{$desde['semestre']} y está vacío."
+                                    : "El campo obligatorio {$columnName} está vacío.",
+                                cell: $this->mapa?->celda($sheetName, $columnName, $excelRow),
                             )
                         );
                     }
                 }
             }
         }
+    }
+
+    /**
+     * Sprint 6.2: el periodo de la carga es igual o posterior al periodo
+     * desde el que la nota exige el campo (año, y semestre dentro del año).
+     *
+     * @param array{anio: int, semestre: int} $desde
+     */
+    private function exigibleDesde(array $desde): bool
+    {
+        if ($this->periodoAnio === null || $this->periodoSemestre === null) {
+            return false;
+        }
+
+        return [$this->periodoAnio, $this->periodoSemestre] >= [$desde['anio'], $desde['semestre']];
     }
 }

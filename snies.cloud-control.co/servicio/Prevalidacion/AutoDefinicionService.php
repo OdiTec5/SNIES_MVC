@@ -32,7 +32,9 @@ use Servicio\Prevalidacion\Excel\PlantillaMetadataReader;
  *   usado y probado para construir `InscritosTemplate` a mano — ver su
  *   docblock). Una columna sin comentario, o cuyo comentario no contiene
  *   la palabra "obligat(a/o)rio", queda `required => false`: nunca se
- *   inventa una obligatoriedad que el archivo no declara.
+ *   inventa una obligatoriedad que el archivo no declara. Desde el Sprint
+ *   6.2, si la nota es condicional según la clasificación documental
+ *   (`ObligatoriedadDocumental`), tampoco es obligatoria absoluta.
  *
  * Qué SÍ se deriva desde el sprint "Nuevas reglas de validación para
  * Investigación, Internacionalización, Extensión y Bienestar":
@@ -50,6 +52,13 @@ use Servicio\Prevalidacion\Excel\PlantillaMetadataReader;
  *   una columna con el mismo nombre y un significado distinto: clave
  *   única en una, referencia repetible en otra), así que exige esa
  *   declaración explícita, mínima y auditada por plantilla.
+ *
+ * Sprint 6.4 (6B-4): `type` se deriva SOLO de la declaración anclada de la
+ * nota (`numérico (N)` -> `digits`, `tipo fecha (dd/mm/aaaa…` -> `date`),
+ * con las exclusiones y los dominios de disparadores declarados en
+ * `ObligatoriedadDocumental`. El valor se sigue leyendo como texto
+ * (`read_as`), así que `digits` conserva los ceros iniciales. Lo que
+ * sigue a continuación describe el criterio anterior para el resto.
  *
  * Qué sigue sin derivarse (queda como "configuración específica
  * pendiente", nunca inventado):
@@ -69,13 +78,12 @@ use Servicio\Prevalidacion\Excel\PlantillaMetadataReader;
  *   decisión de negocio que no se puede inferir solo del nombre de la
  *   columna sin riesgo de equivocarse (p. ej. "ID_MUNICIPIO" no es un
  *   documento aunque empiece por "ID_").
- * - Las hojas de control no tabulares (p. ej. "INFO", presente en todos
- *   los archivos oficiales auditados con una sola celda de instrucciones)
- *   se incluyen igual, como una hoja opcional con una sola columna
- *   opcional: no se excluyen por nombre porque no hay ninguna garantía de
- *   que todas las plantillas llamen igual a su hoja de control (ver
- *   sección 3 de la tarea: "no asumir"). Esto es inofensivo: al ser
- *   `required => false` en hoja y columna, nunca genera un error.
+ *   INC-003-A: por eso `participante_ref`/`comparar_con_participante` no se
+ *   infieren, sino que se toman de la declaración cerrada por hoja
+ *   `TransversalParticipantesDocumental` (aprobada por el propietario).
+ * - La hoja INFO se incluye igual que las demás; su papel informativo y la
+ *   existencia obligatoria de hojas y encabezados (`must_exist`) los
+ *   declara después `EstructuraOficialDefinicion` (INC-001).
  *
  * Elegir `null` (en vez de lanzar una excepción) cuando el archivo no
  * existe o no se puede leer es deliberado: permite que el llamador
@@ -87,16 +95,27 @@ use Servicio\Prevalidacion\Excel\PlantillaMetadataReader;
 class AutoDefinicionService
 {
     /**
+     * INC-001: una hoja de datos sin encabezados ya no se descarta en
+     * silencio (dejaba una definición incompleta, incluso solo con INFO, que
+     * rechazaba todas las hojas oficiales del usuario): el archivo no sirve
+     * como referencia y se devuelve `null`.
+     *
+     * @param array<string, array{headers: list<mixed>, rows: list<list<mixed>>}>|null $hojasCrudas
+     *        lectura ya hecha de ese mismo archivo, para no releerlo
      * @return array{name:string,version:string,auto_generado:true,sheets:list<array<string,mixed>>}|null
      */
-    public function generar(string $archivoAbsoluto, string $nombrePlantilla, ?string $slug = null): ?array
-    {
+    public function generar(
+        string $archivoAbsoluto,
+        string $nombrePlantilla,
+        ?string $slug = null,
+        ?array $hojasCrudas = null
+    ): ?array {
         if (!is_file($archivoAbsoluto)) {
             return null;
         }
 
         try {
-            $hojasCrudas = (new ExcelReader())->read($archivoAbsoluto);
+            $hojasCrudas ??= (new ExcelReader())->read($archivoAbsoluto);
         } catch (ExcelReadException) {
             return null;
         }
@@ -109,9 +128,13 @@ class AutoDefinicionService
         $sheets = [];
 
         foreach ($hojasCrudas as $nombreHoja => $hoja) {
-            $encabezados = $this->encabezadosValidos($hoja['headers']);
+            $encabezados = EstructuraOficialDefinicion::encabezados($hoja['headers']);
 
             if ($encabezados === []) {
+                if (EstructuraOficialDefinicion::rolDeHoja((string) $nombreHoja) === EstructuraOficialDefinicion::ROL_DATOS) {
+                    return null;
+                }
+
                 continue;
             }
 
@@ -128,11 +151,13 @@ class AutoDefinicionService
             $columnas = [];
 
             foreach ($encabezados as $nombreColumna) {
-                $columna = [
+                // Sprint 6.2: una nota «Obligatorio…» con condición documentada
+                // no es obligatoriedad absoluta (ver ObligatoriedadDocumental).
+                $columna = ObligatoriedadDocumental::aplicar([
                     'name' => $nombreColumna,
                     'required' => (bool) ($metadata[$nombreColumna]['required'] ?? false),
                     'read_as' => 'text',
-                ];
+                ], (string) $nombreHoja);
 
                 $maxLength = $metadata[$nombreColumna]['max_length'] ?? null;
 
@@ -140,12 +165,25 @@ class AutoDefinicionService
                     $columna['max_length'] = $maxLength;
                 }
 
+                // Sprint 6.4: tipo documental anclado a la nota y dominios de los
+                // disparadores (ver PlantillaMetadataReader y ObligatoriedadDocumental).
+                $tipo = $metadata[$nombreColumna]['type'] ?? null;
+
+                if ($tipo !== null) {
+                    $columna['type'] = $tipo;
+                }
+
+                $columna = ObligatoriedadDocumental::aplicarFormato($columna, (string) $nombreHoja);
+
                 foreach ($codigosUnicos as $codigoUnico) {
                     if ($codigoUnico['hoja'] === (string) $nombreHoja && $codigoUnico['columna'] === $nombreColumna) {
                         $columna['unique_within_sheet'] = true;
                         break;
                     }
                 }
+
+                // INC-003-A: validación transversal declarada para esta hoja oficial.
+                $columna = TransversalParticipantesDocumental::aplicar($columna, (string) $nombreHoja);
 
                 $columnas[] = $columna;
             }
@@ -167,32 +205,5 @@ class AutoDefinicionService
             'auto_generado' => true,
             'sheets' => $sheets,
         ];
-    }
-
-    /**
-     * @param list<mixed> $encabezadosCrudos
-     * @return list<string>
-     */
-    private function encabezadosValidos(array $encabezadosCrudos): array
-    {
-        $vistos = [];
-        $resultado = [];
-
-        foreach ($encabezadosCrudos as $encabezado) {
-            if (!is_string($encabezado)) {
-                continue;
-            }
-
-            $nombre = trim($encabezado);
-
-            if ($nombre === '' || isset($vistos[$nombre])) {
-                continue;
-            }
-
-            $vistos[$nombre] = true;
-            $resultado[] = $nombre;
-        }
-
-        return $resultado;
     }
 }

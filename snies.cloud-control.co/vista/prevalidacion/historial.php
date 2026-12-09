@@ -48,7 +48,13 @@ $badgePorEstado = static function (string $estado): string {
                         </span>
                     </td>
                     <td><?= (int) $ejecucion['total_errores'] ?></td>
-                    <td><?= (int) $ejecucion['total_advertencias'] ?></td>
+                    <td>
+                        <?php if ((int) $ejecucion['total_advertencias'] > 0): ?>
+                            <span class="badge badge-warning"><?= (int) $ejecucion['total_advertencias'] ?></span>
+                        <?php else: ?>
+                            0
+                        <?php endif; ?>
+                    </td>
                     <td><?= $ejecucion['duracion_ms'] !== null ? (int) $ejecucion['duracion_ms'] . ' ms' : '-' ?></td>
                     <td>
                         <a class="btn btn-secondary btn-sm"

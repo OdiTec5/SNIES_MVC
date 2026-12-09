@@ -80,7 +80,7 @@
 
                             <div class="card__actions">
                                 <?php if ($plantilla['version_activa_id'] !== null): ?>
-                                    <a class="btn btn-secondary btn-sm"
+                                    <a class="btn btn-secondary btn-sm" data-descarga
                                        href="<?= e(url('plantillas/versiones/' . (int) $plantilla['version_activa_id'] . '/descargar')) ?>">
                                         Descargar
                                     </a>

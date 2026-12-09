@@ -355,13 +355,18 @@ class DashboardMetricsServiceTest extends TestCase
 
     /**
      * `progresoPorDependencia()` distingue correctamente dos
-     * dependencias con avances distintos sobre la MISMA plantilla.
+     * dependencias con avances distintos. INC-006: cada una responde por
+     * las plantillas de SU módulo (antes ambas compartían la misma
+     * plantilla porque el cálculo cruzaba todas las plantillas con todas
+     * las dependencias).
      */
     public function test_progresoPorDependencia_distingue_dependencias_con_avances_distintos(): void
     {
         $f = $this->fixtureBase();
         $otraDependenciaId = $this->crearDependencia($f['institucion_id']);
+        $moduloOtra = $this->crearModulo($otraDependenciaId);
         $plantillaId = $this->crearPlantilla($f['modulo_id']);
+        $this->crearPlantilla($moduloOtra);
 
         $cargaDepA = $this->crearCarga($f, $plantillaId);
         $this->crearPrevalidacion($cargaDepA, 'COMPLETADA', totalErrores: 0);
@@ -369,7 +374,7 @@ class DashboardMetricsServiceTest extends TestCase
         // La otra dependencia no tiene ninguna carga: debe quedar pendiente.
 
         $filas = (new DashboardMetricsService())->progresoPorDependencia(
-            $f['institucion_id'], [$f['periodo_id']], [$f['modulo_id']]
+            $f['institucion_id'], [$f['periodo_id']], [$f['modulo_id'], $moduloOtra]
         );
 
         $filaA = $this->buscarPorDependencia($filas, $f['dependencia_id']);
@@ -494,7 +499,9 @@ class DashboardMetricsServiceTest extends TestCase
     {
         $institucionId = $this->crearInstitucion();
         $dependenciaId = $this->crearDependencia($institucionId);
-        $moduloId = $this->crearModulo();
+        // INC-006: el módulo del fixture es responsabilidad de su dependencia
+        // (`modulos.dependencia_id`), igual que en la configuración real.
+        $moduloId = $this->crearModulo($dependenciaId);
         $periodoId = $this->crearPeriodo();
         $userId = $this->crearUsuario($institucionId, $dependenciaId);
         $estadoId = $this->obtenerOCrearEstado('Prevalidada');
@@ -529,13 +536,13 @@ class DashboardMetricsServiceTest extends TestCase
         );
     }
 
-    private function crearModulo(): int
+    private function crearModulo(?int $dependenciaId = null): int
     {
         $sufijo = bin2hex(random_bytes(4));
 
         return $this->crear('modulos',
-            'INSERT INTO modulos (nombre, slug, activo) VALUES (:nombre, :slug, 1)',
-            ['nombre' => 'Modulo Dashboard Prueba ' . $sufijo, 'slug' => 'modulo-dashboard-prueba-' . $sufijo]
+            'INSERT INTO modulos (nombre, slug, activo, dependencia_id) VALUES (:nombre, :slug, 1, :dependencia_id)',
+            ['nombre' => 'Modulo Dashboard Prueba ' . $sufijo, 'slug' => 'modulo-dashboard-prueba-' . $sufijo, 'dependencia_id' => $dependenciaId]
         );
     }
 

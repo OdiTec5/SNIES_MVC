@@ -11,17 +11,27 @@ use Servicio\AuthService;
 use Servicio\CargaService;
 use Servicio\FileStorageService;
 use Servicio\MensajeService;
+use Servicio\Participantes\MaestroParticipantesConsulta;
+use Servicio\Participantes\MaestroParticipantesNoDisponible;
 use Servicio\Participantes\ParticipanteIncorporacionService;
 use Servicio\Prevalidacion\DefinicionesPorPlantilla;
+use Servicio\Prevalidacion\EstructuraOficialDefinicion;
 use Servicio\Prevalidacion\Excel\DuplicateHeaderDetector;
 use Servicio\Prevalidacion\Excel\ExcelAnnotator;
+use Servicio\Prevalidacion\Excel\ExcelLimiteException;
 use Servicio\Prevalidacion\Excel\ExcelReadException;
 use Servicio\Prevalidacion\Excel\ExcelReader;
 use Servicio\Prevalidacion\Excel\ExcelToDataAdapter;
+use Servicio\Prevalidacion\Excel\MapaColumnas;
 use Servicio\Prevalidacion\PrevalidationEngine;
 use Servicio\Prevalidacion\PrevalidationResult;
 use Servicio\Prevalidacion\PrevalidationResultService;
+use Servicio\Prevalidacion\DominiosReferencia;
+use Servicio\Prevalidacion\ReferenciaNoDisponible;
+use Servicio\Prevalidacion\TransversalParticipantesDocumental;
 use Servicio\Prevalidacion\TransversalParticipantesSaneador;
+use Servicio\Prevalidacion\Validators\AdvertenciaDocumentalValidator;
+use Servicio\Prevalidacion\Validators\CampoCondicionalValidator;
 use Servicio\Prevalidacion\Validators\CompletenessValidator;
 use Servicio\Prevalidacion\Validators\ConsistencyValidator;
 use Servicio\Prevalidacion\Validators\FormatValidator;
@@ -36,8 +46,17 @@ use Servicio\PruebaLoggerService;
 
 class PrevalidacionController extends Controller
 {
+    /** LIB-C (PER-002): mensajes al usuario, sin detalles técnicos internos. */
+    private const MENSAJE_ERROR_INTERNO = 'Se produjo un error interno al procesar el archivo. El detalle técnico quedó registrado para el administrador.';
+    // INC-003-A: la consulta al maestro falló; nunca se da la carga por validada.
+    private const MENSAJE_MAESTRO_NO_DISPONIBLE = 'No fue posible consultar el maestro de Participantes, por lo que la validación transversal no se completó y la carga no se dio por validada. Intente de nuevo más tarde o comuníquese con el administrador.';
+    private const MENSAJE_INTERRUPCION = 'La prevalidación se interrumpió porque el procesamiento superó los recursos disponibles. Intente con un archivo más pequeño o comuníquese con el administrador.';
+
     public function ejecutar(string $id): void
     {
+        // LIB-C (PER-002): ni trazas ni rutas físicas en la respuesta, también con APP_DEBUG.
+        ini_set('display_errors', '0');
+
         require_permission('prevalidacion.ejecutar');
         $this->verifyCsrfOrFail();
 
@@ -72,9 +91,29 @@ class PrevalidacionController extends Controller
         $resolucion = DefinicionesPorPlantilla::resolverParaPrevalidar(
             $carga['plantilla_slug'],
             (string) $carga['plantilla_nombre'],
-            $carga['plantilla_archivo_path'] ?? null
+            $carga['plantilla_archivo_path'] ?? null,
+            $carga['modulo_slug'] ?? null
         );
         $definicion = $resolucion['definicion'];
+
+        // INC-001: hay archivo oficial, pero no es una referencia válida de
+        // esta plantilla. Es un fallo de configuración, no del archivo del
+        // usuario: no se prevalida ni se cambia el estado de la carga.
+        if ($definicion === null && $resolucion['motivo'] !== null) {
+            ActivityLogger::log((int) $user['id'], 'prevalidacion_definicion_invalida', 'cargas', $cargaId);
+            PruebaLoggerService::error('prevalidacion', 'ejecutar.definicion_invalida', [
+                'carga_id' => $cargaId,
+                'usuario_id' => (int) $user['id'],
+                'plantilla_version_id' => (int) $carga['plantilla_version_id'],
+                'motivo' => $resolucion['motivo'],
+            ]);
+
+            http_response_code(422);
+            echo 'No fue posible iniciar la prevalidación porque la configuración de la plantilla oficial '
+                . 'presenta inconsistencias. Comuníquese con el administrador del sistema.';
+
+            return;
+        }
 
         if ($definicion === null) {
             http_response_code(422);
@@ -103,6 +142,38 @@ class PrevalidacionController extends Controller
         $rutaAbsoluta = $storage->absolutePath($carga['archivo_path']);
         $inicioMicrotime = microtime(true);
 
+        // LIB-C (PER-002): si el proceso termina de forma fatal (memoria o
+        // tiempo agotados) antes de cerrar la ejecución, se intenta dejarla en
+        // ERROR_TECNICO y la carga en «Pendiente» para que no quede «En proceso».
+        // Es una protección complementaria: los límites preventivos de
+        // ExcelReader evitan llegar a ese punto.
+        $cerrada = false;
+        register_shutdown_function(function () use (&$cerrada, $cargaId, $prevalidacionId): void {
+            $error = error_get_last();
+
+            if ($cerrada || $error === null || !in_array($error['type'], [E_ERROR, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) {
+                return;
+            }
+
+            try {
+                $this->cerrarConErrorTecnico(
+                    $cargaId,
+                    $prevalidacionId,
+                    null,
+                    self::MENSAJE_INTERRUPCION,
+                    new \RuntimeException('Terminación fatal: ' . $error['message'])
+                );
+            } catch (\Throwable) {
+                // Sin recursos para registrar: la carga queda como la dejó el proceso.
+            }
+
+            // El usuario vuelve al resultado (que ya muestra el error técnico) en vez de una página vacía.
+            if (!headers_sent()) {
+                http_response_code(302);
+                header('Location: ' . url('cargas/' . $cargaId . '/prevalidacion'));
+            }
+        });
+
         try {
             $hojasCrudas = (new ExcelReader())->read($rutaAbsoluta);
 
@@ -128,46 +199,64 @@ class PrevalidacionController extends Controller
                     $resultado->addError($error);
                 }
             } else {
+                // INC-004-A: dominios de las tablas de referencia registradas (una
+                // lectura por tabla y ejecución, con la vigencia del periodo).
+                $definicion = DominiosReferencia::aplicar(
+                    $definicion,
+                    isset($carga['periodo_anio']) ? (int) $carga['periodo_anio'] : null,
+                    isset($carga['periodo_semestre']) ? (int) $carga['periodo_semestre'] : null
+                );
+
                 // $definicion ya fue resuelta arriba (paraSlug) y puede declarar
                 // 'read_as' => 'text' por columna (Sprint 4D); el adaptador
                 // ignora esta información si la definición no la usa.
                 $datos = (new ExcelToDataAdapter())->adapt($hojasCrudas, $definicion);
 
-                $resultado = $this->construirMotor($carga)->validate($datos, $definicion);
+                // Sprint 3D: posición física real de cada encabezado, una sola
+                // vez por prevalidación, para las coordenadas de los errores.
+                $mapa = MapaColumnas::desdeHojasCrudas($hojasCrudas);
+
+                $resultado = $this->construirMotor($carga, $mapa, EstructuraOficialDefinicion::identidad($hojasCrudas))
+                    ->validate($datos, $definicion);
             }
+
+            $resultService->completar($prevalidacionId, $resultado, $inicioMicrotime);
         } catch (ExcelReadException $e) {
-            $estadoPendiente = $cargaService->buscarEstadoPorNombre('Pendiente');
-            $cargaService->actualizarEstado($cargaId, $estadoPendiente['id']);
+            // Incluye ExcelLimiteException (LIB-C): mensaje redactado para el usuario.
+            $cerrada = true;
+            $this->cerrarConErrorTecnico($cargaId, $prevalidacionId, $carga, $e->getMessage(), $e, (int) $user['id']);
+            redirect('/cargas/' . $cargaId . '/prevalidacion');
 
-            $resultService->registrarErrorTecnico($prevalidacionId, $e->getMessage());
-            $this->registrarErrorTecnicoEnLog($cargaId, $e);
+            return;
+        } catch (ReferenciaNoDisponible $e) {
+            // INC-004-A: tabla de referencia ausente, vacía o sin consulta posible:
+            // la comprobación no se ejecutó y la carga no se da por validada.
+            $cerrada = true;
+            $this->cerrarConErrorTecnico($cargaId, $prevalidacionId, $carga, $e->getMessage() . ' La carga no se dio por validada; comuníquese con el administrador.', $e, (int) $user['id']);
+            redirect('/cargas/' . $cargaId . '/prevalidacion');
 
-            ActivityLogger::log((int) $user['id'], 'prevalidacion_error_tecnico', 'cargas', $cargaId);
-            PruebaLoggerService::error('prevalidacion', 'ejecutar.error_tecnico', [
-                'carga_id' => $cargaId,
-                'prevalidacion_id' => $prevalidacionId,
-                'usuario_id' => (int) $user['id'],
-                'mensaje' => $e->getMessage(),
-            ]);
+            return;
+        } catch (MaestroParticipantesNoDisponible $e) {
+            // INC-003-A: fallo de conexión o de consulta al maestro de Participantes.
+            $cerrada = true;
+            $this->cerrarConErrorTecnico($cargaId, $prevalidacionId, $carga, self::MENSAJE_MAESTRO_NO_DISPONIBLE, $e, (int) $user['id']);
+            redirect('/cargas/' . $cargaId . '/prevalidacion');
 
-            (new MensajeService())->enviarDelSistema(
-                (int) $carga['user_id'],
-                'Error técnico en la prevalidación',
-                'Se produjo un error técnico al prevalidar el archivo "'
-                . $carga['nombre_archivo_original'] . '": ' . $e->getMessage()
-                . '. Puede intentar prevalidar de nuevo o comunicarse con el administrador.'
-            );
-
+            return;
+        } catch (\Throwable $e) {
+            // LIB-C (PER-002): cualquier otro fallo deja la ejecución cerrada; al
+            // usuario solo se le muestra un mensaje genérico (sin rutas ni trazas).
+            $cerrada = true;
+            $this->cerrarConErrorTecnico($cargaId, $prevalidacionId, $carga, self::MENSAJE_ERROR_INTERNO, $e, (int) $user['id']);
             redirect('/cargas/' . $cargaId . '/prevalidacion');
 
             return;
         }
 
-        $resultService->completar($prevalidacionId, $resultado, $inicioMicrotime);
-
         $nombreEstadoFinal = $resultado->isValid() ? 'Prevalidada' : 'Con errores';
         $estadoFinal = $cargaService->buscarEstadoPorNombre($nombreEstadoFinal);
         $cargaService->actualizarEstado($cargaId, $estadoFinal['id']);
+        $cerrada = true;
 
         ActivityLogger::log((int) $user['id'], 'prevalidacion_finalizada', 'cargas', $cargaId);
         PruebaLoggerService::info('prevalidacion', 'ejecutar.finalizada', [
@@ -325,11 +414,31 @@ class PrevalidacionController extends Controller
         $resolucion = DefinicionesPorPlantilla::resolverParaPrevalidar(
             $carga['plantilla_slug'],
             (string) $carga['plantilla_nombre'],
-            $carga['plantilla_archivo_path'] ?? null
+            $carga['plantilla_archivo_path'] ?? null,
+            $carga['modulo_slug'] ?? null
         );
         $origenDefinicion = $resolucion['origen'];
         $tieneValidacionTransversalActiva = $resolucion['definicion'] !== null
             && TransversalParticipantesSaneador::tieneValidacionActiva($resolucion['definicion']);
+
+        // INC-003-A: el aviso describe lo que realmente se ejecutó. Un resultado
+        // de un motor anterior a 1.1.0 no incluyó la validación transversal de
+        // las plantillas oficiales aunque hoy aplique; uno con error técnico no
+        // terminó ninguna comprobación.
+        $comprobacionesTransversales = [];
+        $transversalSinReejecutar = false;
+
+        if ($tieneValidacionTransversalActiva) {
+            $motorConTransversal = version_compare(
+                (string) ($prevalidacion['version_motor'] ?? '0'),
+                TransversalParticipantesDocumental::DESDE_VERSION_MOTOR,
+                '>='
+            );
+            $transversalSinReejecutar = !$motorConTransversal && ($resolucion['origen'] ?? null) === 'auto';
+            $comprobacionesTransversales = $prevalidacion['estado'] === 'COMPLETADA' && !$transversalSinReejecutar
+                ? TransversalParticipantesDocumental::resumen($resolucion['definicion'])
+                : [];
+        }
 
         $this->view('prevalidacion.resultado', [
             'carga' => $carga,
@@ -337,6 +446,8 @@ class PrevalidacionController extends Controller
             'detalles' => $detalles,
             'origenDefinicion' => $origenDefinicion,
             'tieneValidacionTransversalActiva' => $tieneValidacionTransversalActiva,
+            'comprobacionesTransversales' => $comprobacionesTransversales,
+            'transversalSinReejecutar' => $transversalSinReejecutar,
         ]);
     }
 
@@ -382,6 +493,10 @@ class PrevalidacionController extends Controller
      */
     public function descargarAnotado(string $cargaId, ?string $prevalidacionId = null): void
     {
+        // LIB-C (PER-002): ningún aviso técnico puede mezclarse con el archivo ni
+        // dejar una respuesta 200 con un error; un fallo fatal responde 500.
+        ini_set('display_errors', '0');
+
         require_permission('prevalidacion.ver');
 
         $cargaIdInt = (int) $cargaId;
@@ -439,6 +554,19 @@ class PrevalidacionController extends Controller
 
         try {
             (new ExcelAnnotator())->anotar($rutaOriginal, $detalles, $rutaDestino);
+        } catch (ExcelLimiteException $e) {
+            // LIB-C (PER-001): rechazo controlado, sin intentar cargar el libro.
+            PruebaLoggerService::info('prevalidacion', 'descarga_anotado.limite', [
+                'carga_id' => $cargaIdInt,
+                'prevalidacion_id' => (int) $prevalidacion['id'],
+            ]);
+
+            http_response_code(422);
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo 'No es posible generar el archivo con los errores marcados: ' . rtrim($e->getMessage(), '.')
+                . '. El detalle de los hallazgos sigue disponible en la página del resultado.';
+
+            return;
         } catch (\Throwable $e) {
             PruebaLoggerService::error('prevalidacion', 'descarga_anotado.fallo_generacion', [
                 'carga_id' => $cargaIdInt,
@@ -463,10 +591,23 @@ class PrevalidacionController extends Controller
             ob_end_clean();
         }
 
-        $nombreDescarga = $this->nombreDescargaAnotado((string) $carga['nombre_archivo_original']);
+        $nombreDescarga = $this->nombreDescargaAnotado(
+            (string) $carga['nombre_archivo_original'],
+            (int) ($prevalidacion['total_errores'] ?? 0),
+            (int) ($prevalidacion['total_advertencias'] ?? 0)
+        );
+
+        $bytes = is_file($rutaDestino) ? filesize($rutaDestino) : false;
+
+        if ($bytes === false || $bytes === 0) {
+            http_response_code(500);
+            echo 'No fue posible generar el archivo con los errores marcados.';
+
+            return;
+        }
 
         header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        header('Content-Length: ' . (string) filesize($rutaDestino));
+        header('Content-Length: ' . (string) $bytes);
         header('Content-Disposition: attachment; filename="' . $nombreDescarga . '"');
         header('X-Content-Type-Options: nosniff');
         header('Cache-Control: no-store');
@@ -475,7 +616,12 @@ class PrevalidacionController extends Controller
         exit;
     }
 
-    private function nombreDescargaAnotado(string $nombreOriginal): string
+    /**
+     * Sprint 6.1: el sufijo refleja los contadores persistidos. Solo
+     * advertencias: `_con_advertencias`; con algún error, o sin hallazgos
+     * (comportamiento anterior), `_con_errores`.
+     */
+    private function nombreDescargaAnotado(string $nombreOriginal, int $totalErrores = 0, int $totalAdvertencias = 0): string
     {
         $nombre = basename($nombreOriginal);
         $extension = pathinfo($nombre, PATHINFO_EXTENSION);
@@ -483,31 +629,42 @@ class PrevalidacionController extends Controller
 
         $baseSeguro = preg_replace('/[^A-Za-z0-9._-]/', '_', $base);
         $baseSeguro = $baseSeguro !== null && $baseSeguro !== '' ? $baseSeguro : 'archivo';
+        $sufijo = $totalErrores === 0 && $totalAdvertencias > 0 ? '_con_advertencias.' : '_con_errores.';
 
-        return $baseSeguro . '_con_errores.' . ($extension !== '' ? $extension : 'xlsx');
+        return $baseSeguro . $sufijo . ($extension !== '' ? $extension : 'xlsx');
     }
 
     /**
      * @param array<string, mixed> $carga resultado de
      *        `CargaService::encontrarConDetalle()`, ya con `periodo_anio`/
      *        `periodo_semestre` resueltos (ver ese método).
+     * @param MapaColumnas|null $mapa Sprint 3D: coordenadas físicas reales; opcional
+     *        (sin él, los validadores conservan su comportamiento anterior).
+     * @param array<string, mixed>|null $identidad INC-001: identidad declarada en la hoja INFO del archivo cargado.
      */
-    private function construirMotor(array $carga): PrevalidationEngine
+    private function construirMotor(array $carga, ?MapaColumnas $mapa = null, ?array $identidad = null): PrevalidationEngine
     {
+        $periodoAnio = isset($carga['periodo_anio']) ? (int) $carga['periodo_anio'] : null;
+        $periodoSemestre = isset($carga['periodo_semestre']) ? (int) $carga['periodo_semestre'] : null;
+        // INC-003-A: una sola lectura del maestro, limitada a la institución de
+        // la carga y a los registros globales, compartida por los dos validadores.
+        $maestro = new MaestroParticipantesConsulta(isset($carga['institucion_id']) ? (int) $carga['institucion_id'] : null);
+
         return (new PrevalidationEngine())
-            ->addValidator(new StructureValidator())
-            ->addValidator(new StrictStructureValidator())
+            ->addValidator(new StructureValidator($mapa, $identidad))
+            ->addValidator(new StrictStructureValidator($mapa))
             ->addValidator(new RepeatedHeaderRowValidator())
-            ->addValidator(new CompletenessValidator())
-            ->addValidator(new FormatValidator())
+            ->addValidator(new CompletenessValidator($mapa, $periodoAnio, $periodoSemestre))
+            ->addValidator(new FormatValidator($mapa))
             ->addValidator(new UniqueCodeValidator())
             ->addValidator(new ConsistencyValidator())
-            ->addValidator(new ParticipantesValidator())
-            ->addValidator(new ParticipanteDatosValidator())
-            ->addValidator(new PeriodoValidator(
-                isset($carga['periodo_anio']) ? (int) $carga['periodo_anio'] : null,
-                isset($carga['periodo_semestre']) ? (int) $carga['periodo_semestre'] : null,
-            ));
+            ->addValidator(new CampoCondicionalValidator($mapa))
+            ->addValidator(new ParticipantesValidator($maestro, $mapa))
+            ->addValidator(new ParticipanteDatosValidator($maestro, $mapa))
+            ->addValidator(new PeriodoValidator($periodoAnio, $periodoSemestre, $mapa))
+            // Sprint 6.1: advertencias no bloqueantes (addWarning); al final,
+            // sin efecto sobre los errores de los validadores anteriores.
+            ->addValidator(new AdvertenciaDocumentalValidator());
     }
 
     /**
@@ -526,11 +683,57 @@ class PrevalidacionController extends Controller
         return (new AuthorizationService())->estaAutorizadoParaCarga($userId, $carga);
     }
 
+    /**
+     * LIB-C (PER-002): cierre único de una ejecución fallida, con los estados
+     * existentes: carga «Pendiente» y prevalidación ERROR_TECNICO. Al usuario
+     * llega `$mensajeUsuario`; el detalle técnico va solo al registro.
+     *
+     * @param array<string,mixed>|null $carga null desde la protección de cierre (sin mensajería)
+     */
+    private function cerrarConErrorTecnico(
+        int $cargaId,
+        int $prevalidacionId,
+        ?array $carga,
+        string $mensajeUsuario,
+        \Throwable $e,
+        ?int $usuarioId = null
+    ): void {
+        $cargaService = new CargaService();
+        $estadoPendiente = $cargaService->buscarEstadoPorNombre('Pendiente');
+        $cargaService->actualizarEstado($cargaId, $estadoPendiente['id']);
+
+        (new PrevalidationResultService())->registrarErrorTecnico($prevalidacionId, $mensajeUsuario);
+        $this->registrarErrorTecnicoEnLog($cargaId, $e);
+
+        if ($usuarioId !== null) {
+            ActivityLogger::log($usuarioId, 'prevalidacion_error_tecnico', 'cargas', $cargaId);
+        }
+
+        PruebaLoggerService::error('prevalidacion', 'ejecutar.error_tecnico', [
+            'carga_id' => $cargaId,
+            'prevalidacion_id' => $prevalidacionId,
+            'usuario_id' => $usuarioId,
+            'clase' => $e::class,
+            'mensaje' => $mensajeUsuario,
+        ]);
+
+        if ($carga !== null) {
+            (new MensajeService())->enviarDelSistema(
+                (int) $carga['user_id'],
+                'Error técnico en la prevalidación',
+                'Se produjo un error técnico al prevalidar el archivo "'
+                . $carga['nombre_archivo_original'] . '": ' . rtrim($mensajeUsuario, '.')
+                . '. Puede intentar prevalidar de nuevo o comunicarse con el administrador.'
+            );
+        }
+    }
+
     private function registrarErrorTecnicoEnLog(int $cargaId, \Throwable $e): void
     {
         $entry = sprintf(
-            "[%s] ExcelReadException (carga %d): %s\n",
+            "[%s] %s (carga %d): %s\n",
             date('Y-m-d H:i:s'),
+            $e::class,
             $cargaId,
             $e->getMessage()
         );

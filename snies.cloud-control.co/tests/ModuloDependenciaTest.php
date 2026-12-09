@@ -40,6 +40,16 @@ class ModuloDependenciaTest extends TestCase
 
     private int $dependenciaAjenaId = 0;
 
+    /**
+     * LIB-C: instantánea `id => dependencia_id` de los módulos existentes,
+     * tomada UNA sola vez antes de la primera prueba de esta clase (las
+     * pruebas que crean/actualizan módulos se ejecutan antes de la
+     * comprobación B.6 y eliminan lo que crean en tearDown()).
+     *
+     * @var array<int, int|null>|null
+     */
+    private static ?array $instantaneaModulos = null;
+
     protected function setUp(): void
     {
         if (!in_array('mysql', PDO::getAvailableDrivers(), true)) {
@@ -53,6 +63,8 @@ class ModuloDependenciaTest extends TestCase
         } catch (\Throwable $e) {
             self::markTestSkipped('Requiere MariaDB en ejecución: ' . $e->getMessage());
         }
+
+        self::$instantaneaModulos ??= $this->dependenciasDeModulos();
 
         $this->institucionId = (int) $this->columnaUnica('SELECT id FROM instituciones LIMIT 1');
         $this->dependenciaId = (int) $this->columnaUnica(
@@ -267,20 +279,60 @@ class ModuloDependenciaTest extends TestCase
 
     // ===================== Integridad de datos reales / esquema =====================
 
-    /** B.6 del encargo: nunca se inventa una dependencia para un módulo ya existente. */
+    /**
+     * B.6 del encargo: nunca se inventa (ni se altera o pierde) la dependencia
+     * de un módulo ya existente. LIB-C: se compara contra la instantánea
+     * tomada antes de la primera prueba de la clase, en lugar de exigir NULL
+     * (los módulos reales ya tienen dependencias asignadas legítimamente).
+     */
     public function test_modulos_no_creados_por_esta_prueba_conservan_dependencia_nula(): void
     {
-        $idsPropios = array_values(array_map(
-            static fn (array $fila): int => (int) $fila['id'],
-            array_filter($this->creados, static fn (array $fila): bool => $fila['tabla'] === 'modulos')
-        ));
+        self::assertNotNull(self::$instantaneaModulos);
 
-        $marcadores = $idsPropios === [] ? '' : ('AND id NOT IN (' . implode(',', $idsPropios) . ')');
-        $total = (int) $this->pdo->query(
-            "SELECT COUNT(*) FROM modulos WHERE dependencia_id IS NOT NULL {$marcadores}"
-        )->fetchColumn();
+        $cambios = self::cambiosDeDependencia(self::$instantaneaModulos, $this->dependenciasDeModulos());
 
-        self::assertSame(0, $total, 'Ningún módulo preexistente debió recibir una dependencia inventada.');
+        self::assertSame([], $cambios, 'Ningún módulo preexistente debió recibir, cambiar ni perder su dependencia.');
+    }
+
+    /** LIB-C: la comprobación B.6 sigue detectando cambios incorrectos (datos sintéticos en memoria). */
+    public function test_la_comprobacion_b6_detecta_dependencias_inventadas_cambiadas_o_perdidas(): void
+    {
+        $antes = [1 => null, 2 => 10, 3 => 20];
+
+        self::assertSame([], self::cambiosDeDependencia($antes, $antes));
+        self::assertSame(['1: null -> 99'], self::cambiosDeDependencia($antes, [1 => 99, 2 => 10, 3 => 20]), 'Dependencia inventada.');
+        self::assertSame(['2: 10 -> 11'], self::cambiosDeDependencia($antes, [1 => null, 2 => 11, 3 => 20]), 'Dependencia cambiada.');
+        self::assertSame(['3: 20 -> null'], self::cambiosDeDependencia($antes, [1 => null, 2 => 10, 3 => null]), 'Dependencia perdida.');
+        self::assertSame(['3: eliminado'], self::cambiosDeDependencia($antes, [1 => null, 2 => 10]), 'Módulo preexistente eliminado.');
+        self::assertSame([], self::cambiosDeDependencia($antes, $antes + [4 => 30]), 'Un módulo nuevo no es un cambio de los preexistentes.');
+    }
+
+    /** @return array<int, int|null> id => dependencia_id */
+    private function dependenciasDeModulos(): array
+    {
+        $filas = $this->pdo->query('SELECT id, dependencia_id FROM modulos ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR);
+
+        return array_map(static fn ($v) => $v === null ? null : (int) $v, $filas);
+    }
+
+    /**
+     * @param array<int, int|null> $antes
+     * @param array<int, int|null> $despues
+     * @return list<string>
+     */
+    private static function cambiosDeDependencia(array $antes, array $despues): array
+    {
+        $cambios = [];
+
+        foreach ($antes as $id => $dependencia) {
+            if (!array_key_exists($id, $despues)) {
+                $cambios[] = "{$id}: eliminado";
+            } elseif ($despues[$id] !== $dependencia) {
+                $cambios[] = $id . ': ' . ($dependencia ?? 'null') . ' -> ' . ($despues[$id] ?? 'null');
+            }
+        }
+
+        return $cambios;
     }
 
     /** B.7 del encargo: el cambio de esquema no debe permitir perder la referencia de forma silenciosa. */

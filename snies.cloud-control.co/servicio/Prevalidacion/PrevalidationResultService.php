@@ -13,7 +13,17 @@ use Nucleo\Database;
  */
 class PrevalidationResultService
 {
-    private const VERSION_MOTOR = '1.0.0';
+    // INC-003: 1.1.0 incorpora la validación transversal en las plantillas oficiales
+    // (TransversalParticipantesDocumental::DESDE_VERSION_MOTOR) y la condición de INC-003-B.
+    // INC-004: 1.2.0 incorpora el dominio CINE desde la tabla de referencia, el valor real de
+    // los números nativos y el formato estricto de fechas. Cada prevalidación guarda la versión
+    // con la que se ejecutó; las anteriores conservan la suya (sin migración).
+    // INC-007: 1.2.1 incorpora la financiación nacional condicional de la movilidad hacia
+    // Colombia (2618, 2620, 2622), el dominio documental 1..22 de ID_FUENTE_NACIONAL_INVESTIG
+    // (8 hojas) y la comparación del nombre de INFO sin mayúsculas/minúsculas.
+    // INC-009: 1.2.2 admite día y mes con uno o dos dígitos (año con cuatro) en fechas de texto
+    // y en el formato de celda de las fechas nativas; rechaza el año 0000.
+    private const VERSION_MOTOR = '1.2.2';
 
     /**
      * Crea el registro inicial de una ejecución, en estado EN_PROCESO.

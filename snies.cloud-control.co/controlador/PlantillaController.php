@@ -74,7 +74,7 @@ class PlantillaController extends Controller
         // también pura y sin E/S.
         foreach ($plantillas as &$plantilla) {
             $plantilla['tiene_archivo_activo'] = ((int) $plantilla['versiones_activas_con_archivo']) > 0;
-            $plantilla['tiene_validacion_transversal_activa'] = DefinicionesPorPlantilla::tieneValidacionTransversalActiva($plantilla['slug']);
+            $plantilla['tiene_validacion_transversal_activa'] = DefinicionesPorPlantilla::tieneValidacionTransversalActiva($plantilla['slug'], $plantilla['nombre']);
         }
         unset($plantilla);
 

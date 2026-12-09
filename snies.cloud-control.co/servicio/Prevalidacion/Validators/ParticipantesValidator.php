@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Servicio\Prevalidacion\Validators;
 
-use Nucleo\Database;
+use Servicio\Participantes\MaestroParticipantesConsulta;
+use Servicio\Prevalidacion\Excel\MapaColumnas;
 use Servicio\Prevalidacion\PrevalidationResult;
+use Servicio\Prevalidacion\TransversalParticipantesDocumental;
 use Servicio\Prevalidacion\ValidationError;
 
 /**
@@ -26,16 +28,29 @@ use Servicio\Prevalidacion\ValidationError;
  * `$definition['sheets']` igual que los demás validadores (StructureValidator,
  * CompletenessValidator, ConsistencyValidator), así que funciona para
  * cualquier plantilla cuya definición use esta propiedad, sin cambios aquí.
+ *
+ * INC-003-A:
+ * - La lectura del maestro la hace `MaestroParticipantesConsulta` (lotes,
+ *   alcance de la institución de la carga + globales, normalización),
+ *   compartida con `ParticipanteDatosValidator`.
+ * - `participante_modo => 'si_existe'` (modo 2): no se exige que el documento
+ *   exista; la comparación de nombres la hace `ParticipanteDatosValidator`.
+ * - Maestro sin registros en el alcance: un único error
+ *   `PARTICIPANTES_MAESTRO_VACIO` por columna, en lugar de dar cada documento
+ *   por inexistente (o por válido).
+ * - Coordenada física del error (`$mapa`), como el resto de validadores.
+ * - Un documento que ya supera la longitud máxima de su columna lo reporta
+ *   FormatValidator (contada sin espacios); no se busca en el maestro, para
+ *   no generar dos errores por una única causa.
  */
 class ParticipantesValidator implements ValidatorInterface
 {
-    private const CAMPO_POR_REF = [
-        'num_documento' => 'num_documento',
-        'id_participante' => 'id_participante',
-    ];
+    private readonly MaestroParticipantesConsulta $maestro;
 
-    /** @var array<string, bool> Memoria de esta ejecución: "campo:valor" => existe. */
-    private array $cache = [];
+    public function __construct(?MaestroParticipantesConsulta $maestro = null, private readonly ?MapaColumnas $mapa = null)
+    {
+        $this->maestro = $maestro ?? new MaestroParticipantesConsulta();
+    }
 
     public function validate(array $data, array $definition, PrevalidationResult $result): void
     {
@@ -50,29 +65,70 @@ class ParticipantesValidator implements ValidatorInterface
                 $columnName = $columnDefinition['name'] ?? null;
                 $ref = $columnDefinition['participante_ref'] ?? null;
 
-                if ($columnName === null || $ref === null || !isset(self::CAMPO_POR_REF[$ref])) {
+                if ($columnName === null || !in_array($ref, ['num_documento', 'id_participante'], true)) {
                     continue;
                 }
 
-                $this->validarColumna($data[$sheetName], $sheetName, $columnName, self::CAMPO_POR_REF[$ref], $result);
+                $this->validarColumna(
+                    $data[$sheetName],
+                    $sheetName,
+                    $columnName,
+                    $ref,
+                    isset($columnDefinition['max_length']) ? (int) $columnDefinition['max_length'] : null,
+                    ($columnDefinition['participante_modo'] ?? null) === TransversalParticipantesDocumental::MODO_SI_EXISTE,
+                    $result
+                );
             }
         }
     }
 
-    private function validarColumna(array $filas, string $sheetName, string $columnName, string $campo, PrevalidationResult $result): void
+    private function validarColumna(array $filas, string $sheetName, string $columnName, string $ref, ?int $maxLength, bool $soloSiExiste, PrevalidationResult $result): void
     {
-        foreach ($filas as $index => $fila) {
-            $valorCrudo = $fila[$columnName] ?? null;
-            $valor = $this->normalizar($valorCrudo);
+        // Un valor vacío es responsabilidad de CompletenessValidator, y uno que
+        // supera la longitud máxima, de FormatValidator.
+        $conValor = array_filter($filas, static function ($fila) use ($columnName, $maxLength): bool {
+            $documento = MaestroParticipantesConsulta::normalizarDocumento($fila[$columnName] ?? null);
 
-            // Un valor vacío es responsabilidad de CompletenessValidator,
-            // no de este validador (mismo criterio que ConsistencyValidator
-            // usa para sus propias claves — ver buildKey()).
-            if ($valor === null) {
-                continue;
-            }
+            return $documento !== null && ($maxLength === null || mb_strlen($documento) <= $maxLength);
+        });
 
-            if ($this->existeEnParticipantes($campo, $valor)) {
+        if ($conValor === []) {
+            return;
+        }
+
+        if ($this->maestro->maestroVacio()) {
+            $result->addError(new ValidationError(
+                code: 'PARTICIPANTES_MAESTRO_VACIO',
+                category: 'participante',
+                severity: 'error',
+                sheet: $sheetName,
+                row: 1,
+                column: $columnName,
+                value: null,
+                message: "No fue posible comprobar {$columnName} contra el maestro de Participantes: el maestro no tiene registros disponibles "
+                    . 'para la institución de esta carga. Ningún documento se dio por válido ni por inexistente; '
+                    . 'se debe cargar el maestro de Participantes antes de prevalidar.',
+                cell: $this->mapa?->celda($sheetName, $columnName, 1),
+            ));
+
+            return;
+        }
+
+        if ($soloSiExiste) {
+            return;
+        }
+
+        if ($ref === 'num_documento') {
+            $this->maestro->cargarDocumentos(array_map(static fn ($fila) => $fila[$columnName] ?? null, $conValor));
+        }
+
+        foreach ($conValor as $index => $fila) {
+            $valorCrudo = $fila[$columnName];
+            $existe = $ref === 'num_documento'
+                ? $this->maestro->existeDocumento($valorCrudo)
+                : $this->maestro->existeIdParticipante($valorCrudo);
+
+            if ($existe) {
                 continue;
             }
 
@@ -84,35 +140,9 @@ class ParticipantesValidator implements ValidatorInterface
                 row: $index + 2,
                 column: $columnName,
                 value: $valorCrudo,
-                message: "El valor de {$columnName} no se encontró en el maestro de Participantes."
+                message: "El valor de {$columnName} no se encontró en el maestro de Participantes.",
+                cell: $this->mapa?->celda($sheetName, $columnName, $index + 2),
             ));
         }
-    }
-
-    private function normalizar(mixed $valor): ?string
-    {
-        if ($valor === null) {
-            return null;
-        }
-
-        $texto = trim((string) $valor);
-
-        return $texto === '' ? null : $texto;
-    }
-
-    private function existeEnParticipantes(string $campo, string $valor): bool
-    {
-        $clave = $campo . ':' . $valor;
-
-        if (isset($this->cache[$clave])) {
-            return $this->cache[$clave];
-        }
-
-        $stmt = Database::getConnection()->prepare(
-            "SELECT 1 FROM participantes WHERE {$campo} = :valor LIMIT 1"
-        );
-        $stmt->execute(['valor' => $valor]);
-
-        return $this->cache[$clave] = ($stmt->fetchColumn() !== false);
     }
 }

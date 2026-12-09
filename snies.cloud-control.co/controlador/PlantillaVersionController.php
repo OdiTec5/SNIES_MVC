@@ -11,6 +11,9 @@ use Servicio\ActivityLogger;
 use Servicio\AuthorizationService;
 use Servicio\AuthService;
 use Servicio\FileStorageService;
+use Servicio\Prevalidacion\EstructuraOficialDefinicion;
+use Servicio\Prevalidacion\Excel\ExcelReadException;
+use Servicio\Prevalidacion\Excel\ExcelReader;
 
 class PlantillaVersionController extends Controller
 {
@@ -104,6 +107,15 @@ class PlantillaVersionController extends Controller
                 $storage->delete($archivoMeta['archivo_path']);
                 $errores['archivo'] = 'Este archivo ya fue cargado como la versión "'
                     . $duplicado['version'] . '" de esta plantilla.';
+            }
+        }
+
+        if ($errores === [] && $archivoMeta !== null) {
+            $problema = $this->problemaDeArchivoOficial($archivoMeta['archivo_path'], $plantilla);
+
+            if ($problema !== null) {
+                $storage->delete($archivoMeta['archivo_path']);
+                $errores['archivo'] = $problema;
             }
         }
 
@@ -221,6 +233,17 @@ class PlantillaVersionController extends Controller
             $errores['fecha_publicacion'] = 'La fecha de publicación no es válida.';
         }
 
+        // INC-001: publicar (activar) exige que el archivo sea de esta plantilla.
+        $problema = $activa === 1 && (int) $version['activa'] !== 1 && $version['archivo_path'] !== null
+            ? $this->problemaDeArchivoOficial($version['archivo_path'], $plantilla)
+            : null;
+
+        if ($problema !== null) {
+            $this->mostrarProblemaDePublicacion($plantilla, $version, $problema);
+
+            return;
+        }
+
         if ($errores !== []) {
             $this->view('plantilla_versiones.form', [
                 'plantilla' => $plantilla,
@@ -292,6 +315,19 @@ class PlantillaVersionController extends Controller
         }
 
         $activarla = (int) $version['activa'] !== 1;
+
+        // INC-001: publicar (activar) exige que el archivo sea de esta plantilla.
+        if ($activarla && $version['archivo_path'] !== null) {
+            $plantilla = $this->buscarPlantilla((int) $version['plantilla_id']);
+            $problema = $this->problemaDeArchivoOficial($version['archivo_path'], $plantilla);
+
+            if ($problema !== null) {
+                $this->mostrarProblemaDePublicacion($plantilla, $version, $problema);
+
+                return;
+            }
+        }
+
         $pdo = Database::getConnection();
 
         $pdo->beginTransaction();
@@ -467,6 +503,51 @@ class PlantillaVersionController extends Controller
 
         readfile($absolutePath);
         exit;
+    }
+
+    /**
+     * INC-001: mismo criterio que usa la prevalidación para aceptar un
+     * archivo oficial (`EstructuraOficialDefinicion`), antes de registrarlo o
+     * publicarlo. Devuelve el mensaje para el administrador, o null si es válido.
+     *
+     * @param array<string,mixed> $plantilla
+     */
+    private function problemaDeArchivoOficial(string $archivoPath, array $plantilla): ?string
+    {
+        try {
+            $hojasCrudas = (new ExcelReader())->read((new FileStorageService())->absolutePath($archivoPath));
+        } catch (ExcelReadException) {
+            return 'No fue posible leer el archivo Excel oficial.';
+        }
+
+        $motivo = EstructuraOficialDefinicion::motivoOficialInvalido(
+            $hojasCrudas,
+            (string) $plantilla['nombre'],
+            $plantilla['slug'] ?? null
+        );
+        $identidad = EstructuraOficialDefinicion::identidad($hojasCrudas);
+
+        return match ($motivo) {
+            null => null,
+            EstructuraOficialDefinicion::MOTIVO_INFO => 'El archivo no conserva la hoja INFO oficial con el nombre y '
+                . 'el código de la plantilla.',
+            EstructuraOficialDefinicion::MOTIVO_IDENTIDAD => 'El archivo corresponde a la plantilla "'
+                . $identidad['nombre'] . '" (código ' . $identidad['codigo'] . ') y no a "' . $plantilla['nombre'] . '".',
+            default => 'El archivo no tiene hojas de datos, o alguna no tiene encabezados en su primera fila.',
+        };
+    }
+
+    /**
+     * @param array<string,mixed> $plantilla
+     * @param array<string,mixed> $version
+     */
+    private function mostrarProblemaDePublicacion(array $plantilla, array $version, string $problema): void
+    {
+        $this->view('plantilla_versiones.index', [
+            'plantilla' => $plantilla,
+            'versiones' => $this->versionesDePlantilla((int) $version['plantilla_id']),
+            'errorEliminacion' => 'No es posible publicar la versión "' . $version['version'] . '". ' . $problema,
+        ]);
     }
 
     private function nombreDescargaSeguro(string $nombre): string

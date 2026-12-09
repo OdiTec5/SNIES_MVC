@@ -91,6 +91,8 @@ class EstadoVisualValidacionTransversalTest extends TestCase
                 'periodo_nombre' => '2026-1',
             ],
             'prevalidacion' => [
+                // LIB-C (SEG-004): la vista enlaza la descarga de ESTA ejecución por su id.
+                'id' => 1,
                 'estado' => 'COMPLETADA',
                 'total_errores' => 0,
                 'total_advertencias' => 0,

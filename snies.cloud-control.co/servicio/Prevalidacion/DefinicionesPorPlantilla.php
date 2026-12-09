@@ -11,6 +11,8 @@ use Servicio\Prevalidacion\Definiciones\ParticipanteIncorporacionDemoTemplate;
 use Servicio\Prevalidacion\Definiciones\ParticipanteMaestroSinIdDemoTemplate;
 use Servicio\Prevalidacion\Definiciones\ParticipantesRefDemoTemplate;
 use Servicio\Prevalidacion\Definiciones\RelacionInscritosTemplate;
+use Servicio\Prevalidacion\Excel\ExcelReadException;
+use Servicio\Prevalidacion\Excel\ExcelReader;
 
 /**
  * SOLUCIÓN TEMPORAL: mapa en PHP de slug de plantilla -> definición de
@@ -70,6 +72,18 @@ class DefinicionesPorPlantilla
         'participante-maestro-sin-id-ref-demo' => [ParticipanteMaestroSinIdDemoTemplate::class, 'get'],
     ];
 
+    /**
+     * Entradas técnicas de demostración: no son plantillas oficiales del
+     * catálogo, así que no se les exige la estructura oficial (INC-001).
+     */
+    private const DEMOS = [
+        'participantes-ref-demo',
+        'participante-incorporacion-demo',
+        'participante-datos-ref-demo',
+        'participante-casos-parciales-ref-demo',
+        'participante-maestro-sin-id-ref-demo',
+    ];
+
     public static function paraSlug(?string $slug): ?array
     {
         if ($slug === null || !isset(self::MAPA[$slug])) {
@@ -94,16 +108,21 @@ class DefinicionesPorPlantilla
      * nunca los deriva — ver su docblock), así que una plantilla sin
      * entrada en `MAPA` nunca puede tener la validación transversal
      * activa, y no hace falta abrir su archivo Excel real para saberlo.
-     * Si en el futuro `AutoDefinicionService` llegara a derivar estas
-     * claves, este método debe revisarse — hoy sería incorrecto asumir
-     * que una plantilla sin definición curada automáticamente la tiene.
+     * INC-003-A: `AutoDefinicionService` ya declara estas claves para las
+     * hojas de `TransversalParticipantesDocumental`; sin abrir el archivo,
+     * una plantilla sin definición curada está activa si figura en esa
+     * declaración (por slug o, si no tiene slug, por nombre) y no está
+     * excluida por el saneador.
      */
-    public static function tieneValidacionTransversalActiva(?string $slug): bool
+    public static function tieneValidacionTransversalActiva(?string $slug, ?string $nombre = null): bool
     {
         $curada = self::paraSlug($slug);
 
         if ($curada === null) {
-            return false;
+            $clave = $slug !== null && $slug !== '' ? $slug : $nombre;
+
+            return !TransversalParticipantesSaneador::estaExcluida($slug)
+                && TransversalParticipantesDocumental::tienePlantilla($clave);
         }
 
         return TransversalParticipantesSaneador::tieneValidacionActiva(
@@ -127,27 +146,106 @@ class DefinicionesPorPlantilla
      * únicamente en el momento real de ejecutar una prevalidación
      * (`PrevalidacionController::ejecutar()`), nunca desde un listado.
      *
-     * @return array{definicion: ?array, origen: 'curada'|'auto'|'ninguna'}
+     * Sprint 3B: tras el saneador, la definición (curada o automática) pasa
+     * por `ReglasNegocioDefinicion::aplicar()`, que declara las reglas de
+     * periodo, convenio y financiación internacional. `$moduloSlug` es
+     * opcional para conservar las llamadas existentes: sin él solo se
+     * aplica la regla de periodo (que no depende del módulo); las reglas
+     * de convenio y financiación exigen conocer el módulo de la plantilla.
+     *
+     * INC-001: por último, `EstructuraOficialDefinicion::marcar()` declara qué
+     * hojas y encabezados deben existir. Si hay archivo oficial, se lee una
+     * sola vez y debe ser una referencia válida de ESTA plantilla (hojas con
+     * encabezados, INFO e identidad); si no lo es, no hay definición
+     * (`origen` 'invalida' y su `motivo`): nunca se prevalida contra una
+     * estructura incompleta o ajena. 'ninguna' queda para la plantilla sin
+     * archivo oficial asociado.
+     *
+     * @return array{definicion: ?array, origen: 'curada'|'auto'|'ninguna'|'invalida', motivo: ?string}
      */
     public static function resolverParaPrevalidar(
         ?string $slug,
         string $nombrePlantilla,
-        ?string $archivoOficialPathRelativo
+        ?string $archivoOficialPathRelativo,
+        ?string $moduloSlug = null
     ): array {
         $curada = self::paraSlug($slug);
 
-        if ($curada !== null) {
-            return ['definicion' => TransversalParticipantesSaneador::sanear($curada, $slug), 'origen' => 'curada'];
+        if ($curada !== null && in_array($slug, self::DEMOS, true)) {
+            return self::resuelta(self::conReglas($curada, $slug, $moduloSlug), 'curada');
         }
 
         if ($archivoOficialPathRelativo === null) {
-            return ['definicion' => null, 'origen' => 'ninguna'];
+            return $curada === null
+                ? ['definicion' => null, 'origen' => 'ninguna', 'motivo' => null]
+                : self::resuelta(EstructuraOficialDefinicion::marcar(self::conReglas($curada, $slug, $moduloSlug)), 'curada');
         }
 
-        $auto = (new AutoDefinicionService())->generar(base_path($archivoOficialPathRelativo), $nombrePlantilla, $slug);
+        $archivo = base_path($archivoOficialPathRelativo);
 
-        return $auto !== null
-            ? ['definicion' => TransversalParticipantesSaneador::sanear($auto, $slug), 'origen' => 'auto']
-            : ['definicion' => null, 'origen' => 'ninguna'];
+        try {
+            $hojasCrudas = (new ExcelReader())->read($archivo);
+        } catch (ExcelReadException) {
+            return self::invalida(EstructuraOficialDefinicion::MOTIVO_ARCHIVO);
+        }
+
+        $motivo = EstructuraOficialDefinicion::motivoOficialInvalido($hojasCrudas, $nombrePlantilla, $slug);
+
+        if ($motivo !== null) {
+            return self::invalida($motivo);
+        }
+
+        if ($curada !== null && !EstructuraOficialDefinicion::coincideConOficial($curada, $hojasCrudas)) {
+            return self::invalida(EstructuraOficialDefinicion::MOTIVO_CURADA);
+        }
+
+        $base = $curada ?? (new AutoDefinicionService())->generar($archivo, $nombrePlantilla, $slug, $hojasCrudas);
+
+        if ($base === null) {
+            return self::invalida(EstructuraOficialDefinicion::MOTIVO_ESTRUCTURA);
+        }
+
+        return self::resuelta(
+            EstructuraOficialDefinicion::marcar(
+                self::conReglas($base, $slug, $moduloSlug),
+                EstructuraOficialDefinicion::identidad($hojasCrudas)
+            ),
+            $curada !== null ? 'curada' : 'auto'
+        );
+    }
+
+    private static function conReglas(array $definicion, ?string $slug, ?string $moduloSlug): array
+    {
+        // INC-004-A: columnas que se validan contra una tabla de referencia
+        // registrada (solo la marca; los códigos se cargan al ejecutar).
+        foreach ($definicion['sheets'] ?? [] as $i => $hoja) {
+            foreach ($hoja['columns'] ?? [] as $j => $columna) {
+                $definicion['sheets'][$i]['columns'][$j] = DominiosReferencia::declarar($columna);
+            }
+        }
+
+        // Sprint 6.1: las advertencias documentales van después de las
+        // reglas, porque solo aplican donde la regla local está activa.
+        return AdvertenciasDocumentales::aplicar(
+            ReglasNegocioDefinicion::aplicar(
+                TransversalParticipantesSaneador::sanear($definicion, $slug),
+                $moduloSlug,
+                $slug
+            ),
+            $moduloSlug,
+            $slug
+        );
+    }
+
+    /** @return array{definicion: array, origen: string, motivo: null} */
+    private static function resuelta(array $definicion, string $origen): array
+    {
+        return ['definicion' => $definicion, 'origen' => $origen, 'motivo' => null];
+    }
+
+    /** @return array{definicion: null, origen: 'invalida', motivo: string} */
+    private static function invalida(string $motivo): array
+    {
+        return ['definicion' => null, 'origen' => 'invalida', 'motivo' => $motivo];
     }
 }

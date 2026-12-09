@@ -131,6 +131,13 @@ class DashboardMetricsService
      * través de los módulos en alcance — permite identificar qué
      * dependencias tienen retrasos.
      *
+     * INC-006: el total de cada dependencia son las plantillas activas de
+     * los módulos en alcance cuya dependencia responsable
+     * (`modulos.dependencia_id`) es ella; una dependencia sin módulos
+     * asignados queda en 0 (0 %). El estado de cada plantilla sale de la
+     * carga más reciente hecha por ESA dependencia (las de otra dependencia
+     * no cuentan) y de la prevalidación más reciente de esa carga.
+     *
      * @param list<int> $periodoIds
      * @param list<int>|null $moduloIds
      * @return list<array{dependencia_id:int,dependencia_nombre:string,total_requeridas:int,completadas:int,pendientes:int,con_errores:int,porcentaje:float}>
@@ -186,10 +193,18 @@ class DashboardMetricsService
             . ($cargaIdCorte !== null ? ' AND c.id > ?' : '');
         $condCarga2Sql = preg_replace('/\bc\./', 'c2.', $condCargaSql);
 
+        // INC-006: cada dependencia responde SOLO por las plantillas de los
+        // módulos de los que es responsable (`modulos.dependencia_id`; una
+        // dependencia puede tener varios módulos y cada plantilla pertenece
+        // a un único módulo, así que no hay duplicados). Antes era un
+        // CROSS JOIN con todas las plantillas activas: todas las
+        // dependencias compartían el mismo total global. El acceso
+        // (`usuario_modulo`) es autorización, no responsabilidad de reporte.
         $sql = "SELECT d.id AS dependencia_id, pl.id AS plantilla_id,
                        up.estado AS prevalidacion_estado, up.total_errores
                 FROM dependencias d
-                CROSS JOIN plantillas pl
+                INNER JOIN modulos m ON m.dependencia_id = d.id
+                INNER JOIN plantillas pl ON pl.modulo_id = m.id
                 LEFT JOIN (
                     SELECT c.dependencia_id, pv.plantilla_id, c.id AS carga_id
                     FROM cargas c

@@ -43,13 +43,13 @@
                         <?php elseif (!$plantilla['tiene_validacion_transversal_activa']): ?>
                             <span class="badge badge-info" title="Ejecuta las validaciones generales (estructura, completitud, formato y consistencia). La comparación contra el maestro de Participantes no está activa para esta plantilla (no configurada, no aplicable, o excluida).">Validación general</span>
                         <?php else: ?>
-                            <span class="badge badge-success" title="Ejecuta las validaciones generales y, además, la validación transversal de Participantes (NUM_DOCUMENTO + PRIMER_NOMBRE + PRIMER_APELLIDO contra el maestro de Participantes).">Validación general + Participantes</span>
+                            <span class="badge badge-success" title="Ejecuta las validaciones generales y, además, la validación transversal contra el maestro de Participantes (existencia de NUM_DOCUMENTO y, si la hoja los trae, PRIMER_NOMBRE y PRIMER_APELLIDO; el detalle por hoja aparece en el resultado).">Validación general + Participantes</span>
                         <?php endif; ?>
                     </p>
 
                     <div class="card__actions">
                         <?php if ($plantilla['tiene_archivo_activo']): ?>
-                            <a class="btn btn-secondary btn-sm" href="<?= e(url('plantillas/versiones/' . (int) $plantilla['version_activa_id'] . '/descargar')) ?>">Descargar</a>
+                            <a class="btn btn-secondary btn-sm" data-descarga href="<?= e(url('plantillas/versiones/' . (int) $plantilla['version_activa_id'] . '/descargar')) ?>">Descargar</a>
                         <?php endif; ?>
                         <a class="btn btn-primary btn-sm" href="<?= e(url('mis-modulos/' . (int) $modulo['id'] . '/cargar?plantilla_id=' . (int) $plantilla['id'])) ?>">Cargar archivo</a>
                         <a class="btn btn-secondary btn-sm" href="<?= e(url('mis-modulos/' . (int) $modulo['id'] . '/cargas?plantilla_id=' . (int) $plantilla['id'])) ?>">Historial</a>

@@ -134,7 +134,7 @@ class MiModuloController extends Controller
         // y sin E/S), que refleja el estado real tras el saneador.
         foreach ($plantillas as &$plantilla) {
             $plantilla['tiene_archivo_activo'] = $plantilla['version_activa_id'] !== null && $plantilla['version_activa_archivo'] !== null;
-            $plantilla['tiene_validacion_transversal_activa'] = DefinicionesPorPlantilla::tieneValidacionTransversalActiva($plantilla['slug']);
+            $plantilla['tiene_validacion_transversal_activa'] = DefinicionesPorPlantilla::tieneValidacionTransversalActiva($plantilla['slug'], $plantilla['nombre']);
         }
         unset($plantilla);
 

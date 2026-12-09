@@ -118,11 +118,26 @@ class CoberturaTransversalParticipantesTest extends TestCase
      * exclusiones (deben permanecer excluidas aunque alguna tuviera los 3
      * campos) y las 7 complementarias sin slug.
      */
-    public function test_ninguna_de_las_57_plantillas_activas_reales_tiene_la_transversal_activa(): void
+    public function test_solo_las_plantillas_declaradas_tienen_la_transversal_activa(): void
     {
         $slugs = $this->pdo->query('SELECT slug FROM plantillas WHERE activa = 1')->fetchAll(\PDO::FETCH_COLUMN);
 
         self::assertCount(self::TOTAL_ACTIVAS, $slugs);
+
+        // INC-003-A: las 33 hojas declaradas (TransversalParticipantesDocumental) pertenecen a 31
+        // plantillas activas reales; el resto, incluidas la maestra y las exclusiones, sigue sin ella.
+        $activas = [];
+        foreach ($this->pdo->query('SELECT slug, nombre FROM plantillas WHERE activa = 1')->fetchAll(\PDO::FETCH_ASSOC) as $p) {
+            if (DefinicionesPorPlantilla::tieneValidacionTransversalActiva($p['slug'], $p['nombre'])) {
+                $activas[] = $p['slug'] ?? $p['nombre'];
+            }
+        }
+        $declaradas = array_values(array_unique(array_column(\Servicio\Prevalidacion\TransversalParticipantesDocumental::todas(), 'plantilla')));
+        sort($activas);
+        sort($declaradas);
+        self::assertSame($declaradas, $activas);
+        self::assertCount(31, $activas);
+        $restantes = array_values(array_filter($slugs, static fn ($s) => !in_array($s, $activas, true)));
 
         // Los slugs reales no se repiten entre plantillas activas: cada uno
         // identifica una sola plantilla al resolver su definición.
@@ -130,11 +145,15 @@ class CoberturaTransversalParticipantesTest extends TestCase
         self::assertCount(self::ACTIVAS_CON_SLUG, $slugsNoNulos);
         self::assertSame($slugsNoNulos, array_values(array_unique($slugsNoNulos)), 'Hay slugs activos duplicados.');
 
-        foreach ($slugs as $slug) {
+        foreach ($restantes as $slug) {
+            if ($slug === null) {
+                continue; // las complementarias sin slug se identifican por nombre (comprobado arriba)
+            }
+
             self::assertFalse(
                 DefinicionesPorPlantilla::tieneValidacionTransversalActiva($slug),
                 'El slug real ' . var_export($slug, true)
-                . ' no debería tener la validación transversal activa hoy (ver informe de esta tarea).'
+                . ' no debería tener la validación transversal activa (no figura en la declaración INC-003).'
             );
         }
     }

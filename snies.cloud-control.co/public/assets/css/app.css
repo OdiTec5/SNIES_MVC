@@ -25,6 +25,17 @@
     --color-brand-navy: #143163;
     --color-brand-navy-dark: #0d2347;
     --color-brand-orange: #d85819;
+    /* Tonalidades oficiales del Manual de Identidad Visual (80/60/40/20 %
+       del color institucional sobre blanco). Fijas, como los colores base:
+       series de gráficas, fondos secundarios y bordes. */
+    --color-brand-navy-80: #435a82;
+    --color-brand-navy-60: #7283a1;
+    --color-brand-navy-40: #a1adc1;
+    --color-brand-navy-20: #d0d6e0;
+    --color-brand-orange-80: #e07947;
+    --color-brand-orange-60: #e89b75;
+    --color-brand-orange-40: #efbca3;
+    --color-brand-orange-20: #f7ded1;
 
     --color-bg: #f4f6f8;
     --color-surface: #ffffff;
@@ -46,9 +57,17 @@
     /* Pareja info/warning/purple: solo para los botones de acción con
        icono (tabla de usuarios) — mismo patrón claro-fondo/oscuro-icono
        que danger/success de arriba, no literales sueltos en los componentes. */
-    --color-info: #1d6fd1;
-    --color-info-bg: #eaf2fd;
-    --color-warning-bg: #fdf1e8;
+    --color-info: var(--color-brand-navy);
+    --color-info-bg: #e8eaef;
+    /* Advertencia = ámbar semántico (no el naranja institucional): relleno
+       y borde en --color-warning; texto en --color-warning-text (AA). */
+    --color-warning: #d97706;
+    --color-warning-text: #b45309;
+    --color-warning-bg: #fef3c7;
+    /* Fondo de acento institucional (naranja 10 %): días con evento, etc. */
+    --color-accent-bg: #fbeee8;
+    --color-table-head-bg: var(--color-brand-navy-20);
+    --color-table-head-text: var(--color-brand-navy);
     --color-purple: #7c3aed;
     --color-purple-bg: #f3ecfd;
     --color-muted-bg: #eef1f4;
@@ -106,6 +125,10 @@
         --color-info: #5b9bf2;
         --color-info-bg: #16263d;
         --color-warning-bg: #3a2b18;
+        --color-warning-text: #f5a524;
+        --color-accent-bg: #3a2418;
+        --color-table-head-bg: var(--color-secondary);
+        --color-table-head-text: var(--color-secondary-text);
         --color-purple: #b79cf5;
         --color-purple-bg: #2a2140;
         --color-muted-bg: #232e3d;
@@ -139,6 +162,10 @@
     --color-info: #5b9bf2;
     --color-info-bg: #16263d;
     --color-warning-bg: #3a2b18;
+    --color-warning-text: #f5a524;
+    --color-accent-bg: #3a2418;
+    --color-table-head-bg: var(--color-secondary);
+    --color-table-head-text: var(--color-secondary-text);
     --color-purple: #b79cf5;
     --color-purple-bg: #2a2140;
     --color-muted-bg: #232e3d;
@@ -344,6 +371,33 @@ html.sidebar-collapsed .app-sidebar__group summary {
 .app-sidebar__brand-text {
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+/* INC-010: identificación PVS en dos líneas centradas: la sigla como
+   elemento principal y el nombre, entre paréntesis, más pequeño y ligero.
+   display:block en cada línea (no flex en el contenedor) para que la
+   regla móvil «.app-sidebar__brand-text { display: inline }» siga
+   funcionando sin fundir las dos líneas. */
+.app-sidebar__brand-sigla,
+.app-sidebar__brand-nombre {
+    display: block;
+    text-align: center;
+}
+
+.app-sidebar__brand-sigla {
+    padding-left: 0.08em;
+    font-size: 1.35rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    line-height: 1.15;
+}
+
+.app-sidebar__brand-nombre {
+    margin-top: 2px;
+    font-size: 0.78rem;
+    font-weight: 500;
+    line-height: 1.3;
+    opacity: 0.85;
 }
 
 /* ---------- Cabecera superior (campanita + usuario) ---------- */
@@ -813,7 +867,7 @@ html.sidebar-collapsed .app-sidebar__group summary {
 }
 
 .page-subtitle {
-    color: var(--color-brand-orange);
+    color: var(--color-text-muted);
     margin: 0 0 24px;
     overflow-wrap: anywhere;
 }
@@ -856,9 +910,11 @@ html.sidebar-collapsed .app-sidebar__group summary {
 
 .section-title {
     font-size: 1.1rem;
+    color: var(--color-primary);
     margin: 32px 0 12px;
-    padding-bottom: 6px;
+    padding: 0 0 6px 10px;
     border-bottom: 1px solid var(--color-border);
+    border-left: 4px solid var(--color-brand-orange);
 }
 
 .back-link {
@@ -887,6 +943,21 @@ html.sidebar-collapsed .app-sidebar__group summary {
     background: var(--color-success-bg);
     color: var(--color-success);
     border: 1px solid var(--color-success-border);
+}
+
+/* Sprint 6.1: advertencias no bloqueantes (mismos tokens que .badge-warning). */
+.alert-warning {
+    background: var(--color-warning-bg);
+    color: var(--color-text);
+    border: 1px solid var(--color-warning);
+}
+
+.alert-warning p {
+    margin: 0;
+}
+
+.alert-warning p + p {
+    margin-top: 6px;
 }
 
 .field-error {
@@ -973,7 +1044,7 @@ html.sidebar-collapsed .app-sidebar__group summary {
 }
 
 .module-block__stats {
-    color: var(--color-brand-orange);
+    color: var(--color-text-muted);
     font-size: 0.85rem;
 }
 
@@ -1001,6 +1072,16 @@ html.sidebar-collapsed .app-sidebar__group summary {
  */
 .card-grid--documentos {
     align-items: start;
+}
+
+/*
+ * INC-006: «Accesos» del dashboard. Con `auto-fill` una tarjeta única
+ * dejaba columnas vacías reservadas (≈ 1/3 del ancho); `auto-fit` las
+ * colapsa, así que «Mis módulos» sola ocupa todo el ancho útil y, si
+ * algún perfil tuviera varios accesos, se reparten igual que antes.
+ */
+.card-grid--accesos {
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
 }
 
 /*
@@ -1108,7 +1189,7 @@ html.sidebar-collapsed .app-sidebar__group summary {
 
 .badge-warning {
     background: var(--color-warning-bg);
-    color: var(--color-brand-orange);
+    color: var(--color-warning-text);
 }
 
 .badge-info {
@@ -1167,7 +1248,7 @@ html.sidebar-collapsed .app-sidebar__group summary {
 }
 
 .icon-btn--warning {
-    background: var(--color-warning-bg);
+    background: var(--color-accent-bg);
     color: var(--color-brand-orange);
 }
 
@@ -1235,7 +1316,7 @@ html.sidebar-collapsed .app-sidebar__group summary {
 }
 
 .stat-card__label {
-    color: var(--color-brand-orange);
+    color: var(--color-text-muted);
     font-size: 0.85rem;
     margin-top: 4px;
 }
@@ -1283,8 +1364,8 @@ table.table th {
        que se partan letra por letra se veía peor que dejarlos en una
        sola línea; min-width de la tabla ya les da espacio suficiente. */
     white-space: nowrap;
-    background: var(--color-secondary);
-    color: var(--color-secondary-text);
+    background: var(--color-table-head-bg);
+    color: var(--color-table-head-text);
     font-weight: 600;
 }
 
@@ -1517,10 +1598,87 @@ table.table tbody tr:hover {
     min-width: 0;
 }
 
+/* Sección prioritaria del panel (Avance por dependencia). */
+.dashboard-section-card--destacada {
+    border-top: 4px solid var(--color-primary);
+}
+
 .dashboard-charts-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    /* Estadísticas: 3 columnas en escritorio, 2 en tablet y 1 en móvil
+       (ver «Responsive»); «Evolución» ocupa el ancho completo. */
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 18px;
+}
+
+.chart-card--ancha {
+    grid-column: 1 / -1;
+}
+
+/* Manuales (3 columnas iguales) y Normatividad / Tablas de referencia
+   (2 columnas): tarjetas de igual altura con las acciones alineadas abajo. */
+.dashboard-docs-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.dashboard-docs-grid--dos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.dashboard-docs-grid > .card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-top: 3px solid var(--color-brand-orange);
+}
+
+.dashboard-docs-grid .card__title {
+    color: var(--color-primary);
+}
+
+.dashboard-docs-grid .card__actions {
+    margin-top: auto;
+    padding-top: 12px;
+}
+
+/* Tablas dentro de una columna: usan el ancho disponible (sin el mínimo
+   de 640px de las tablas de página) y alinean las acciones a la derecha. */
+table.table.table--ajustada {
+    min-width: 0;
+}
+
+table.table--ajustada th:last-child,
+table.table--ajustada .celda-acciones {
+    text-align: right;
+}
+
+.celda-acciones {
+    white-space: nowrap;
+}
+
+/* Reiniciar progreso: acción administrativa a ancho completo. */
+.accion-mantenimiento {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+}
+
+.accion-mantenimiento__texto {
+    flex: 1 1 420px;
+    min-width: 0;
+}
+
+.accion-mantenimiento__texto .card__title {
+    color: var(--color-primary);
+}
+
+.accion-mantenimiento__accion {
+    flex: 0 0 auto;
+    margin: 0;
 }
 
 .dashboard-charts-grid > * {
@@ -1538,7 +1696,7 @@ table.table tbody tr:hover {
 .chart-card__title {
     font-size: 0.95rem;
     font-weight: 700;
-    color: var(--color-text);
+    color: var(--color-primary);
     margin: 0 0 12px;
 }
 
@@ -1574,7 +1732,7 @@ table.table tbody tr:hover {
 .kpi-card--success { border-left-color: var(--color-success); }
 .kpi-card--danger { border-left-color: var(--color-danger); }
 .kpi-card--muted { border-left-color: var(--color-muted-text); }
-.kpi-card--warning { border-left-color: #d97706; }
+.kpi-card--warning { border-left-color: var(--color-warning); }
 
 .kpi-card__icon {
     flex-shrink: 0;
@@ -1591,7 +1749,7 @@ table.table tbody tr:hover {
 .kpi-card--success .kpi-card__icon { background: var(--color-success-bg); color: var(--color-success); }
 .kpi-card--danger .kpi-card__icon { background: var(--color-danger-bg); color: var(--color-danger); }
 .kpi-card--muted .kpi-card__icon { background: var(--color-muted-bg); color: var(--color-muted-text); }
-.kpi-card--warning .kpi-card__icon { background: var(--color-warning-bg); color: #d97706; }
+.kpi-card--warning .kpi-card__icon { background: var(--color-warning-bg); color: var(--color-warning-text); }
 
 .kpi-card__icon svg { width: 20px; height: 20px; }
 
@@ -1688,7 +1846,7 @@ table.table tbody tr:hover {
 }
 
 .semaforo-pill--verde { background: var(--color-success-bg); color: var(--color-success); }
-.semaforo-pill--amarillo { background: var(--color-warning-bg); color: #d97706; }
+.semaforo-pill--amarillo { background: var(--color-warning-bg); color: var(--color-warning-text); }
 .semaforo-pill--rojo { background: var(--color-danger-bg); color: var(--color-danger); }
 .semaforo-pill--gris { background: var(--color-muted-bg); color: var(--color-muted-text); }
 
@@ -1791,8 +1949,9 @@ table.table tbody tr:hover {
 }
 
 .calendar__day--evento {
-    background: var(--color-warning-bg);
-    color: var(--color-brand-orange);
+    background: var(--color-accent-bg);
+    color: var(--color-primary);
+    box-shadow: inset 0 -2px 0 var(--color-brand-orange);
     font-weight: 700;
     cursor: pointer;
 }
@@ -1880,7 +2039,7 @@ table.table tbody tr:hover {
 }
 
 .semaforo-dot--verde { background: var(--color-success); }
-.semaforo-dot--amarillo { background: #d97706; }
+.semaforo-dot--amarillo { background: var(--color-warning); }
 .semaforo-dot--rojo { background: var(--color-danger); }
 .semaforo-dot--gris { background: var(--color-muted-text); }
 
@@ -1901,7 +2060,7 @@ table.table tbody tr:hover {
 }
 
 .progreso-fill--verde { background: var(--color-success); }
-.progreso-fill--amarillo { background: #d97706; }
+.progreso-fill--amarillo { background: var(--color-warning); }
 .progreso-fill--rojo { background: var(--color-danger); }
 .progreso-fill--gris { background: var(--color-muted-text); }
 .progreso-fill--primary { background: var(--color-primary); }
@@ -2020,8 +2179,17 @@ table.table tbody tr:hover {
 
 /* ---------- Responsive ---------- */
 
+@media (max-width: 1100px) {
+    .dashboard-charts-grid,
+    .dashboard-docs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    /* En dos columnas, la tercera tarjeta no queda aislada media fila. */
+    .dashboard-charts-grid > :nth-child(3),
+    .dashboard-docs-grid--tres > :nth-child(3) { grid-column: 1 / -1; }
+}
+
 @media (max-width: 880px) {
     .dashboard-hero { grid-template-columns: 1fr; }
+    .dashboard-docs-grid--dos { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 640px) {
@@ -2031,7 +2199,145 @@ table.table tbody tr:hover {
     .modal__footer { flex-direction: column-reverse; }
     .modal__footer .btn, .modal__footer form { width: 100%; }
     .chart-donut-wrap { flex-direction: column; }
+    .dashboard-charts-grid,
+    .dashboard-docs-grid { grid-template-columns: 1fr; }
     .calendar--expandido { inset: 16px; }
     .modulo-row__pct { font-size: 1.1rem; }
     .kpi-card__value { font-size: 1.4rem; }
+}
+
+/* ---------- Indicador global de descargas (Sprint 5) ----------
+   Reutiliza .modal, .modal--sm, .modal__* y .btn. La capa es propia
+   (.descarga-overlay, mismo aspecto que .modal-overlay) porque
+   plantilla-gestion.js cierra cualquier .modal-overlay con Escape, y aquí
+   Escape durante una descarga debe cancelarla, no solo ocultarla. Colores
+   solo con variables existentes: el tema oscuro se aplica sin reglas extra. */
+
+.descarga-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(8, 12, 18, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 110;
+}
+
+.descarga-overlay[hidden] {
+    display: none;
+}
+
+.descarga:focus {
+    outline: none;
+}
+
+/* Las reglas de display de abajo anularían el atributo hidden. */
+.descarga [hidden] {
+    display: none;
+}
+
+.descarga__archivo {
+    margin: 0 0 12px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.descarga__barra {
+    display: block;
+    width: 100%;
+    height: 10px;
+    -webkit-appearance: none;
+    appearance: none;
+    border: none;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--color-secondary);
+    color: var(--color-primary);
+}
+
+.descarga__barra::-webkit-progress-bar {
+    background: var(--color-secondary);
+    border-radius: 999px;
+}
+
+.descarga__barra::-webkit-progress-value {
+    background: var(--color-primary);
+    border-radius: 999px;
+}
+
+.descarga__barra::-moz-progress-bar {
+    background: var(--color-primary);
+    border-radius: 999px;
+}
+
+.descarga__barra:indeterminate {
+    background: linear-gradient(90deg, var(--color-secondary) 0 35%, var(--color-primary) 35% 65%, var(--color-secondary) 65% 100%);
+    background-size: 200% 100%;
+    animation: descarga-indeterminada 1.4s linear infinite;
+}
+
+.descarga__barra:indeterminate::-webkit-progress-bar {
+    background: transparent;
+}
+
+.descarga__barra:indeterminate::-moz-progress-bar {
+    background: transparent;
+}
+
+@keyframes descarga-indeterminada {
+    from { background-position: 100% 0; }
+    to { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .descarga__barra:indeterminate {
+        animation: none;
+        background: repeating-linear-gradient(45deg, var(--color-secondary) 0 8px, var(--color-border) 8px 16px);
+    }
+}
+
+.descarga__cantidad {
+    margin: 8px 0 0;
+    font-size: 0.85rem;
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.descarga__mensaje {
+    margin: 0;
+}
+
+.descarga__archivo:not([hidden]) ~ .descarga__mensaje,
+.descarga__barra:not([hidden]) ~ .descarga__mensaje {
+    margin-top: 12px;
+}
+
+.descarga[data-estado="error"] .descarga__mensaje {
+    color: var(--color-danger);
+}
+
+.descarga__aviso {
+    margin: 12px 0 0;
+    padding: 8px 12px;
+    border-radius: var(--radius);
+    background: var(--color-warning-bg);
+    font-size: 0.88rem;
+}
+
+.descarga__anuncio {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+a[data-descarga][aria-disabled="true"] {
+    opacity: 0.65;
+    cursor: progress;
 }

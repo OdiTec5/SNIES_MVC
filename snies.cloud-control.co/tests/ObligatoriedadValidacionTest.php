@@ -91,18 +91,24 @@ class ObligatoriedadValidacionTest extends TestCase
     }
 
     /**
-     * required=false, value=" MARIA" (contenido real CON espacio real) →
-     * SIGUE siendo un error de formato: un campo opcional no exime de la
-     * regla de formato cuando SÍ hay contenido mal formado.
+     * Sprint 4, regla 04 (cambio funcional autorizado): contenido real con
+     * espacios ya no es un error de formato, ni en campos opcionales ni en
+     * obligatorios. Antes estos casos esperaban FORMAT_UNNECESSARY_SPACES.
      */
-    public function test_opcional_con_contenido_real_y_espacios_sigue_marcando_formato(): void
+    public function test_opcional_con_contenido_real_y_espacios_no_genera_error(): void
     {
-        self::assertSame(['FORMAT_UNNECESSARY_SPACES'], $this->validar('x', ' MARIA'));
+        self::assertSame([], $this->validar('x', ' MARIA'));
     }
 
-    /** required=true, value=" JUAN" (contenido real con espacio) → sigue siendo error de formato. */
-    public function test_obligatorio_con_contenido_real_y_espacios_sigue_marcando_formato(): void
+    public function test_obligatorio_con_contenido_real_y_espacios_no_genera_error(): void
     {
-        self::assertSame(['FORMAT_UNNECESSARY_SPACES'], $this->validar(' JUAN', 'x'));
+        self::assertSame([], $this->validar(' JUAN', 'x'));
+    }
+
+    /** Solo espacios Unicode (no separable, tabulación) cuenta como vacío. */
+    public function test_espacios_unicode_cuentan_como_vacio(): void
+    {
+        self::assertSame(['COMPLETENESS_REQUIRED_EMPTY'], $this->validar("\u{00A0}\t ", 'x'));
+        self::assertSame([], $this->validar('x', "\u{00A0}\u{3000}"));
     }
 }

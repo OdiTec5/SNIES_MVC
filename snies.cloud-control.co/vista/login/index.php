@@ -6,14 +6,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Iniciar sesión — Prevalidador SNIES/HECAA</title>
+    <title>PVS | Iniciar sesión</title>
     <link rel="stylesheet" href="<?= e(url('assets/css/login.css')) ?>?v=<?= asset_version('assets/css/login.css') ?>">
 </head>
 <body class="login-body">
 <main class="login-card">
     <img class="login-card__logo" src="<?= e(url('assets/images/login-logo-ua.png')) ?>"
          alt="Universidad del Atlántico — Vigilada Mineducación">
-    <p class="login-card__subtitle">Prevalidador SNIES/HECAA</p>
+    <p class="login-card__subtitle login-card__subtitle--pvs">PVS</p>
 
     <?php if ($error !== null): ?>
         <p class="login-alert"><?= e($error) ?></p>
