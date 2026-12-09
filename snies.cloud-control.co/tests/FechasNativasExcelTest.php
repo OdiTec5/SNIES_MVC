@@ -87,10 +87,13 @@ class FechasNativasExcelTest extends TestCase
         self::assertSame(['22/12/1998', '22-12-1998', '22/12/1998', '22/12/1998', '22/12/1998', '22/12/1998', '29/02/2024', '03/02/1998'], array_column($datos, 'FECHA_NACIMIENTO'));
     }
 
-    /** INC-004-C: fecha nativa real con formato de celda no permitido: error bloqueante con la evidencia del formato. */
+    /**
+     * INC-004-C: fecha nativa real con formato de celda no permitido: error bloqueante con la evidencia del formato.
+     * INC-009: d/m/yyyy, d/mm/yyyy y dd/m/yyyy pasan a estar permitidos (ver FechasEstrictasTest); se añaden m/d/yyyy y d-m/yyyy.
+     */
     public function test_fecha_nativa_con_formato_no_permitido_es_error(): void
     {
-        $formatos = ['d/m/yy', 'dd/mm/yy', 'd/m/yyyy', 'd/mm/yyyy', 'dd/m/yyyy', 'yyyy-mm-dd', 'mm/dd/yyyy', 'dd/mm-yyyy', 'dd/mm/yyyy hh:mm', 'd "de" mmmm "de" yyyy', 14];
+        $formatos = ['d/m/yy', 'dd/mm/yy', 'm/d/yyyy', 'd-m/yyyy', 'yyyy-mm-dd', 'mm/dd/yyyy', 'dd/mm-yyyy', 'dd/mm/yyyy hh:mm', 'd "de" mmmm "de" yyyy', 14];
         $filas = array_map(static fn ($f) => ['nativa', new \DateTime('2025-09-26'), $f], $formatos);
 
         [$errores, $datos] = $this->prevalidar($this->libro($filas));

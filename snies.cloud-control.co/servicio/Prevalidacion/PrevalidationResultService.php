@@ -21,7 +21,9 @@ class PrevalidationResultService
     // INC-007: 1.2.1 incorpora la financiación nacional condicional de la movilidad hacia
     // Colombia (2618, 2620, 2622), el dominio documental 1..22 de ID_FUENTE_NACIONAL_INVESTIG
     // (8 hojas) y la comparación del nombre de INFO sin mayúsculas/minúsculas.
-    private const VERSION_MOTOR = '1.2.1';
+    // INC-009: 1.2.2 admite día y mes con uno o dos dígitos (año con cuatro) en fechas de texto
+    // y en el formato de celda de las fechas nativas; rechaza el año 0000.
+    private const VERSION_MOTOR = '1.2.2';
 
     /**
      * Crea el registro inicial de una ejecución, en estado EN_PROCESO.

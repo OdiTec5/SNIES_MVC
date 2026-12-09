@@ -32,7 +32,8 @@ class ExcelReader
 {
     /**
      * INC-004-C: clave opcional de cada hoja leída con las fechas NATIVAS cuyo
-     * formato de celda no es exactamente dd/mm/aaaa ni dd-mm-aaaa:
+     * formato de celda no es día/mes/año con año de cuatro dígitos (INC-009:
+     * d o dd, m o mm, aaaa, con barra o guion uniforme):
      * [índice de fila de `rows` => [índice de columna => descripción del formato]].
      * Solo aparece si hay alguna; `ExcelToDataAdapter` la aplica a las columnas
      * de tipo fecha (las demás columnas no cambian).
@@ -365,8 +366,10 @@ class ExcelReader
      * dd/mm/aaaa o dd-mm-aaaa según el separador de su formato. Por decisión
      * expresa del propietario (INC-004-C, sustituye el criterio anterior de
      * aceptar la fecha nativa con cualquier presentación) el formato de celda
-     * también debe ser exactamente dd/mm/aaaa o dd-mm-aaaa: si no lo es (d/m/aa,
-     * aaaa-mm-dd, d/mm/aaaa, el formato corto regional integrado 14, etc.), la
+     * también debe ser día/mes/año: INC-009 admite d o dd y m o mm, siempre con
+     * yyyy y el mismo separador (d/m/yyyy, dd/m/yyyy, d/mm/yyyy, dd/mm/yyyy y
+     * sus equivalentes con guion). Si no lo es (d/m/aa, aaaa-mm-dd, m/d/aaaa,
+     * separadores mezclados, el formato corto regional integrado 14, etc.), la
      * celda se registra en la clave CLAVE_FECHAS_FORMATO_NO_PERMITIDO con la
      * descripción de su formato, que se juzga a partir del código guardado en el
      * archivo (nunca de la configuración regional del servidor).
@@ -461,11 +464,13 @@ class ExcelReader
         $esFechaHora = Date::isDateTimeFormat($formato);
         $esFecha = $esFechaHora && preg_match('/[dy]/i', (string) $limpio) === 1;
 
-        // INC-004-C: solo la primera sección (números) y, en ella, exactamente
-        // dd/mm/yyyy o dd-mm-yyyy (admite el prefijo de configuración regional
-        // y las barras escapadas, que no cambian lo que se muestra).
+        // INC-004-C: solo la primera sección (números) y, en ella, día/mes/año con
+        // año de cuatro dígitos (admite el prefijo de configuración regional y las
+        // barras escapadas, que no cambian lo que se muestra). INC-009: día d o dd
+        // y mes m o mm, con el mismo separador; nunca yy, orden año-mes-día ni
+        // mes-día-año (el patrón exige que empiece por el día).
         $primera = strtolower(str_replace('\\', '', (string) preg_replace('/\[\$[^\]]*\]/', '', explode(';', $codigo)[0])));
-        $separador = preg_match('/^dd([\/-])mm\1yyyy$/', $primera, $m) === 1 ? $m[1] : null;
+        $separador = preg_match('/^dd?([\/-])mm?\1yyyy$/', $primera, $m) === 1 ? $m[1] : null;
         $integrado = $formato->getBuiltInFormatCode();
 
         return [

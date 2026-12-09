@@ -130,9 +130,12 @@ class FormatValidatorFechaTest extends TestCase
         self::assertFalse($this->sinErrorDeFormato($this->validar('15/03/95')));
     }
 
-    public function test_dia_o_mes_de_un_solo_digito_es_invalido(): void
+    /** INC-009 (sustituye la exigencia de dos dígitos): día y mes con uno o dos dígitos; nunca tres. */
+    public function test_dia_o_mes_de_un_solo_digito_es_valido_y_tres_digitos_no(): void
     {
-        self::assertFalse($this->sinErrorDeFormato($this->validar('5/3/1995')));
+        self::assertTrue($this->sinErrorDeFormato($this->validar('5/3/1995')));
+        self::assertFalse($this->sinErrorDeFormato($this->validar('005/3/1995')));
+        self::assertFalse($this->sinErrorDeFormato($this->validar('5/003/1995')));
     }
 
     /**

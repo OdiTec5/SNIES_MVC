@@ -54,7 +54,8 @@ class ExcelToDataAdapter
 
     /**
      * INC-004-C: columnas de cada hoja con `type => 'date'` (las únicas que
-     * exigen el formato documental dd/mm/aaaa o dd-mm-aaaa).
+     * exigen el formato documental día/mes/año: día y mes con uno o dos dígitos y año
+     * con cuatro, con barra o guion uniforme; INC-009).
      *
      * @return array<string, array<string, true>>
      */
@@ -144,7 +145,7 @@ class ExcelToDataAdapter
      * @param array<string, true> $columnasTexto Nombres de columna de esta hoja con read_as=text.
      * @param array<string, true> $columnasFecha INC-004-C: columnas de tipo fecha.
      * @param array<int, array<int, string>> $fechasNoPermitidas INC-004-C: fechas nativas cuyo formato de
-     *        celda no es dd/mm/aaaa ni dd-mm-aaaa (`ExcelReader`). En una columna de tipo fecha el valor
+     *        celda no es día/mes/año con año de cuatro dígitos (d o dd, m o mm, yyyy; INC-009) (`ExcelReader`). En una columna de tipo fecha el valor
      *        llega con esa evidencia, para que FormatValidator lo rechace; en las demás columnas no cambia.
      * @return array<int, array<string, mixed>> Clave = índice original de fila (0-based); puede tener huecos.
      */

@@ -266,7 +266,8 @@ class FormatValidator implements ValidatorInterface
                     message: match ($type) {
                         'digits' => "El campo {$column} debe contener solo dígitos (0-9), sin signos, decimales, separadores de miles, porcentajes, notación científica ni espacios internos.",
                         // INC-004-C (C5): mismo error bloqueante para fechas de texto y fechas de Excel.
-                        'date' => "La fecha de {$column} debe cumplir el formato dd/mm/aaaa o dd-mm-aaaa, con dos dígitos para el día y el mes y cuatro dígitos para el año, y ser una fecha real. Si la celda es una fecha de Excel, corrija su formato de celda a dd/mm/aaaa o dd-mm-aaaa.",
+                        // INC-009: día y mes con uno o dos dígitos; año con cuatro.
+                        'date' => "La fecha de {$column} debe tener el formato día/mes/año con barra o guion (d/m/aaaa, dd/mm/aaaa, d-m-aaaa o dd-mm-aaaa): día y mes con uno o dos dígitos, año con cuatro dígitos, el mismo separador en toda la fecha, y ser una fecha real. Si la celda es una fecha de Excel, use un formato de celda día/mes/año con año de cuatro dígitos (p. ej. dd/mm/aaaa o d/m/aaaa).",
                         'numero' => "El campo {$column} debe ser un número sin signo, con punto o coma como separador decimal, sin separadores de miles, exponentes, símbolos ni formatos ambiguos (p. ej. 1.234 o 1,234).",
                         default => "El campo {$column} no tiene el tipo de dato esperado: {$type}.",
                     },
@@ -351,12 +352,24 @@ class FormatValidator implements ValidatorInterface
     }
 
     /**
-     * Formatos de fecha autorizados (Sprint 4K): dd/mm/aaaa y dd-mm-aaaa.
+     * Formatos de fecha autorizados: día/mes/año con barra o guion.
+     * INC-009 (sustituye la exigencia de dos dígitos de INC-004): día y mes
+     * con UNO o DOS dígitos y año con exactamente CUATRO, con el MISMO
+     * separador (/ o -) en ambas posiciones: d/m/aaaa, dd/m/aaaa, d/mm/aaaa,
+     * dd/mm/aaaa y sus equivalentes con guion. La fecha debe existir en el
+     * calendario (bisiestos incluidos): `checkdate()` sobre los enteros, sin
+     * ningún mecanismo de conversión automática.
      * NO se usa `strtotime()`: interpreta fechas ambiguas como mm/dd/aaaa
      * (formato estadounidense), lo que invierte día/mes en silencio para
      * cualquier fecha con día ≤ 12 (verificado en la auditoría Sprint 4J:
      * "03/02/1995" → strtotime la interpretaba como 2 de marzo, no 3 de
-     * febrero) y rechaza fechas válidas con día > 12.
+     * febrero) y rechaza fechas válidas con día > 12. Tampoco
+     * `DateTime::createFromFormat()`, que normaliza en silencio fechas
+     * inexistentes ("31/02/1995" → 1995-03-03) y acepta el año 0000.
+     * Los espacios exteriores ya se ignoraron antes (INC-004-C, D-C1); los
+     * interiores, puntos, años de dos dígitos, el orden año-mes-día, los
+     * separadores mezclados y más de dos dígitos en día o mes no encajan en
+     * el patrón y son error. El valor original no se modifica.
      */
     private function isDate(mixed $value): bool
     {
@@ -368,42 +381,14 @@ class FormatValidator implements ValidatorInterface
             return false;
         }
 
-        // Verificación de formato ESTRICTA antes de intentar interpretar:
-        // exactamente 2 dígitos de día, 2 de mes, 4 de año, con el MISMO
-        // separador autorizado (/ o -) en ambas posiciones. Esto se hace
-        // aparte de DateTime::createFromFormat() porque, verificado
-        // empíricamente, éste acepta en silencio variantes que no son
-        // "dd/mm/aaaa": un año de 2 dígitos como "15/03/95" se interpreta
-        // como el año 95 (no 1995, sin ningún warning/error), y un día o
-        // mes de un solo dígito como "5/3/1995" también se acepta sin
-        // aviso. Ninguna de las dos es el formato autorizado.
-        if (preg_match('/^(\d{2})(\/|-)(\d{2})\2(\d{4})$/', $value, $coincidencia) !== 1) {
+        if (preg_match('/^(\d{1,2})(\/|-)(\d{1,2})\2(\d{4})$/', $value, $partes) !== 1) {
             return false;
         }
 
-        $formato = $coincidencia[2] === '/' ? 'd/m/Y' : 'd-m-Y';
+        [, $dia, , $mes, $anio] = $partes;
 
-        // El prefijo "!" resetea los componentes no indicados por el
-        // formato (hora, minuto, segundo) a los del 1970-01-01 00:00:00,
-        // en vez de heredar la fecha/hora actual del servidor — evita que
-        // el resultado dependa del momento en que se ejecuta la validación.
-        $fecha = \DateTime::createFromFormat('!' . $formato, $value);
-        $errores = \DateTime::getLastErrors();
-
-        if ($fecha === false) {
-            return false;
-        }
-
-        // DateTime::createFromFormat() NO devuelve false para una fecha
-        // inexistente como "31/02/1995": la normaliza en silencio a otra
-        // fecha real (verificado: "31/02/1995" -> 1995-03-03) y reporta la
-        // anomalía únicamente a través de getLastErrors(). Por eso la
-        // comprobación del valor de retorno por sí sola es insuficiente.
-        if ($errores !== false && ($errores['warning_count'] > 0 || $errores['error_count'] > 0)) {
-            return false;
-        }
-
-        return true;
+        // checkdate() exige año 1..32767, mes 1..12 y un día que exista en ese mes (29/02 solo en bisiesto).
+        return checkdate((int) $mes, (int) $dia, (int) $anio);
     }
 
     /**

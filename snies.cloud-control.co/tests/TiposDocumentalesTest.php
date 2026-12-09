@@ -118,18 +118,19 @@ class TiposDocumentalesTest extends TestCase
     public function test_date_exige_una_fecha_real_dd_mm_aaaa(): void
     {
         // INC-004-C (D-C1): los espacios y saltos de línea exteriores se ignoran en la comprobación.
-        foreach (['16/03/1995', '16-03-1995', '29/02/2024', '29/02/2000', '01/01/1900', ' 16/03/1995', '16/03/1995 ', "16/03/1995\n"] as $valida) {
+        // INC-009: día y mes con uno o dos dígitos (16/3/1995 y 6/03/1995 pasan a ser válidas).
+        foreach (['16/03/1995', '16-03-1995', '29/02/2024', '29/02/2000', '01/01/1900', ' 16/03/1995', '16/03/1995 ', "16/03/1995\n", '16/3/1995', '6/03/1995'] as $valida) {
             self::assertSame([], $this->errores(['FECHA' => $valida]), $valida);
         }
 
-        foreach (['29/02/2023', '29/02/1900', '31/04/2026', '00/01/2026', '3/16/1995', '1995-03-16', '16/03/95', '16/03-1995', '34774', '16/03/ 1995', '16/3/1995', '6/03/1995'] as $invalida) {
+        foreach (['29/02/2023', '29/02/1900', '31/04/2026', '00/01/2026', '3/16/1995', '1995-03-16', '16/03/95', '16/03-1995', '34774', '16/03/ 1995', '016/3/1995', '6/003/1995'] as $invalida) {
             self::assertSame(['FORMAT_INVALID_TYPE|FECHA'], $this->errores(['FECHA' => $invalida]), "'{$invalida}'");
         }
 
         $resultado = new PrevalidationResult();
         (new FormatValidator())->validate(['H' => [['FECHA' => '3/16/1995']]], self::HOJA, $resultado);
-        // INC-004-C (C5): mensaje común a fechas de texto y fechas de Excel.
-        self::assertSame('La fecha de FECHA debe cumplir el formato dd/mm/aaaa o dd-mm-aaaa, con dos dígitos para el día y el mes y cuatro dígitos para el año, y ser una fecha real. Si la celda es una fecha de Excel, corrija su formato de celda a dd/mm/aaaa o dd-mm-aaaa.', $resultado->errors()[0]->message);
+        // INC-004-C (C5): mensaje común a fechas de texto y fechas de Excel (texto actualizado en INC-009).
+        self::assertSame('La fecha de FECHA debe tener el formato día/mes/año con barra o guion (d/m/aaaa, dd/mm/aaaa, d-m-aaaa o dd-mm-aaaa): día y mes con uno o dos dígitos, año con cuatro dígitos, el mismo separador en toda la fecha, y ser una fecha real. Si la celda es una fecha de Excel, use un formato de celda día/mes/año con año de cuatro dígitos (p. ej. dd/mm/aaaa o d/m/aaaa).', $resultado->errors()[0]->message);
     }
 
     public function test_vacios_y_obligatoriedad_sin_errores_duplicados(): void
