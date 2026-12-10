@@ -68,7 +68,13 @@ class ConfiguracionBaseDatosTest extends TestCase
             self::markTestSkipped('Sin .env local.');
         }
 
-        $conEnv = $this->conectar(['DB_DATABASE' => 'snies_mvc_test'], true);
+        // SEC-01 Fase B: el hijo usa la cuenta restringida de pruebas (heredada del
+        // bootstrap), nunca la cuenta del .env operativo.
+        $conEnv = $this->conectar([
+            'DB_DATABASE' => 'snies_mvc_test',
+            'DB_USERNAME' => (string) getenv('DB_USERNAME'),
+            'DB_PASSWORD' => (string) getenv('DB_PASSWORD'),
+        ], true);
         self::assertSame('ok', $conEnv['clase'], $conEnv['mensaje']);
         self::assertSame('snies_mvc_test', $conEnv['mensaje'], 'La variable del entorno prevalece sobre el .env.');
     }
