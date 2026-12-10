@@ -20,14 +20,14 @@ final class GuardaBaseDePruebasTest extends TestCase
 {
     private const PUERTO_CERRADO = '9';
 
-    private const ENTORNO_OK = ['getenv' => GuardaBaseDePruebas::BASE_PERMITIDA, 'env' => GuardaBaseDePruebas::BASE_PERMITIDA];
+    private const ENTORNO_OK = ['getenv' => GuardaBaseDePruebas::BASE_PERMITIDA, 'env' => GuardaBaseDePruebas::BASE_PERMITIDA, 'usuario' => GuardaBaseDePruebas::CUENTA_PERMITIDA];
 
     private static function config(array $cambios = []): array
     {
-        return $cambios + ['host' => '127.0.0.1', 'port' => '3306', 'database' => GuardaBaseDePruebas::BASE_PERMITIDA];
+        return $cambios + ['host' => '127.0.0.1', 'port' => '3306', 'database' => GuardaBaseDePruebas::BASE_PERMITIDA, 'username' => GuardaBaseDePruebas::CUENTA_PERMITIDA];
     }
 
-    private static function pdoConBase(string $base): PDO
+    private static function pdoConBase(string $base, string $cuenta = GuardaBaseDePruebas::CUENTA_EFECTIVA): PDO
     {
         if (!class_exists(\Pdo\Sqlite::class)) {
             self::markTestSkipped('Requiere Pdo\Sqlite (PHP >= 8.4) para simular DATABASE().');
@@ -35,6 +35,7 @@ final class GuardaBaseDePruebasTest extends TestCase
 
         $pdo = new \Pdo\Sqlite('sqlite::memory:');
         $pdo->createFunction('DATABASE', static fn (): string => $base, 0);
+        $pdo->createFunction('CURRENT_USER', static fn (): string => $cuenta, 0);
 
         return $pdo;
     }
@@ -58,10 +59,10 @@ final class GuardaBaseDePruebasTest extends TestCase
     // 2. Base operativa configurada por error.
     public function test_base_operativa_se_rechaza(): void
     {
-        $v = GuardaBaseDePruebas::violacionesDeConfiguracion(self::config(['database' => 'snies_mvc']), ['getenv' => 'snies_mvc', 'env' => 'snies_mvc']);
+        $v = GuardaBaseDePruebas::violacionesDeConfiguracion(self::config(['database' => 'snies_mvc']), ['getenv' => 'snies_mvc', 'env' => 'snies_mvc'] + self::ENTORNO_OK);
 
         self::assertNotSame([], $v);
-        self::assertStringContainsString('OPERATIVA', $v[0]);
+        self::assertStringContainsString('OPERATIVA', implode(' ', $v));
     }
 
     // 3. Base no autorizada (aunque termine en _test).
@@ -119,6 +120,9 @@ final class GuardaBaseDePruebasTest extends TestCase
         $r = GuardaBaseDePruebas::preparar(self::config(), self::ENTORNO_OK, fn () => self::pdoConBase('snies_mvc'));
 
         self::assertSame(['La conexión efectiva no apunta a la base de pruebas autorizada.'], $r['violaciones']);
+
+        $r = GuardaBaseDePruebas::preparar(self::config(), self::ENTORNO_OK, fn () => self::pdoConBase(GuardaBaseDePruebas::BASE_PERMITIDA, 'root@localhost'));
+        self::assertSame(['La conexión efectiva no usa la cuenta MySQL de pruebas autorizada.'], $r['violaciones'], 'Cuenta efectiva root.');
     }
 
     // 8. Procesos secundarios.
@@ -126,14 +130,18 @@ final class GuardaBaseDePruebasTest extends TestCase
     {
         $codigo = 'require ' . var_export(dirname(__DIR__, 2) . '/vendor/autoload.php', true) . ';'
             . '\Nucleo\Env::load(' . var_export(dirname(__DIR__, 2) . '/.env', true) . ');'
-            . 'echo config("database.database");';
+            . 'echo config("database.database"), "|", config("database.username");';
         $proceso = proc_open([PHP_BINARY, '-r', $codigo], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $tubos);
         $salida = stream_get_contents($tubos[1]);
         fclose($tubos[1]);
         fclose($tubos[2]);
         proc_close($proceso);
 
-        self::assertSame(GuardaBaseDePruebas::BASE_PERMITIDA, $salida, 'Un hijo con entorno heredado (exec/proc_open/php -S) resuelve la base aislada.');
+        self::assertSame(
+            GuardaBaseDePruebas::BASE_PERMITIDA . '|' . GuardaBaseDePruebas::CUENTA_PERMITIDA,
+            $salida,
+            'Un hijo con entorno heredado (exec/proc_open/php -S) resuelve la base aislada y la cuenta restringida, aunque cargue el .env.'
+        );
     }
 
     public function test_arranque_con_configuracion_incorrecta_se_detiene_en_proceso_hijo(): void
@@ -171,7 +179,10 @@ final class GuardaBaseDePruebasTest extends TestCase
             'reflexion_database' => [
                 'TransversalFlujoRealTest.php',     // proceso hijo: PDO que envuelve la misma configuración aislada
                 'Seguridad/GuardaBaseDePruebas.php',
+                'Seguridad/GuardaBaseDePruebasTest.php', // proceso hijo: reinicializa la conexión (escenario 11)
             ],
+            // Única pieza autorizada a fijar variables de entorno: credenciales privadas de la cuenta de pruebas.
+            'putenv' => ['Seguridad/GuardaBaseDePruebas.php'],
         ];
         $base = dirname(__DIR__);
         $archivos = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($base, \FilesystemIterator::SKIP_DOTS));
@@ -188,7 +199,7 @@ final class GuardaBaseDePruebasTest extends TestCase
             if (preg_match('/new\s+\\\\?PDO\s*\(\s*[\'"](?!sqlite:)/i', $codigo) === 1) {
                 $hallazgos[] = "{$relativo}: new PDO distinto de sqlite";
             }
-            if (preg_match('/\bputenv\s*\(|\$_ENV\s*\[\s*[\'"]DB_[A-Z_]+[\'"]\s*\]\s*=/', $codigo) === 1) {
+            if (preg_match('/\bputenv\s*\(|\$_ENV\s*\[\s*[\'"]DB_[A-Z_]+[\'"]\s*\]\s*=|\$_ENV\s*\[\s*\$[a-z]+\s*\]\s*=/', $codigo) === 1 && !in_array($relativo, $permitidos['putenv'], true)) {
                 $hallazgos[] = "{$relativo}: modifica variables de entorno";
             }
             if (preg_match('/[\'"]\s*USE\s+`?[a-z0-9_]+/i', $codigo) === 1) {
@@ -205,14 +216,227 @@ final class GuardaBaseDePruebasTest extends TestCase
         self::assertSame([], $hallazgos, "Revise el aislamiento (SEC-01):\n" . implode("\n", $hallazgos));
     }
 
+    // ---- Fase B: cuenta MySQL exclusiva -------------------------------------
+
+    public function test_la_suite_usa_la_cuenta_restringida_y_puede_operar_en_la_base_de_pruebas(): void
+    {
+        $pdo = \Nucleo\Database::getConnection();
+
+        self::assertSame(GuardaBaseDePruebas::CUENTA_EFECTIVA, $pdo->query('SELECT CURRENT_USER()')->fetchColumn());
+        self::assertSame(GuardaBaseDePruebas::CUENTA_PERMITIDA, config('database.username'));
+        self::assertSame(GuardaBaseDePruebas::CUENTA_PERMITIDA, getenv('DB_USERNAME'));
+        self::assertIsNumeric($pdo->query('SELECT COUNT(*) FROM roles')->fetchColumn(), 'Lectura autorizada en snies_mvc_test.');
+    }
+
+    public function test_la_cuenta_solo_tiene_privilegios_dml_sobre_la_base_de_pruebas(): void
+    {
+        $concesiones = array_map(
+            static fn (string $g): string => (string) preg_replace("/ IDENTIFIED BY PASSWORD '[^']*'/", '', $g),
+            \Nucleo\Database::getConnection()->query('SHOW GRANTS FOR CURRENT_USER()')->fetchAll(PDO::FETCH_COLUMN)
+        );
+
+        self::assertSame([
+            'GRANT USAGE ON *.* TO `snies_test`@`localhost`',
+            'GRANT SELECT, INSERT, UPDATE, DELETE ON `snies_mvc_test`.* TO `snies_test`@`localhost`',
+        ], $concesiones, 'Sin privilegios globales, sin GRANT OPTION y sin otras bases.');
+    }
+
+    public function test_la_cuenta_no_puede_leer_ni_conectarse_a_la_base_operativa(): void
+    {
+        try {
+            \Nucleo\Database::getConnection()->query('SELECT 1 FROM snies_mvc.roles LIMIT 1');
+            self::fail('La cuenta de pruebas no debe poder leer la base operativa.');
+        } catch (\PDOException $e) {
+            self::assertSame(1142, $e->errorInfo[1] ?? null, 'SELECT denegado.');
+        }
+
+        // Conexión directa (proceso hijo, sin .env): solo intenta abrir la sesión, no ejecuta nada.
+        $r = self::ejecutarConEntorno(
+            [PHP_BINARY, '-r', 'require "vendor/autoload.php"; try { \Nucleo\Database::getConnection(); echo "CONECTADA"; } catch (\Throwable $e) { echo $e->getMessage(); }'],
+            ['DB_DATABASE' => 'snies_mvc', 'DB_HOST' => '127.0.0.1', 'DB_PORT' => '3306',
+                'DB_USERNAME' => (string) getenv('DB_USERNAME'), 'DB_PASSWORD' => (string) getenv('DB_PASSWORD')]
+        );
+
+        self::assertStringNotContainsString('CONECTADA', $r['salida']);
+        self::assertStringContainsString('error 1044', $r['salida'], 'Acceso denegado a snies_mvc.');
+        // assertFalse (no assertStringNotContainsString): un fallo no debe imprimir la contraseña.
+        self::assertFalse(str_contains($r['salida'], (string) getenv('DB_PASSWORD')), 'La contraseña no aparece en la salida.');
+    }
+
+    public function test_sin_configuracion_privada_se_detiene_sin_recurrir_a_root(): void
+    {
+        $vacio = sys_get_temp_dir() . '/sec01_home_' . bin2hex(random_bytes(4));
+        mkdir($vacio, 0700);
+
+        try {
+            // Puerto REAL: root (del .env) podría conectarse; la guarda debe impedirlo antes.
+            $r = self::ejecutarConEntorno([PHP_BINARY, 'tests/bootstrap.php'], [
+                'HOME' => $vacio, 'DB_DATABASE' => GuardaBaseDePruebas::BASE_PERMITIDA, 'DB_HOST' => '127.0.0.1', 'DB_PORT' => '3306',
+            ]);
+        } finally {
+            rmdir($vacio);
+        }
+
+        self::assertSame(GuardaBaseDePruebas::CODIGO_SALIDA, $r['codigo'], $r['salida']);
+        self::assertStringContainsString('No existe la configuración privada de pruebas', $r['salida']);
+    }
+
+    public function test_configuracion_privada_invalida_se_rechaza(): void
+    {
+        $casos = [
+            'permisos abiertos' => ["DB_USERNAME=snies_test\nDB_PASSWORD=sintetica\n", 0644, 'legible por otros usuarios'],
+            'cuenta root' => ["DB_USERNAME=root\nDB_PASSWORD=sintetica\n", 0600, 'no usa la cuenta de pruebas autorizada'],
+            'sin contraseña' => ["DB_USERNAME=snies_test\n", 0600, 'no define la contraseña'],
+        ];
+
+        foreach ($casos as $nombre => [$contenido, $permisos, $esperado]) {
+            $ruta = self::archivoPrivadoSintetico($contenido, $permisos);
+
+            try {
+                $v = GuardaBaseDePruebas::leerConfiguracionPrivada($ruta)['violaciones'];
+            } finally {
+                unlink($ruta);
+            }
+
+            self::assertNotSame([], $v, $nombre);
+            self::assertStringContainsString($esperado, implode(' ', $v), $nombre);
+        }
+    }
+
+    public function test_credenciales_incorrectas_detienen_la_suite(): void
+    {
+        $ruta = self::archivoPrivadoSintetico("DB_USERNAME=snies_test\nDB_PASSWORD=clave-sintetica-incorrecta-sec01\n", 0600);
+
+        try {
+            $r = self::ejecutarConEntorno([PHP_BINARY, 'tests/bootstrap.php'], [
+                GuardaBaseDePruebas::VARIABLE_RUTA_PRIVADA => $ruta,
+                'DB_DATABASE' => GuardaBaseDePruebas::BASE_PERMITIDA, 'DB_HOST' => '127.0.0.1', 'DB_PORT' => '3306',
+            ]);
+        } finally {
+            unlink($ruta);
+        }
+
+        self::assertSame(GuardaBaseDePruebas::CODIGO_SALIDA, $r['codigo'], $r['salida']);
+        self::assertStringContainsString('rechazó la conexión de la cuenta de pruebas', $r['salida']);
+        self::assertStringNotContainsString('clave-sintetica-incorrecta-sec01', $r['salida']);
+    }
+
+    public function test_intento_de_usar_root_se_rechaza(): void
+    {
+        $v = GuardaBaseDePruebas::violacionesDeConfiguracion(self::config(['username' => 'root']), ['usuario' => 'root'] + self::ENTORNO_OK);
+        self::assertContains('La suite no puede usar la cuenta root.', $v);
+
+        $r = self::ejecutar([PHP_BINARY, 'tests/bootstrap.php'], ['DB_DATABASE' => GuardaBaseDePruebas::BASE_PERMITIDA, 'DB_USERNAME' => 'root']);
+        self::assertSame(GuardaBaseDePruebas::CODIGO_SALIDA, $r['codigo'], $r['salida']);
+        self::assertStringContainsString('intenta sustituir DB_USERNAME', $r['salida']);
+    }
+
+    public function test_la_conexion_reinicializada_en_un_hijo_sigue_usando_la_cuenta_restringida(): void
+    {
+        $codigo = 'require "tests/bootstrap.php";'
+            . '(new \ReflectionProperty(\Nucleo\Database::class, "connection"))->setValue(null, null);'
+            . 'echo \Nucleo\Database::getConnection()->query("SELECT CONCAT(CURRENT_USER(), \"|\", DATABASE())")->fetchColumn();';
+        $r = self::ejecutarHeredando([PHP_BINARY, '-r', $codigo]);
+
+        self::assertSame(GuardaBaseDePruebas::CUENTA_EFECTIVA . '|' . GuardaBaseDePruebas::BASE_PERMITIDA, $r['salida']);
+    }
+
+    public function test_procesos_concurrentes_usan_la_cuenta_restringida(): void
+    {
+        $codigo = 'require "tests/bootstrap.php"; echo \Nucleo\Database::getConnection()->query("SELECT CURRENT_USER()")->fetchColumn();';
+        $procesos = [];
+
+        for ($i = 0; $i < 4; $i++) {
+            $tubos = [];
+            $procesos[] = [proc_open([PHP_BINARY, '-r', $codigo], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $tubos, dirname(__DIR__, 2)), $tubos];
+        }
+
+        foreach ($procesos as [$proceso, $tubos]) {
+            $salida = stream_get_contents($tubos[1]);
+            fclose($tubos[1]);
+            fclose($tubos[2]);
+            proc_close($proceso);
+            self::assertSame(GuardaBaseDePruebas::CUENTA_EFECTIVA, $salida);
+        }
+    }
+
+    public function test_el_servidor_embebido_usa_la_cuenta_restringida_aunque_cargue_el_env(): void
+    {
+        $raiz = dirname(__DIR__, 2);
+        $dir = sys_get_temp_dir() . '/sec01_srv_' . bin2hex(random_bytes(4));
+        mkdir($dir, 0700);
+        // Igual que public/index.php: autoload + .env + Nucleo\Database (sin el bootstrap de pruebas).
+        file_put_contents($dir . '/index.php', '<?php require ' . var_export($raiz . '/vendor/autoload.php', true) . ';'
+            . '\Nucleo\Env::load(' . var_export($raiz . '/.env', true) . ');'
+            . 'echo \Nucleo\Database::getConnection()->query("SELECT CONCAT(CURRENT_USER(), \"|\", DATABASE())")->fetchColumn();');
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        $puerto = (int) substr(strrchr((string) stream_socket_get_name($socket, false), ':'), 1);
+        fclose($socket);
+        $nulo = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
+        $servidor = proc_open([PHP_BINARY, '-S', "127.0.0.1:{$puerto}", '-t', $dir], [1 => ['file', $nulo, 'w'], 2 => ['file', $nulo, 'w']], $tubos);
+
+        try {
+            $respuesta = false;
+
+            for ($i = 0; $i < 50 && $respuesta === false; $i++) {
+                usleep(100000);
+                $respuesta = @file_get_contents("http://127.0.0.1:{$puerto}/index.php");
+            }
+        } finally {
+            proc_terminate($servidor);
+            proc_close($servidor);
+            unlink($dir . '/index.php');
+            rmdir($dir);
+        }
+
+        self::assertSame(GuardaBaseDePruebas::CUENTA_EFECTIVA . '|' . GuardaBaseDePruebas::BASE_PERMITIDA, $respuesta);
+    }
+
+    private static function archivoPrivadoSintetico(string $contenido, int $permisos): string
+    {
+        $ruta = sys_get_temp_dir() . '/sec01_privada_' . bin2hex(random_bytes(4)) . '.env';
+        file_put_contents($ruta, $contenido);
+        chmod($ruta, $permisos);
+
+        return $ruta;
+    }
+
+    /** @return array{codigo:int, salida:string} */
+    private static function ejecutarConEntorno(array $comando, array $entorno): array
+    {
+        $proceso = proc_open($comando, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $tubos, dirname(__DIR__, 2), ['PATH' => (string) getenv('PATH')] + $entorno);
+        $salida = stream_get_contents($tubos[1]) . stream_get_contents($tubos[2]);
+        fclose($tubos[1]);
+        fclose($tubos[2]);
+
+        return ['codigo' => proc_close($proceso), 'salida' => $salida];
+    }
+
+    /** Hijo que HEREDA el entorno del proceso de PHPUnit (como exec/proc_open/php -S de la suite). */
+    private static function ejecutarHeredando(array $comando): array
+    {
+        $proceso = proc_open($comando, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $tubos, dirname(__DIR__, 2));
+        $salida = stream_get_contents($tubos[1]) . stream_get_contents($tubos[2]);
+        fclose($tubos[1]);
+        fclose($tubos[2]);
+
+        return ['codigo' => proc_close($proceso), 'salida' => $salida];
+    }
+
     // 9. Pruebas unitarias sin conexión.
     public function test_sin_servidor_la_configuracion_segura_no_bloquea_las_unitarias(): void
     {
         $r = GuardaBaseDePruebas::preparar(self::config(), self::ENTORNO_OK, static function (): PDO {
-            throw new \PDOException('servidor no disponible (simulado)');
+            // Mismo formato que Nucleo\Database: servidor caído = error 2002.
+            throw new \PDOException('No fue posible conectar con la base de datos (SQLSTATE 2002, error 2002). (simulado)');
         });
 
         self::assertSame(['violaciones' => [], 'conectada' => false], $r);
+
+        $r = GuardaBaseDePruebas::preparar(self::config(), self::ENTORNO_OK, static function (): PDO {
+            throw new \PDOException('No fue posible conectar con la base de datos (SQLSTATE 28000, error 1045). (simulado)');
+        });
+        self::assertNotSame([], $r['violaciones'], 'Credenciales rechazadas no se confunden con servidor caído.');
 
         $hijo = self::ejecutar([PHP_BINARY, 'tests/bootstrap.php'], ['DB_DATABASE' => GuardaBaseDePruebas::BASE_PERMITIDA]);
         self::assertSame(0, $hijo['codigo'], $hijo['salida']);
@@ -249,7 +473,8 @@ final class GuardaBaseDePruebasTest extends TestCase
      */
     private static function ejecutar(array $comando, array $entorno): array
     {
-        $entornoHijo = ['PATH' => (string) getenv('PATH'), 'DB_HOST' => '127.0.0.1', 'DB_PORT' => self::PUERTO_CERRADO] + [];
+        $entornoHijo = ['PATH' => (string) getenv('PATH'), 'DB_HOST' => '127.0.0.1', 'DB_PORT' => self::PUERTO_CERRADO,
+            GuardaBaseDePruebas::VARIABLE_RUTA_PRIVADA => GuardaBaseDePruebas::rutaConfiguracionPrivada()];
         $entornoHijo = $entorno + $entornoHijo;
         $proceso = proc_open($comando, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $tubos, dirname(__DIR__, 2), $entornoHijo);
         $salida = stream_get_contents($tubos[1]) . stream_get_contents($tubos[2]);
