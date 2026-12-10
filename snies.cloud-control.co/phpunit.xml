@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="./vendor/phpunit/phpunit/phpunit.xsd"
-         bootstrap="vendor/autoload.php"
+         bootstrap="tests/bootstrap.php"
          colors="true"
          cacheDirectory=".phpunit.cache">
     <testsuites>
@@ -9,4 +9,13 @@
             <directory>tests</directory>
         </testsuite>
     </testsuites>
+    <php>
+        <!-- SEC-01: base aislada explícita. Sin force: si el proceso impone otra
+             base, tests/bootstrap.php detiene la suite en lugar de usarla. -->
+        <env name="DB_DATABASE" value="snies_mvc_test"/>
+    </php>
+    <extensions>
+        <!-- SEC-01: repite la verificación antes de cada clase/prueba y al terminar. -->
+        <bootstrap class="Tests\Seguridad\ExtensionGuardaBaseDePruebas"/>
+    </extensions>
 </phpunit>
