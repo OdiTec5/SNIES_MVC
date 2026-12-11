@@ -175,6 +175,7 @@ final class GuardaBaseDePruebasTest extends TestCase
                 'PasswordResetConcurrenciaTest.php', // hereda el entorno (sin parámetro env)
                 'ConfiguracionBaseDatosTest.php',   // entorno explícito: sin DB_*, base sintética o la base de pruebas; solo SELECT DATABASE()
                 'Seguridad/GuardaBaseDePruebasTest.php',
+                'Seguridad/SesionRevalidacionTest.php', // SEC-003: hijos que heredan el entorno (sin parámetro env)
             ],
             'reflexion_database' => [
                 'TransversalFlujoRealTest.php',     // proceso hijo: PDO que envuelve la misma configuración aislada

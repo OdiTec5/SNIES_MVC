@@ -78,6 +78,9 @@ class ImpersonacionService
                 'id' => (int) $admin['id'],
                 'nombre' => $admin['nombre'],
                 'email' => $admin['email'],
+                // SEC-003: la sesión del administrador se restaura con su huella
+                // (AuthService::check() la valida durante toda la impersonación).
+                'huella' => $admin['huella'] ?? null,
             ],
             'objetivo' => [
                 'id' => (int) $objetivo['id'],
@@ -95,6 +98,9 @@ class ImpersonacionService
             'id' => (int) $objetivo['id'],
             'nombre' => $objetivo['nombre'],
             'email' => $objetivo['email'],
+            // SEC-003: si el objetivo se desactiva o cambia su contraseña, la
+            // impersonación termina en la siguiente petición.
+            'huella' => isset($objetivo['password']) ? AuthService::huella((string) $objetivo['password']) : null,
         ];
 
         ActivityLogger::log(
