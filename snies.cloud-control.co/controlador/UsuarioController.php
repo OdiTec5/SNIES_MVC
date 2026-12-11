@@ -381,6 +381,15 @@ class UsuarioController extends Controller
             ->prepare('UPDATE users SET password = :password WHERE id = :id')
             ->execute(['password' => password_hash($nueva, PASSWORD_DEFAULT), 'id' => $usuarioId]);
 
+        // SEC-003: todas las sesiones del usuario afectado quedan invalidadas
+        // (su huella cambió). Si el administrador restablece su PROPIA
+        // contraseña, conserva la sesión actual, igual que desde "Mi perfil".
+        $auth = new AuthService();
+
+        if ((int) (($auth->user() ?? [])['id'] ?? 0) === $usuarioId) {
+            $auth->renovarSesionTrasCambioDeContrasena();
+        }
+
         // Nunca se registra la contraseña — solo el hecho de que ocurrió.
         $this->registrar('user_password_reset', $usuarioId, 'Contraseña restablecida por un administrador.');
 

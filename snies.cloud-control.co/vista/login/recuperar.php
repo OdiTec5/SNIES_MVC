@@ -16,15 +16,15 @@
          alt="Universidad del Atlántico — Vigilada Mineducación">
     <p class="login-card__subtitle">Recuperar contraseña</p>
 
+    <?php /* SEC-006 (v1.2.0): el envío de enlaces por correo no está habilitado
+             (sin SMTP configurado). El restablecimiento lo realiza un administrador
+             desde Administración > Usuarios. El servicio de enlaces se conserva
+             para una versión posterior; esta vista no promete un correo. */ ?>
     <?php if ($enviado): ?>
         <p class="login-info-text">
-            Si el correo ingresado corresponde a una cuenta activa, en unos minutos recibirá un
-            enlace para restablecer su contraseña. El enlace es de un solo uso y expira en
-            60&nbsp;minutos.
-        </p>
-        <p class="login-info-text">
-            Si no lo recibe, verifique la bandeja de correo no deseado o comuníquese con un
-            administrador institucional.
+            Si el correo ingresado corresponde a una cuenta activa, solicite el restablecimiento
+            de su contraseña a un administrador institucional: en esta versión no se envían
+            enlaces de recuperación por correo.
         </p>
     <?php else: ?>
         <?php if ($error !== null): ?>
@@ -32,21 +32,13 @@
         <?php endif; ?>
 
         <p class="login-info-text">
-            Ingrese el correo electrónico de su cuenta y le enviaremos un enlace para
-            restablecer su contraseña.
+            Para restablecer su contraseña, comuníquese con un administrador institucional e
+            indíquele el correo electrónico de su cuenta. El administrador le asignará una
+            contraseña nueva, que podrá cambiar después desde «Mi perfil».
         </p>
-
-        <form method="post" action="<?= e(url('login/recuperar')) ?>">
-            <?= csrf_field() ?>
-
-            <div class="login-field">
-                <label for="email">Correo electrónico</label>
-                <input class="login-input" type="email" id="email" name="email" required autofocus
-                       placeholder="nombre@correo.com">
-            </div>
-
-            <button type="submit" class="login-submit">Enviar enlace</button>
-        </form>
+        <p class="login-info-text">
+            Por seguridad, nunca comparta su contraseña actual: el administrador no la necesita.
+        </p>
     <?php endif; ?>
 
     <a class="login-back" href="<?= e(url('login')) ?>">&larr; Volver a iniciar sesión</a>

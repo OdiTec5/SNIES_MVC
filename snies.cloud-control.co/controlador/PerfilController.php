@@ -96,6 +96,10 @@ class PerfilController extends Controller
             ->prepare('UPDATE users SET password = :password WHERE id = :id')
             ->execute(['password' => password_hash($nueva, PASSWORD_DEFAULT), 'id' => $usuario['id']]);
 
+        // SEC-003: esta sesión continúa (huella e ID nuevos); las demás sesiones
+        // de la cuenta quedan invalidadas en su siguiente petición.
+        (new AuthService())->renovarSesionTrasCambioDeContrasena();
+
         ActivityLogger::log(
             (int) $usuario['id'],
             'user_password_reset',

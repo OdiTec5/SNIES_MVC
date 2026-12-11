@@ -112,7 +112,13 @@ class ParticipanteExportacionAutorizacionTest extends TestCase
         foreach (['sin_institucion', 'institucion_inactiva', 'cuenta_inactiva'] as $usuario) {
             $r = $this->descargar($this->ids[$usuario]);
 
-            self::assertSame(403, $r['codigo'], "{$usuario}: {$r['salida']}");
+            // SEC-003 (v1.2.0): la sesión de una cuenta inactiva se revoca en
+            // require_auth(), ANTES de llegar a la exportación: redirección al
+            // login (302) en lugar del 403 de la comprobación de exportación.
+            // En ambos casos no se entrega ningún dato (aserciones siguientes).
+            $esperado = $usuario === 'cuenta_inactiva' ? 302 : 403;
+
+            self::assertSame($esperado, $r['codigo'], "{$usuario}: {$r['salida']}");
             $this->assertSinDatos($r['salida']);
             self::assertStringNotContainsString('maestro_participantes_', $r['salida']);
         }
