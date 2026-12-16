@@ -56,6 +56,10 @@ namespace Servicio\Prevalidacion;
  *
  * Regla 07 — dominio documental de ID_FUENTE_NACIONAL_INVESTIG (INC-007 D7,
  * D2, D3): ver `HOJAS_FUENTE_NACIONAL_INVESTIG`. Delimitada por hoja.
+ *
+ * Reglas 08 y 09 (INC-PROD-001) — formato de fecha corta de Excel y orden
+ * cronológico: ver `FECHA_CORTA_EXCEL` y `ORDEN_FECHAS`. Delimitadas por
+ * módulo, plantilla, hoja y columna exactos.
  */
 final class ReglasNegocioDefinicion
 {
@@ -166,6 +170,43 @@ final class ReglasNegocioDefinicion
         'OTRAS_ACTIV_FTE_NACIONAL', 'PROY_INVEST_FTE_NACIONAL',
     ];
 
+    /**
+     * Regla 08 (INC-PROD-001, D1): columnas de fecha que admiten además una
+     * fecha nativa con el formato integrado n.º 14 de Excel (fecha corta
+     * regional). Decisión expresa del propietario que sustituye a INC-004-C
+     * SOLO en estas 12 columnas; se usa la fecha real guardada por Excel,
+     * nunca su representación visual. Declara `formato_corto_excel` (lo lee
+     * `ExcelToDataAdapter`).
+     *
+     * @var array<string, array<string, array<string, list<string>>>> módulo => slug => hoja => columnas
+     */
+    private const FECHA_CORTA_EXCEL = [
+        'internacionalizacion' => [
+            'convenios int' => ['CONVENIOS_INTERNACIONALES' => ['FECHA_INICIO', 'FECHA_TERMINACION']],
+        ],
+        'extension' => [
+            'actividad cultural' => ['ACTIVIDAD_CULTURAL' => ['FECHA_INICIO', 'FECHA_FINAL']],
+            'consultoría' => ['CONSULTORIA' => ['FECHA_INICIO', 'FECHA_FINAL']],
+            'evento cultural' => ['EVENTO_CULTURAL' => ['FECHA_INICIO', 'FECHA_FINAL']],
+            'proyecto de extensión' => ['PROYECTOS_EXTENSION' => ['FECHA_INICIO', 'FECHA_FINAL']],
+            'servicios de extensión' => ['SERVICIOS_EXTENSION' => ['FECHA_INICIO', 'FECHA_FINAL']],
+        ],
+    ];
+
+    /**
+     * Regla 09 (INC-PROD-001, D2): la fecha no puede ser anterior a la de la
+     * columna indicada; la misma fecha es válida (Manual V.8.12, 9.7.1, p.
+     * 137). Declara `no_anterior_a` (lo lee `ConsistencyValidator`). Sin
+     * relación con el periodo reportado.
+     *
+     * @var array<string, array<string, array<string, array<string, string>>>> módulo => slug => hoja => columna => columna de referencia
+     */
+    private const ORDEN_FECHAS = [
+        'internacionalizacion' => [
+            'convenios int' => ['CONVENIOS_INTERNACIONALES' => ['FECHA_TERMINACION' => 'FECHA_INICIO']],
+        ],
+    ];
+
     private const MOVILIDAD_VALIDOS = ['S', 'N'];
 
     public const FUENTES_VALIDAS = ['1', '2', '3', '4', '5', '6', '7', '8'];
@@ -203,6 +244,8 @@ final class ReglasNegocioDefinicion
             if ($moduloSlug === self::FINANCIACION_NACIONAL['modulo']) {
                 $hoja = self::aplicarFinanciacionNacional($hoja, $indice);
             }
+
+            $hoja = self::aplicarFechas($hoja, $indice, $moduloSlug ?? '', $plantillaSlug ?? '');
 
             $definicion['sheets'][$i] = $hoja;
         }
@@ -317,6 +360,30 @@ final class ReglasNegocioDefinicion
         $columnaValor['required'] = false;
         $columnaValor['required_when'] = ['column' => $fuente, 'in' => self::FUENTES_NACIONALES_INVESTIG];
         unset($columnaValor);
+
+        return $hoja;
+    }
+
+    /**
+     * Reglas 08 y 09 (INC-PROD-001).
+     *
+     * @param array<string, int> $indice
+     */
+    private static function aplicarFechas(array $hoja, array $indice, string $moduloSlug, string $plantillaSlug): array
+    {
+        $nombreHoja = $hoja['name'] ?? '';
+
+        foreach (self::FECHA_CORTA_EXCEL[$moduloSlug][$plantillaSlug][$nombreHoja] ?? [] as $columna) {
+            if (isset($indice[$columna])) {
+                $hoja['columns'][$indice[$columna]]['formato_corto_excel'] = true;
+            }
+        }
+
+        foreach (self::ORDEN_FECHAS[$moduloSlug][$plantillaSlug][$nombreHoja] ?? [] as $columna => $referencia) {
+            if (isset($indice[$columna], $indice[$referencia])) {
+                $hoja['columns'][$indice[$columna]]['no_anterior_a'] = $referencia;
+            }
+        }
 
         return $hoja;
     }

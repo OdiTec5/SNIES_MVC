@@ -231,9 +231,7 @@ class FormatValidator implements ValidatorInterface
             // comprobación, los espacios y saltos de línea exteriores (política R04); los
             // interiores siguen siendo un error. El valor no se modifica.
             'date' => $this->isDate(
-                !$esDisparador && is_string($value)
-                    ? (string) preg_replace('/^' . CondicionPorFila::ESPACIOS . '+|' . CondicionPorFila::ESPACIOS . '+$/u', '', $value)
-                    : $value
+                !$esDisparador ? self::sinEspaciosExteriores($value) : $value
             ),
 
             'alphabetic' => $this->esAlfabetico(
@@ -277,6 +275,14 @@ class FormatValidator implements ValidatorInterface
         }
 
         return $valid;
+    }
+
+    /** INC-004-C (D-C1): el valor sin espacios ni saltos de línea exteriores, solo para comprobarlo. */
+    public static function sinEspaciosExteriores(mixed $value): mixed
+    {
+        return is_string($value)
+            ? (string) preg_replace('/^' . CondicionPorFila::ESPACIOS . '+|' . CondicionPorFila::ESPACIOS . '+$/u', '', $value)
+            : $value;
     }
 
     /** Caracteres UTF-8 (no bytes) que no son espacios en blanco: "DE LA CRUZ" = 8. */
@@ -373,22 +379,33 @@ class FormatValidator implements ValidatorInterface
      */
     private function isDate(mixed $value): bool
     {
+        return self::fechaOrdenable($value) !== null;
+    }
+
+    /**
+     * INC-PROD-001: la misma fecha documental como «aaaammdd», para que otro
+     * validador pueda compararla sin repetir el criterio; null si no es válida.
+     */
+    public static function fechaOrdenable(mixed $value): ?string
+    {
         if ($value instanceof \DateTimeInterface) {
-            return true;
+            return $value->format('Ymd');
         }
 
         if (!is_string($value)) {
-            return false;
+            return null;
         }
 
         if (preg_match('/^(\d{1,2})(\/|-)(\d{1,2})\2(\d{4})$/', $value, $partes) !== 1) {
-            return false;
+            return null;
         }
 
         [, $dia, , $mes, $anio] = $partes;
 
         // checkdate() exige año 1..32767, mes 1..12 y un día que exista en ese mes (29/02 solo en bisiesto).
-        return checkdate((int) $mes, (int) $dia, (int) $anio);
+        return checkdate((int) $mes, (int) $dia, (int) $anio)
+            ? sprintf('%04d%02d%02d', (int) $anio, (int) $mes, (int) $dia)
+            : null;
     }
 
     /**

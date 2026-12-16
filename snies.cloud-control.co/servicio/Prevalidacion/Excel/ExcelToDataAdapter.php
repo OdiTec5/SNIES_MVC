@@ -45,7 +45,8 @@ class ExcelToDataAdapter
                 $hoja['rows'],
                 $columnasTexto[$nombreHoja] ?? [],
                 $columnasFecha[$nombreHoja] ?? [],
-                $hoja[ExcelReader::CLAVE_FECHAS_FORMATO_NO_PERMITIDO] ?? []
+                $hoja[ExcelReader::CLAVE_FECHAS_FORMATO_NO_PERMITIDO] ?? [],
+                $hoja[ExcelReader::CLAVE_FECHAS_FORMATO_CORTO] ?? []
             );
         }
 
@@ -55,9 +56,10 @@ class ExcelToDataAdapter
     /**
      * INC-004-C: columnas de cada hoja con `type => 'date'` (las únicas que
      * exigen el formato documental día/mes/año: día y mes con uno o dos dígitos y año
-     * con cuatro, con barra o guion uniforme; INC-009).
+     * con cuatro, con barra o guion uniforme; INC-009). El valor indica si la columna
+     * admite además el formato integrado n.º 14 (`formato_corto_excel`, INC-PROD-001).
      *
-     * @return array<string, array<string, true>>
+     * @return array<string, array<string, bool>>
      */
     private function indexarColumnasFecha(?array $definicion): array
     {
@@ -66,7 +68,7 @@ class ExcelToDataAdapter
         foreach ($definicion['sheets'] ?? [] as $hoja) {
             foreach ($hoja['columns'] ?? [] as $columna) {
                 if (isset($hoja['name'], $columna['name']) && ($columna['type'] ?? null) === 'date') {
-                    $indice[$hoja['name']][$columna['name']] = true;
+                    $indice[$hoja['name']][$columna['name']] = ($columna['formato_corto_excel'] ?? false) === true;
                 }
             }
         }
@@ -143,13 +145,17 @@ class ExcelToDataAdapter
      * @param list<string> $encabezados
      * @param list<list<mixed>> $filas
      * @param array<string, true> $columnasTexto Nombres de columna de esta hoja con read_as=text.
-     * @param array<string, true> $columnasFecha INC-004-C: columnas de tipo fecha.
+     * @param array<string, bool> $columnasFecha INC-004-C: columnas de tipo fecha (ver `indexarColumnasFecha()`).
      * @param array<int, array<int, string>> $fechasNoPermitidas INC-004-C: fechas nativas cuyo formato de
      *        celda no es día/mes/año con año de cuatro dígitos (d o dd, m o mm, yyyy; INC-009) (`ExcelReader`). En una columna de tipo fecha el valor
      *        llega con esa evidencia, para que FormatValidator lo rechace; en las demás columnas no cambia.
+     * @param array<int, array<int, bool>> $fechasCortas INC-PROD-001: celdas con el formato integrado n.º 14
+     *        (`ExcelReader::CLAVE_FECHAS_FORMATO_CORTO`). En una columna que lo admite, la fecha nativa conserva la fecha
+     *        real ya entregada; una fórmula, hora o número que no es fecha llega con esa evidencia, para que se rechace
+     *        en lugar de interpretar su texto visible (mes/día). En las demás columnas no cambia nada.
      * @return array<int, array<string, mixed>> Clave = índice original de fila (0-based); puede tener huecos.
      */
-    private function adaptarHoja(array $encabezados, array $filas, array $columnasTexto, array $columnasFecha = [], array $fechasNoPermitidas = []): array
+    private function adaptarHoja(array $encabezados, array $filas, array $columnasTexto, array $columnasFecha = [], array $fechasNoPermitidas = [], array $fechasCortas = []): array
     {
         $registros = [];
 
@@ -167,7 +173,12 @@ class ExcelToDataAdapter
 
                 $valor = $fila[$indice] ?? null;
 
-                if (isset($columnasFecha[(string) $encabezado], $fechasNoPermitidas[$indiceOriginal][$indice])) {
+                $admiteCorta = $columnasFecha[(string) $encabezado] ?? null;
+                $corta = $admiteCorta ? ($fechasCortas[$indiceOriginal][$indice] ?? null) : null;
+
+                if ($corta === false) {
+                    $valor .= ' (celda con el formato integrado n.º 14 de Excel que contiene una fórmula, una hora o un número que no es una fecha)';
+                } elseif ($corta === null && $admiteCorta !== null && isset($fechasNoPermitidas[$indiceOriginal][$indice])) {
                     $valor = $fechasNoPermitidas[$indiceOriginal][$indice];
                 }
 

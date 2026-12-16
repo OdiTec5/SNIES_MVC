@@ -23,7 +23,9 @@ class PrevalidationResultService
     // (8 hojas) y la comparación del nombre de INFO sin mayúsculas/minúsculas.
     // INC-009: 1.2.2 admite día y mes con uno o dos dígitos (año con cuatro) en fechas de texto
     // y en el formato de celda de las fechas nativas; rechaza el año 0000.
-    private const VERSION_MOTOR = '1.2.2';
+    // INC-PROD-001: 1.2.3 admite la fecha corta de Excel (formato integrado n.º 14) en 12 columnas de
+    // Convenios internacionales y Extensión, y comprueba el orden de las fechas de los convenios.
+    private const VERSION_MOTOR = '1.2.3';
 
     /**
      * Crea el registro inicial de una ejecución, en estado EN_PROCESO.
