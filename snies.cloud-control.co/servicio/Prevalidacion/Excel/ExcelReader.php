@@ -41,6 +41,18 @@ class ExcelReader
     public const CLAVE_FECHAS_FORMATO_NO_PERMITIDO = 'fechas_formato_no_permitido';
 
     /**
+     * INC-PROD-001: celdas numéricas cuyo formato es exactamente el integrado
+     * n.º 14 de Excel: [índice de fila de `rows` => [índice de columna => bool]].
+     * `true`: fecha nativa sin hora; su valor en `rows` ya es la fecha real
+     * (dd/mm/aaaa). `false`: fórmula, hora o número que no es una fecha; `rows`
+     * solo tiene su texto visible, en orden mes/día. `ExcelToDataAdapter`
+     * decide qué columnas lo tienen en cuenta.
+     */
+    public const CLAVE_FECHAS_FORMATO_CORTO = 'fechas_formato_corto';
+
+    private const FORMATO_INTEGRADO_FECHA_CORTA = 14;
+
+    /**
      * Debe coincidir exactamente con
      * `ExcelAnnotator::NOMBRE_RANGO_HOJA_ERRORES` — ver su docblock para
      * el detalle completo del mecanismo (Sprint "Nuevas reglas de
@@ -90,6 +102,7 @@ class ExcelReader
         }
 
         $hojaDeErrores = $this->hojaDeErroresGeneradaPorElSistema($spreadsheet);
+        $estilosFechaCorta = $this->estilosConFechaCorta($filePath);
         $hojas = [];
 
         foreach ($spreadsheet->getAllSheets() as $sheet) {
@@ -97,10 +110,45 @@ class ExcelReader
                 continue;
             }
 
-            $hojas[$sheet->getTitle()] = $this->leerHoja($sheet);
+            $hojas[$sheet->getTitle()] = $this->leerHoja($sheet, $estilosFechaCorta);
         }
 
         return $hojas;
+    }
+
+    /**
+     * INC-PROD-001: estilos de celda (posición en `cellXfs`, la misma que
+     * `getXfIndex()`) que usan el formato integrado n.º 14. Se lee del archivo
+     * porque PhpSpreadsheet no distingue ese formato de uno personalizado
+     * «m/d/yyyy», que sigue sin admitirse. Un .xls no permite comprobarlo: lista vacía.
+     *
+     * @return array<int, true>
+     */
+    private function estilosConFechaCorta(string $filePath): array
+    {
+        $zip = new \ZipArchive();
+
+        if ($zip->open($filePath, \ZipArchive::RDONLY) !== true) {
+            return [];
+        }
+
+        $xml = $zip->getFromName('xl/styles.xml');
+        $zip->close();
+        $estilos = $xml === false ? false : @simplexml_load_string($xml, options: LIBXML_NONET);
+
+        if ($estilos === false) {
+            return [];
+        }
+
+        $indices = [];
+
+        foreach ($estilos->xpath("//*[local-name()='cellXfs']/*[local-name()='xf']") ?: [] as $indice => $xf) {
+            if ((int) $xf['numFmtId'] === self::FORMATO_INTEGRADO_FECHA_CORTA) {
+                $indices[$indice] = true;
+            }
+        }
+
+        return $indices;
     }
 
     /**
@@ -325,9 +373,10 @@ class ExcelReader
     }
 
     /**
-     * @return array{headers: list<string>, rows: list<list<mixed>>, fechas_formato_no_permitido?: array<int, array<int, string>>}
+     * @param array<int, true> $estilosFechaCorta INC-PROD-001: ver `estilosConFechaCorta()`.
+     * @return array{headers: list<string>, rows: list<list<mixed>>, fechas_formato_no_permitido?: array<int, array<int, string>>, fechas_formato_corto?: array<int, array<int, bool>>}
      */
-    private function leerHoja(Worksheet $sheet): array
+    private function leerHoja(Worksheet $sheet, array $estilosFechaCorta = []): array
     {
         // nullValue=null, calculateFormulas=true, formatData=true (para que
         // fechas/números lleguen como valores legibles, no como codificación
@@ -338,7 +387,7 @@ class ExcelReader
             return ['headers' => [], 'rows' => []];
         }
 
-        $fechasNoPermitidas = $this->valoresNativosComoTextoDocumental($sheet, $filas);
+        [$fechasNoPermitidas, $fechasCortas] = $this->valoresNativosComoTextoDocumental($sheet, $filas, $estilosFechaCorta);
 
         $encabezados = array_map(
             static fn (mixed $valor): mixed => is_string($valor) ? trim($valor) : $valor,
@@ -349,6 +398,10 @@ class ExcelReader
 
         if ($fechasNoPermitidas !== []) {
             $hoja[self::CLAVE_FECHAS_FORMATO_NO_PERMITIDO] = $fechasNoPermitidas;
+        }
+
+        if ($fechasCortas !== []) {
+            $hoja[self::CLAVE_FECHAS_FORMATO_CORTO] = $fechasCortas;
         }
 
         return $hoja;
@@ -385,18 +438,21 @@ class ExcelReader
      * los valores que no admiten una representación exacta sin exponente.
      *
      * @param list<list<mixed>> $filas Salida de toArray() (fila 1 = índice 0).
-     * @return array<int, array<int, string>> fechas nativas con formato no permitido, por índice de `rows`
+     * @param array<int, true> $estilosFechaCorta
+     * @return array{0: array<int, array<int, string>>, 1: array<int, array<int, bool>>} por índice de `rows`: fechas
+     *         nativas con formato no permitido y celdas con el formato integrado n.º 14 (ver CLAVE_FECHAS_FORMATO_CORTO)
      */
-    private function valoresNativosComoTextoDocumental(Worksheet $sheet, array &$filas): array
+    private function valoresNativosComoTextoDocumental(Worksheet $sheet, array &$filas, array $estilosFechaCorta): array
     {
         $libro = $sheet->getParent();
 
         if ($libro === null) {
-            return [];
+            return [[], []];
         }
 
         $formatos = [];
         $noPermitidas = [];
+        $cortas = [];
         $calendarioAnterior = Date::getExcelCalendar();
         Date::setExcelCalendar($libro->getExcelCalendar());
 
@@ -410,17 +466,26 @@ class ExcelReader
 
                 $celda = $sheet->getCell($coordenada);
                 $valor = $celda->getValue();
+                $xf = $celda->getXfIndex();
+                $corta = isset($estilosFechaCorta[$xf]);
 
                 if ($celda->getDataType() !== DataType::TYPE_NUMERIC || !is_numeric($valor)) {
+                    if ($corta && $celda->getDataType() === DataType::TYPE_FORMULA && is_numeric($celda->getCalculatedValue())) {
+                        $cortas[$fila - 2][$columna - 1] = false;
+                    }
+
                     continue;
                 }
 
-                $xf = $celda->getXfIndex();
                 $formato = $formatos[$xf] ??= $this->describirFormato($libro->getCellXfByIndex($xf)->getNumberFormat());
                 $numero = (float) $valor;
 
                 if ($formato['fecha']) {
                     if ($numero < 1 || floor($numero) !== $numero) {
+                        if ($corta) {
+                            $cortas[$fila - 2][$columna - 1] = false;
+                        }
+
                         continue; // con hora o fuera de rango: como antes (texto visible, inválido como fecha)
                     }
 
@@ -429,6 +494,10 @@ class ExcelReader
 
                     if ($formato['separador'] === null) {
                         $noPermitidas[$fila - 2][$columna - 1] = $fecha->format('d/m/Y') . " (fecha de Excel con formato de celda {$formato['descripcion']})";
+
+                        if ($corta) {
+                            $cortas[$fila - 2][$columna - 1] = true;
+                        }
                     }
 
                     continue;
@@ -450,7 +519,7 @@ class ExcelReader
             Date::setExcelCalendar($calendarioAnterior);
         }
 
-        return $noPermitidas;
+        return [$noPermitidas, $cortas];
     }
 
     /**

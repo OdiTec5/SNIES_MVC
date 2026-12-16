@@ -657,7 +657,7 @@ class PrevalidacionController extends Controller
             ->addValidator(new CompletenessValidator($mapa, $periodoAnio, $periodoSemestre))
             ->addValidator(new FormatValidator($mapa))
             ->addValidator(new UniqueCodeValidator())
-            ->addValidator(new ConsistencyValidator())
+            ->addValidator(new ConsistencyValidator($mapa))
             ->addValidator(new CampoCondicionalValidator($mapa))
             ->addValidator(new ParticipantesValidator($maestro, $mapa))
             ->addValidator(new ParticipanteDatosValidator($maestro, $mapa))
