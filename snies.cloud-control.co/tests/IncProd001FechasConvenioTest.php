@@ -321,7 +321,7 @@ class IncProd001FechasConvenioTest extends TestCase
         $stmt->execute([$carga]);
         $prevalidacion = $stmt->fetch(PDO::FETCH_ASSOC);
         self::assertNotFalse($prevalidacion);
-        self::assertSame(['COMPLETADA', 2, '1.2.3'], [$prevalidacion['estado'], (int) $prevalidacion['total_errores'], $prevalidacion['version_motor']]);
+        self::assertSame(['COMPLETADA', 2, '1.2.4'], [$prevalidacion['estado'], (int) $prevalidacion['total_errores'], $prevalidacion['version_motor']]);
 
         $detalles = (new PrevalidationResultService())->detalles((int) $prevalidacion['id']);
         $errores = array_values(array_filter($detalles, static fn ($d) => $d['tipo'] === 'error'));

@@ -8,6 +8,8 @@
 /** @var bool $transversalSinReejecutar INC-003-A: resultado de un motor anterior a la validación transversal */
 $comprobacionesTransversales = $comprobacionesTransversales ?? [];
 $transversalSinReejecutar = $transversalSinReejecutar ?? false;
+/** @var array{estado:string,resumen:array<string,mixed>}|null $incorporacion INC-PROD-002 */
+$incorporacion = $incorporacion ?? null;
 $estado = (string) $prevalidacion['estado'];
 // Sprint 6.1: contadores independientes; las advertencias no cambian el estado.
 $totalErrores = (int) $prevalidacion['total_errores'];
@@ -123,6 +125,52 @@ $valorLegible = static function (?string $valor): string {
             <?php endif; ?>
         </table>
     </div>
+
+    <?php if ($incorporacion !== null): ?>
+        <?php $r = $incorporacion['resumen']; ?>
+        <h2 class="section-title">Maestro de participantes</h2>
+        <?php if ($incorporacion['estado'] === 'completada' || $incorporacion['estado'] === 'sin_nuevos'): ?>
+            <div class="alert alert-success" role="status">
+                <p>
+                    <?php if ($incorporacion['estado'] === 'completada'): ?>
+                        Incorporación completada: <?= (int) $r['nuevos'] ?> participante(s) nuevo(s) agregado(s) al maestro.
+                    <?php else: ?>
+                        El archivo no tenía participantes nuevos; el maestro no cambió.
+                    <?php endif; ?>
+                    Registros procesados: <?= (int) ($r['procesados'] ?? 0) ?>.
+                    Ya existentes, conservados sin cambios: <?= (int) ($r['existentes_omitidos'] ?? 0) ?>.
+                </p>
+                <?php if ((int) ($r['discrepancias'] ?? 0) > 0): ?>
+                    <p>
+                        <?= (int) $r['discrepancias'] ?> participante(s) ya registrado(s) tienen en el archivo un nombre o apellido
+                        distinto del maestro (filas <?= e(implode(', ', array_map('intval', (array) ($r['filas_discrepancia'] ?? [])))) ?><?= (int) $r['discrepancias'] > count((array) ($r['filas_discrepancia'] ?? [])) ? '…' : '' ?>).
+                        Se conservó el registro existente; si es un error, debe corregirse en el maestro.
+                    </p>
+                <?php endif; ?>
+            </div>
+        <?php elseif ($incorporacion['estado'] === 'rechazada'): ?>
+            <p class="alert alert-error" role="status">
+                No se incorporó ningún participante: el archivo tiene <?= (int) ($r['conflictos'] ?? 0) ?> participante(s) con
+                datos contradictorios (filas <?= e(implode(', ', array_map('intval', (array) ($r['filas_conflicto'] ?? [])))) ?>).
+                Corrija esas filas y vuelva a cargar el archivo.
+            </p>
+        <?php elseif ($incorporacion['estado'] === 'fallida'): ?>
+            <p class="alert alert-error" role="status">
+                El archivo se prevalidó sin errores, pero la incorporación al maestro de participantes falló y no se
+                incorporó ningún participante<?= ($r['motivo'] ?? '') === 'maestro_ocupado' ? ' (el maestro estaba siendo actualizado por otra operación)' : '' ?>.
+                Vuelva a ejecutar la prevalidación para intentarlo de nuevo.
+            </p>
+        <?php elseif ($incorporacion['estado'] === 'bloqueada'): ?>
+            <p class="alert alert-error" role="status">
+                No se incorporaron participantes al maestro porque el archivo tiene errores. Corríjalos y vuelva a cargarlo.
+            </p>
+        <?php else: ?>
+            <p class="alert" style="background:var(--color-info-bg);color:var(--color-info)" role="status">
+                Esta prevalidación no registra una incorporación al maestro de participantes (se ejecutó con una versión
+                anterior). Vuelva a ejecutarla para incorporar los participantes nuevos.
+            </p>
+        <?php endif; ?>
+    <?php endif; ?>
 
     <?php if ($estado === 'COMPLETADA'): ?>
         <p>

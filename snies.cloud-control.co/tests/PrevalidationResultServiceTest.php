@@ -98,7 +98,8 @@ class PrevalidationResultServiceTest extends TestCase
         // INC-007: 1.2.1 (financiación nacional condicional y nombre de INFO).
         // INC-009: 1.2.2 (fechas con día y mes de uno o dos dígitos).
         // INC-PROD-001: 1.2.3 (fecha corta de Excel en 12 columnas y orden de fechas de convenios).
-        self::assertSame('1.2.3', $guardado['version_motor']);
+        // INC-PROD-002: 1.2.4 (incorporación de participantes nuevos desde la plantilla Participante).
+        self::assertSame('1.2.4', $guardado['version_motor']);
 
         $detalles = $service->detalles($prevalidacionId);
         self::assertCount(1, $detalles);

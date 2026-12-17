@@ -93,7 +93,7 @@ class TransversalFlujoRealTest extends TestCase
         $this->subproceso('ejecutar', $cargaId);
 
         $prevalidacion = $this->prevalidacion($cargaId);
-        self::assertSame(['COMPLETADA', 1, '1.2.3'], [$prevalidacion['estado'], (int) $prevalidacion['total_errores'], $prevalidacion['version_motor']]);
+        self::assertSame(['COMPLETADA', 1, '1.2.4'], [$prevalidacion['estado'], (int) $prevalidacion['total_errores'], $prevalidacion['version_motor']]);
         self::assertSame('Con errores', $this->estadoCarga($cargaId), 'Nunca «Prevalidada» con un documento inexistente.');
 
         $detalles = (new PrevalidationResultService())->detalles((int) $prevalidacion['id']);
@@ -131,12 +131,12 @@ class TransversalFlujoRealTest extends TestCase
         $id = (int) $this->prevalidacion($cargaId)['id'];
         $ver = fn () => (string) preg_replace('/\s+/', ' ', $this->subproceso('verResultado', $cargaId));
 
-        self::assertSame('1.2.3', $this->prevalidacion($cargaId)['version_motor'], 'La ejecución nueva registra 1.2.3 (INC-PROD-001).');
+        self::assertSame('1.2.4', $this->prevalidacion($cargaId)['version_motor'], 'La ejecución nueva registra 1.2.4 (INC-PROD-002).');
         self::assertStringContainsString('ejecutó la validación transversal', $ver());
-        self::assertStringContainsString('<td>1.2.3</td>', $ver());
+        self::assertStringContainsString('<td>1.2.4</td>', $ver());
 
-        // INC-007 / INC-009 / INC-PROD-001: las versiones históricas 1.2.2, 1.2.1, 1.2.0, 1.1.0 y 1.0.0 conservan su presentación.
-        foreach (['1.2.2' => true, '1.2.1' => true, '1.2.0' => true, '1.1.0' => true, '1.0.0' => false, '1.10.0' => true] as $version => $conTransversal) {
+        // INC-007 / INC-009 / INC-PROD-001 / INC-PROD-002: las versiones históricas 1.2.3, 1.2.2, 1.2.1, 1.2.0, 1.1.0 y 1.0.0 conservan su presentación.
+        foreach (['1.2.3' => true, '1.2.2' => true, '1.2.1' => true, '1.2.0' => true, '1.1.0' => true, '1.0.0' => false, '1.10.0' => true] as $version => $conTransversal) {
             $this->pdo->prepare('UPDATE prevalidaciones SET version_motor = ? WHERE id = ?')->execute([$version, $id]);
             $html = $ver();
             self::assertStringContainsString("<td>{$version}</td>", $html, 'Se muestra la versión histórica guardada.');

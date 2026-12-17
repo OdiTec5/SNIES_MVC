@@ -173,6 +173,7 @@ final class GuardaBaseDePruebasTest extends TestCase
                 'AuthLogoutTest.php',               // php -S: hereda el entorno (sin parámetro env)
                 'LoginIntentosConcurrenciaTest.php', // hereda el entorno (sin parámetro env)
                 'PasswordResetConcurrenciaTest.php', // hereda el entorno (sin parámetro env)
+                'IncProd002IncorporacionParticipantesTest.php', // INC-PROD-002: concurrencia; hereda el entorno y se detiene si la base no es snies_mvc_test
                 'ConfiguracionBaseDatosTest.php',   // entorno explícito: sin DB_*, base sintética o la base de pruebas; solo SELECT DATABASE()
                 'Seguridad/GuardaBaseDePruebasTest.php',
                 'Seguridad/SesionRevalidacionTest.php', // SEC-003: hijos que heredan el entorno (sin parámetro env)

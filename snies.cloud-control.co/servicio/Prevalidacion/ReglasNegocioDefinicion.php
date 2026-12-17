@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Servicio\Prevalidacion;
 
+use Servicio\Participantes\ParticipanteIncorporacionService;
+
 /**
  * Sprint 3B: único lugar donde se declaran las tres reglas de negocio de
  * este sprint sobre una definición de prevalidación YA resuelta (curada o
@@ -60,6 +62,9 @@ namespace Servicio\Prevalidacion;
  * Reglas 08 y 09 (INC-PROD-001) — formato de fecha corta de Excel y orden
  * cronológico: ver `FECHA_CORTA_EXCEL` y `ORDEN_FECHAS`. Delimitadas por
  * módulo, plantilla, hoja y columna exactos.
+ *
+ * Regla 10 (INC-PROD-002) — incorporación de participantes nuevos al maestro
+ * desde la plantilla oficial «Participante»: ver `INCORPORACION_PARTICIPANTES`.
  */
 final class ReglasNegocioDefinicion
 {
@@ -207,6 +212,29 @@ final class ReglasNegocioDefinicion
         ],
     ];
 
+    /**
+     * Regla 10 (INC-PROD-002, D1 y D7): única plantilla que incorpora
+     * participantes nuevos al maestro tras una prevalidación sin errores
+     * (`ParticipanteIncorporacionService`). Su archivo oficial no tiene
+     * ID_PARTICIPANTE: la identidad es el documento normalizado. «Actualizar
+     * documento participante» (`actualizar`) no incorpora.
+     *
+     * @var array<string, array<string, array<string, array<string, string>>>> módulo => slug => hoja => encabezado => campo del maestro
+     */
+    private const INCORPORACION_PARTICIPANTES = [
+        'participante' => [
+            'participante' => [
+                'PARTICIPANTE' => [
+                    'NUM_DOCUMENTO' => 'num_documento',
+                    'PRIMER_NOMBRE' => 'primer_nombre',
+                    'SEGUNDO_NOMBRE' => 'segundo_nombre',
+                    'PRIMER_APELLIDO' => 'primer_apellido',
+                    'SEGUNDO_APELLIDO' => 'segundo_apellido',
+                ],
+            ],
+        ],
+    ];
+
     private const MOVILIDAD_VALIDOS = ['S', 'N'];
 
     public const FUENTES_VALIDAS = ['1', '2', '3', '4', '5', '6', '7', '8'];
@@ -246,6 +274,17 @@ final class ReglasNegocioDefinicion
             }
 
             $hoja = self::aplicarFechas($hoja, $indice, $moduloSlug ?? '', $plantillaSlug ?? '');
+
+            $mapeo = self::INCORPORACION_PARTICIPANTES[$moduloSlug ?? ''][$plantillaSlug ?? ''][$hoja['name'] ?? ''] ?? [];
+
+            if ($mapeo !== [] && !array_diff_key($mapeo, $indice)) {
+                foreach ($mapeo as $columna => $campo) {
+                    $hoja['columns'][$indice[$columna]]['incorporar_participante'] = $campo;
+                }
+
+                $definicion['incorporar_participantes'] = true;
+                $definicion['identidad_participante'] = ParticipanteIncorporacionService::IDENTIDAD_POR_DOCUMENTO;
+            }
 
             $definicion['sheets'][$i] = $hoja;
         }
