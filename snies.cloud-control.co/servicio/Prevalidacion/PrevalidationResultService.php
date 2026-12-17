@@ -25,7 +25,9 @@ class PrevalidationResultService
     // y en el formato de celda de las fechas nativas; rechaza el año 0000.
     // INC-PROD-001: 1.2.3 admite la fecha corta de Excel (formato integrado n.º 14) en 12 columnas de
     // Convenios internacionales y Extensión, y comprueba el orden de las fechas de los convenios.
-    private const VERSION_MOTOR = '1.2.3';
+    // INC-PROD-002: 1.2.4 incorpora al maestro los participantes nuevos de la plantilla oficial
+    // «Participante» (identidad por documento normalizado), sin modificar los existentes.
+    private const VERSION_MOTOR = '1.2.4';
 
     /**
      * Crea el registro inicial de una ejecución, en estado EN_PROCESO.

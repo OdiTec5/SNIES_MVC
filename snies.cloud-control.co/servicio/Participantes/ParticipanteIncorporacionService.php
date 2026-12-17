@@ -79,6 +79,22 @@ use Nucleo\Database;
  * (como ya hace `ParticipanteIncorporacionDemoTemplate`), ese valor del
  * archivo se respeta sin cambios — este mecanismo es un *fallback*, nunca
  * sobrescribe un valor real presente en el archivo.
+ *
+ * INC-PROD-002 (decisiones D1 a D3 del propietario): una definición que
+ * declara además `'identidad_participante' => 'num_documento'` (hoy solo la
+ * plantilla oficial «Participante», ver `ReglasNegocioDefinicion`) usa el
+ * DOCUMENTO NORMALIZADO como identidad, porque su archivo no trae
+ * ID_PARTICIPANTE y el maestro nacional usa identificadores `snies-`:
+ * - existe si hay CUALQUIER registro global con ese documento
+ *   (`MaestroParticipantesConsulta`, la misma normalización que la
+ *   validación transversal); se omite y nunca se modifica;
+ * - si ninguno de esos registros coincide en primer nombre y primer
+ *   apellido, se informa la discrepancia (filas), sin elegir un registro;
+ * - todo o nada: si el archivo tiene conflictos internos, o el `web-` que se
+ *   generaría ya pertenece a otro documento, no se incorpora ninguna fila.
+ * El resto de definiciones conserva el criterio histórico del par
+ * (id_participante, num_documento). En ambos casos la comprobación y la
+ * escritura ocurren bajo `BloqueoMaestroParticipantes`.
  */
 class ParticipanteIncorporacionService
 {
@@ -93,20 +109,39 @@ class ParticipanteIncorporacionService
 
     private const CAMPOS_OBLIGATORIOS = ['id_participante', 'num_documento', 'primer_nombre', 'primer_apellido'];
 
+    /** INC-PROD-002: valor de `identidad_participante` que activa la identidad por documento. */
+    public const IDENTIDAD_POR_DOCUMENTO = 'num_documento';
+
+    /** Bytes máximos de una descripción de bitácora (columna TEXT: 65.535 bytes), con margen. */
+    public const MAX_DESCRIPCION = 60000;
+
+    /** Estados del resumen (INC-PROD-002). */
+    public const ESTADO_COMPLETADA = 'completada';
+    public const ESTADO_RECHAZADA = 'rechazada';
+
     /**
      * @param array<string, list<array<string, mixed>>> $datos Datos YA adaptados (misma forma que reciben los validadores del motor).
      * @param array<string, mixed> $definicion Definición de la plantilla (misma que usa PrevalidationEngine).
-     * @return array{aplica:bool, filas_leidas:int, nuevos:int, ya_existentes:int, omitidos_incompletos:int, conflictos:list<array{id_participante:string,num_documento:string,detalle:string}>}
+     * @return array{aplica:bool, estado:?string, filas_leidas:int, nuevos:int, ya_existentes:int, omitidos_incompletos:int,
+     *     discrepancias:list<int>, conflictos:list<array{id_participante:string,num_documento:string,detalle:string,filas:list<int>}>,
+     *     ids_insertados:list<array{0:int,1:int}>}
+     *     `discrepancias` y `filas`: números de fila de Excel (sin datos personales).
+     *     `ids_insertados`: tramos [desde, hasta] de `participantes.id` EXACTOS de esta incorporación.
+     * @param (callable(array): void)|null $alConfirmar INC-PROD-002: se ejecuta con el resumen DENTRO de
+     *        la transacción y del bloqueo, antes del commit (p. ej. la bitácora). Si falla, no se incorpora nada.
      */
-    public function incorporar(array $datos, array $definicion): array
+    public function incorporar(array $datos, array $definicion, ?callable $alConfirmar = null): array
     {
         $vacio = [
             'aplica' => false,
+            'estado' => null,
             'filas_leidas' => 0,
             'nuevos' => 0,
             'ya_existentes' => 0,
             'omitidos_incompletos' => 0,
+            'discrepancias' => [],
             'conflictos' => [],
+            'ids_insertados' => [],
         ];
 
         // Aplicabilidad puramente declarativa: si la plantilla no pide
@@ -117,47 +152,165 @@ class ParticipanteIncorporacionService
             return $vacio;
         }
 
-        $filas = $this->extraerFilas($datos, $definicion);
+        $porDocumento = ($definicion['identidad_participante'] ?? null) === self::IDENTIDAD_POR_DOCUMENTO;
+        $filas = $this->extraerFilas($datos, $definicion, $porDocumento);
 
         if ($filas === []) {
             return $vacio;
         }
 
-        [$candidatos, $omitidosIncompletos, $conflictos] = $this->resolverCandidatos($filas);
-
-        $pdo = Database::getConnection();
-        $pdo->beginTransaction();
-
-        try {
-            $nuevos = 0;
-            $yaExistentes = 0;
-
-            foreach ($candidatos as $candidato) {
-                if ($this->existeEnMaestro($pdo, $candidato['id_participante'], $candidato['num_documento'])) {
-                    $yaExistentes++;
-
-                    continue;
-                }
-
-                $this->insertar($pdo, $candidato);
-                $nuevos++;
-            }
-
-            $pdo->commit();
-        } catch (\Throwable $e) {
-            $pdo->rollBack();
-
-            throw $e;
-        }
-
-        return [
+        [$candidatos, $omitidosIncompletos, $conflictos] = $this->resolverCandidatos($filas, $porDocumento);
+        $resumen = [
             'aplica' => true,
+            'estado' => self::ESTADO_COMPLETADA,
             'filas_leidas' => count($filas),
-            'nuevos' => $nuevos,
-            'ya_existentes' => $yaExistentes,
             'omitidos_incompletos' => $omitidosIncompletos,
             'conflictos' => $conflictos,
-        ];
+        ] + $vacio;
+
+        // INC-PROD-002 (D3): por documento, un conflicto interno impide incorporar el archivo.
+        if ($porDocumento && $conflictos !== []) {
+            return ['estado' => self::ESTADO_RECHAZADA] + $resumen;
+        }
+
+        return BloqueoMaestroParticipantes::ejecutar(
+            Database::getConnection(),
+            function (\PDO $pdo) use ($porDocumento, $candidatos, $resumen, $alConfirmar): array {
+                $resumen = $porDocumento
+                    ? $this->incorporarPorDocumento($pdo, $candidatos, $resumen)
+                    : $this->incorporarPorPar($pdo, $candidatos, $resumen);
+
+                if ($alConfirmar !== null) {
+                    $alConfirmar($resumen);
+                }
+
+                return $resumen;
+            }
+        );
+    }
+
+    /** Criterio histórico: el par (id_participante, num_documento). */
+    private function incorporarPorPar(\PDO $pdo, array $candidatos, array $resumen): array
+    {
+        foreach ($candidatos as $candidato) {
+            if ($this->existeEnMaestro($pdo, $candidato['id_participante'], $candidato['num_documento'])) {
+                $resumen['ya_existentes']++;
+
+                continue;
+            }
+
+            $this->insertar($pdo, $candidato, $resumen);
+        }
+
+        return $resumen;
+    }
+
+    /**
+     * INC-PROD-002 (D1, D2): el documento normalizado en todo el maestro global.
+     * Primero se clasifican todas las filas y después se inserta: un `web-` ya
+     * usado por otro documento rechaza el archivo completo sin escribir nada.
+     */
+    private function incorporarPorDocumento(\PDO $pdo, array $candidatos, array $resumen): array
+    {
+        $maestro = new MaestroParticipantesConsulta(null, $pdo);
+        $maestro->cargarDocumentos(array_column($candidatos, 'num_documento'));
+        $nuevos = [];
+
+        foreach ($candidatos as $candidato) {
+            $registros = $maestro->registros($candidato['num_documento']);
+
+            if ($registros === []) {
+                $nuevos[] = $candidato;
+
+                continue;
+            }
+
+            $resumen['ya_existentes']++;
+
+            if (!$this->coincideConAlguno($candidato, $registros)) {
+                array_push($resumen['discrepancias'], ...$candidato['filas']);
+            }
+        }
+
+        foreach ($nuevos as $candidato) {
+            if ($maestro->existeIdParticipante($candidato['id_participante'])) {
+                $resumen['conflictos'][] = [
+                    'id_participante' => $candidato['id_participante'],
+                    'num_documento' => $candidato['num_documento'],
+                    'detalle' => 'El identificador que se generaría ya pertenece a otro registro del maestro.',
+                    'filas' => $candidato['filas'],
+                ];
+            }
+        }
+
+        if ($resumen['conflictos'] !== []) {
+            $resumen['estado'] = self::ESTADO_RECHAZADA;
+            $resumen['ya_existentes'] = 0;
+            $resumen['discrepancias'] = [];
+
+            return $resumen;
+        }
+
+        foreach ($nuevos as $candidato) {
+            $this->insertar($pdo, $candidato, $resumen);
+        }
+
+        sort($resumen['discrepancias']);
+
+        return $resumen;
+    }
+
+    /**
+     * Reparte los tramos en grupos cuya descripción cabe en `MAX_DESCRIPCION` (bitácora).
+     *
+     * @param list<array{0:int,1:int}> $tramos
+     * @return list<list<array{0:int,1:int}>>
+     */
+    public static function partesDeIds(array $tramos): array
+    {
+        $partes = [];
+        $actual = [];
+        $bytes = 0;
+
+        foreach ($tramos as $tramo) {
+            $largo = strlen((string) json_encode($tramo)) + 1;
+
+            if ($actual !== [] && $bytes + $largo > self::MAX_DESCRIPCION - 1000) {
+                $partes[] = $actual;
+                $actual = [];
+                $bytes = 0;
+            }
+
+            $actual[] = $tramo;
+            $bytes += $largo;
+        }
+
+        if ($actual !== []) {
+            $partes[] = $actual;
+        }
+
+        return $partes;
+    }
+
+    /**
+     * Primer nombre y primer apellido iguales a los de ALGUNO de los registros
+     * del documento, con la normalización de la validación transversal.
+     *
+     * @param list<array{primer_nombre: ?string, primer_apellido: ?string}> $registros
+     */
+    private function coincideConAlguno(array $candidato, array $registros): bool
+    {
+        $nombre = MaestroParticipantesConsulta::normalizar($candidato['primer_nombre']);
+        $apellido = MaestroParticipantesConsulta::normalizar($candidato['primer_apellido']);
+
+        foreach ($registros as $registro) {
+            if (MaestroParticipantesConsulta::normalizar($registro['primer_nombre']) === $nombre
+                && MaestroParticipantesConsulta::normalizar($registro['primer_apellido']) === $apellido) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -170,7 +323,7 @@ class ParticipanteIncorporacionService
      * @param array<string, list<array<string, mixed>>> $datos
      * @return list<array<string, ?string>>
      */
-    private function extraerFilas(array $datos, array $definicion): array
+    private function extraerFilas(array $datos, array $definicion, bool $porDocumento = false): array
     {
         $filas = [];
 
@@ -201,12 +354,18 @@ class ParticipanteIncorporacionService
             // num_documento — ver docblock de la clase.
             $generarIdDesdeDocumento = !isset($columnasPorCampo['id_participante']);
 
-            foreach ($datos[$sheetName] as $fila) {
-                $extraida = [];
+            foreach ($datos[$sheetName] as $indice => $fila) {
+                $extraida = ['fila' => $indice + 2];
 
                 foreach (self::CAMPOS_VALIDOS as $campo) {
                     $columnName = $columnasPorCampo[$campo] ?? null;
                     $extraida[$campo] = $columnName === null ? null : $this->normalizar($fila[$columnName] ?? null);
+                }
+
+                // INC-PROD-002: el documento se guarda y compara normalizado (sin
+                // espacios, mayúsculas), siempre como texto: conserva los ceros iniciales.
+                if ($porDocumento) {
+                    $extraida['num_documento'] = MaestroParticipantesConsulta::normalizarDocumento($extraida['num_documento']);
                 }
 
                 if ($generarIdDesdeDocumento && $extraida['num_documento'] !== null) {
@@ -229,7 +388,7 @@ class ParticipanteIncorporacionService
      * @param list<array<string, ?string>> $filas
      * @return array{0: list<array{id_participante:string,num_documento:string,primer_nombre:string,segundo_nombre:?string,primer_apellido:string,segundo_apellido:?string}>, 1: int, 2: list<array{id_participante:string,num_documento:string,detalle:string}>}
      */
-    private function resolverCandidatos(array $filas): array
+    private function resolverCandidatos(array $filas, bool $porDocumento = false): array
     {
         $omitidosIncompletos = 0;
         /** @var array<string, array{id_participante:string,num_documento:string,primer_nombre:string,segundo_nombre:?string,primer_apellido:string,segundo_apellido:?string}> $porClave */
@@ -255,7 +414,7 @@ class ParticipanteIncorporacionService
                 continue;
             }
 
-            $clave = $fila['id_participante'] . '|' . $fila['num_documento'];
+            $clave = $porDocumento ? $fila['num_documento'] : $fila['id_participante'] . '|' . $fila['num_documento'];
             $candidato = [
                 'id_participante' => $fila['id_participante'],
                 'num_documento' => $fila['num_documento'],
@@ -263,6 +422,7 @@ class ParticipanteIncorporacionService
                 'segundo_nombre' => $fila['segundo_nombre'],
                 'primer_apellido' => $fila['primer_apellido'],
                 'segundo_apellido' => $fila['segundo_apellido'],
+                'filas' => [$fila['fila']],
             ];
 
             if (!isset($porClave[$clave])) {
@@ -272,6 +432,7 @@ class ParticipanteIncorporacionService
             }
 
             $previo = $porClave[$clave];
+            $porClave[$clave]['filas'][] = $fila['fila'];
 
             if ($previo['primer_nombre'] !== $candidato['primer_nombre'] || $previo['primer_apellido'] !== $candidato['primer_apellido']) {
                 $clavesConflictivas[$clave] = true;
@@ -293,6 +454,7 @@ class ParticipanteIncorporacionService
                     'num_documento' => $candidato['num_documento'],
                     'detalle' => 'El archivo trae más de un primer_nombre/primer_apellido para el mismo '
                         . 'id_participante + num_documento; no se incorpora ninguna de las versiones.',
+                    'filas' => $candidato['filas'],
                 ];
 
                 continue;
@@ -319,14 +481,29 @@ class ParticipanteIncorporacionService
     /**
      * @param array{id_participante:string,num_documento:string,primer_nombre:string,segundo_nombre:?string,primer_apellido:string,segundo_apellido:?string} $candidato
      */
-    private function insertar(\PDO $pdo, array $candidato): void
+    private function insertar(\PDO $pdo, array $candidato, array &$resumen): void
     {
+        unset($candidato['filas']);
         $stmt = $pdo->prepare(
             'INSERT INTO participantes
                 (institucion_id, id_participante, num_documento, primer_nombre, segundo_nombre, primer_apellido, segundo_apellido)
              VALUES (NULL, :id_participante, :num_documento, :primer_nombre, :segundo_nombre, :primer_apellido, :segundo_apellido)'
         );
         $stmt->execute($candidato);
+
+        // INC-PROD-002: ids EXACTOS insertados, en tramos [desde, hasta]. Un id que no
+        // sigue al anterior (salto de AUTO_INCREMENT o escritura externa) abre otro tramo:
+        // un tramo nunca incluye registros de otra operación.
+        $id = (int) $pdo->lastInsertId();
+        $ultimo = array_key_last($resumen['ids_insertados']);
+
+        if ($ultimo !== null && $resumen['ids_insertados'][$ultimo][1] === $id - 1) {
+            $resumen['ids_insertados'][$ultimo][1] = $id;
+        } else {
+            $resumen['ids_insertados'][] = [$id, $id];
+        }
+
+        $resumen['nuevos']++;
     }
 
     private function normalizar(mixed $valor): ?string

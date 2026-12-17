@@ -10,6 +10,8 @@ use PDO;
 use Servicio\ActivityLogger;
 use Servicio\AuthService;
 use Servicio\AuthorizationService;
+use Servicio\Participantes\BloqueoMaestroParticipantes;
+use Servicio\Participantes\MaestroParticipantesOcupado;
 use Servicio\PruebaLoggerService;
 
 /**
@@ -335,9 +337,35 @@ class ParticipanteController extends Controller
         $this->verifyCsrfOrFail();
 
         [$valores, $errores] = $this->validar($_POST);
+        $participanteId = null;
 
-        if ($errores === [] && $this->existeEnMaestro($valores['id_participante'], $valores['num_documento'])) {
-            $errores['id_participante'] = 'Ya existe un participante con ese id_participante y num_documento.';
+        // INC-PROD-002: comprobación y escritura bajo el mismo bloqueo que la incorporación y la importación.
+        if ($errores === []) {
+            try {
+                $participanteId = BloqueoMaestroParticipantes::ejecutar(Database::getConnection(), function (\PDO $pdo) use ($valores): ?int {
+                    if ($this->existeEnMaestro($valores['id_participante'], $valores['num_documento'])) {
+                        return null;
+                    }
+
+                    $pdo->prepare(
+                        'INSERT INTO participantes
+                            (institucion_id, id_participante, num_documento, primer_nombre, segundo_nombre, primer_apellido, segundo_apellido)
+                         VALUES (NULL, :id_participante, :num_documento, :primer_nombre, :segundo_nombre, :primer_apellido, :segundo_apellido)'
+                    )->execute($valores);
+                    $id = (int) $pdo->lastInsertId();
+                    // INC-PROD-002: en la misma transacción; marca el registro como local
+                    // para la protección de la importación nacional.
+                    $this->registrar('participante_creado', $id);
+
+                    return $id;
+                });
+            } catch (MaestroParticipantesOcupado $e) {
+                $errores['id_participante'] = $e->getMessage();
+            }
+
+            if ($errores === [] && $participanteId === null) {
+                $errores['id_participante'] = 'Ya existe un participante con ese id_participante y num_documento.';
+            }
         }
 
         if ($errores !== []) {
@@ -346,17 +374,6 @@ class ParticipanteController extends Controller
             return;
         }
 
-        $pdo = Database::getConnection();
-
-        $stmt = $pdo->prepare(
-            'INSERT INTO participantes
-                (institucion_id, id_participante, num_documento, primer_nombre, segundo_nombre, primer_apellido, segundo_apellido)
-             VALUES (NULL, :id_participante, :num_documento, :primer_nombre, :segundo_nombre, :primer_apellido, :segundo_apellido)'
-        );
-        $stmt->execute($valores);
-
-        $participanteId = (int) $pdo->lastInsertId();
-        $this->registrar('participante_creado', $participanteId);
 
         redirect('/participantes?q=' . urlencode($valores['num_documento']));
     }
@@ -391,8 +408,32 @@ class ParticipanteController extends Controller
 
         [$valores, $errores] = $this->validar($_POST);
 
-        if ($errores === [] && $this->existeEnMaestro($valores['id_participante'], $valores['num_documento'], $participanteId)) {
-            $errores['id_participante'] = 'Ya existe otro participante con ese id_participante y num_documento.';
+        // INC-PROD-002: comprobación y escritura bajo el bloqueo del maestro.
+        if ($errores === []) {
+            try {
+                $actualizado = BloqueoMaestroParticipantes::ejecutar(Database::getConnection(), function (\PDO $pdo) use ($valores, $participanteId): bool {
+                    if ($this->existeEnMaestro($valores['id_participante'], $valores['num_documento'], $participanteId)) {
+                        return false;
+                    }
+
+                    $pdo->prepare(
+                        'UPDATE participantes
+                         SET id_participante = :id_participante, num_documento = :num_documento,
+                             primer_nombre = :primer_nombre, segundo_nombre = :segundo_nombre,
+                             primer_apellido = :primer_apellido, segundo_apellido = :segundo_apellido
+                         WHERE id = :id'
+                    )->execute($valores + ['id' => $participanteId]);
+                    $this->registrar('participante_actualizado', $participanteId);
+
+                    return true;
+                });
+
+                if (!$actualizado) {
+                    $errores['id_participante'] = 'Ya existe otro participante con ese id_participante y num_documento.';
+                }
+            } catch (MaestroParticipantesOcupado $e) {
+                $errores['id_participante'] = $e->getMessage();
+            }
         }
 
         if ($errores !== []) {
@@ -403,18 +444,6 @@ class ParticipanteController extends Controller
 
             return;
         }
-
-        Database::getConnection()
-            ->prepare(
-                'UPDATE participantes
-                 SET id_participante = :id_participante, num_documento = :num_documento,
-                     primer_nombre = :primer_nombre, segundo_nombre = :segundo_nombre,
-                     primer_apellido = :primer_apellido, segundo_apellido = :segundo_apellido
-                 WHERE id = :id'
-            )
-            ->execute($valores + ['id' => $participanteId]);
-
-        $this->registrar('participante_actualizado', $participanteId);
 
         redirect('/participantes?q=' . urlencode($valores['num_documento']));
     }

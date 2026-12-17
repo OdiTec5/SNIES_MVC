@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Controlador;
 
 use Nucleo\Controller;
+use Nucleo\Database;
 use Servicio\ActivityLogger;
 use Servicio\AuthorizationService;
 use Servicio\AuthService;
@@ -13,6 +14,7 @@ use Servicio\FileStorageService;
 use Servicio\MensajeService;
 use Servicio\Participantes\MaestroParticipantesConsulta;
 use Servicio\Participantes\MaestroParticipantesNoDisponible;
+use Servicio\Participantes\MaestroParticipantesOcupado;
 use Servicio\Participantes\ParticipanteIncorporacionService;
 use Servicio\Prevalidacion\DefinicionesPorPlantilla;
 use Servicio\Prevalidacion\EstructuraOficialDefinicion;
@@ -287,7 +289,7 @@ class PrevalidacionController extends Controller
             // plantilla real declara hoy 'incorporar_participantes', así
             // que esta llamada no tiene ningún efecto todavía sobre
             // Inscritos ni sobre ninguna otra plantilla existente.
-            $this->incorporarParticipantesSiAplica($datos, $definicion, $carga, $cargaId, (int) $user['id']);
+            $this->incorporarParticipantesSiAplica($datos, $definicion, $carga, $cargaId, (int) $user['id'], $prevalidacionId);
         }
 
         redirect('/cargas/' . $cargaId . '/prevalidacion');
@@ -301,10 +303,22 @@ class PrevalidacionController extends Controller
         array $definicion,
         array $carga,
         int $cargaId,
-        int $userId
+        int $userId,
+        int $prevalidacionId
     ): void {
+        $registrada = false;
+
         try {
-            $resumen = (new ParticipanteIncorporacionService())->incorporar($datos, $definicion);
+            // INC-PROD-002: la bitácora se escribe dentro de la misma transacción que las
+            // inserciones: o quedan ambas o ninguna.
+            $resumen = (new ParticipanteIncorporacionService())->incorporar(
+                $datos,
+                $definicion,
+                function (array $resumen) use ($userId, $prevalidacionId, $cargaId, &$registrada): void {
+                    self::registrarIncorporacion($userId, $prevalidacionId, $cargaId, $resumen);
+                    $registrada = true;
+                }
+            );
         } catch (\Throwable $e) {
             $this->registrarErrorTecnicoEnLog($cargaId, $e);
             PruebaLoggerService::warning('participantes', 'incorporacion.fallo', [
@@ -312,13 +326,26 @@ class PrevalidacionController extends Controller
                 'usuario_id' => $userId,
                 'mensaje' => $e->getMessage(),
             ]);
+            // INC-PROD-002: trazabilidad del fallo, sin datos personales. Si tampoco se puede
+            // registrar, queda en el log técnico (la incorporación ya se revirtió).
+            try {
+                ActivityLogger::log($userId, self::INCORPORACION_FALLIDA, 'prevalidaciones', $prevalidacionId, (string) json_encode([
+                    'carga_id' => $cargaId,
+                    'motivo' => $e instanceof MaestroParticipantesOcupado ? 'maestro_ocupado' : 'error_tecnico',
+                ]));
+            } catch (\Throwable $registro) {
+                $this->registrarErrorTecnicoEnLog($cargaId, $registro);
+            }
 
             (new MensajeService())->enviarDelSistema(
                 (int) $carga['user_id'],
                 'La prevalidación fue correcta, pero no fue posible actualizar el maestro de participantes',
-                'El archivo "' . $carga['nombre_archivo_original'] . '" se prevalidó sin errores, pero ocurrió un '
-                . 'problema técnico al incorporar los participantes al maestro. La prevalidación de la carga no se '
-                . 've afectada; comuníquese con el administrador si el problema persiste.'
+                'El archivo "' . $carga['nombre_archivo_original'] . '" se prevalidó sin errores, pero '
+                . ($e instanceof MaestroParticipantesOcupado
+                    ? 'el maestro de participantes estaba siendo actualizado por otra operación.'
+                    : 'ocurrió un problema técnico al incorporar los participantes al maestro.')
+                . ' No se incorporó ningún participante. Vuelva a ejecutar la prevalidación para intentarlo de nuevo; '
+                . 'comuníquese con el administrador si el problema persiste.'
             );
 
             return;
@@ -328,12 +355,34 @@ class PrevalidacionController extends Controller
             return;
         }
 
-        ActivityLogger::log($userId, 'participantes_incorporados', 'cargas', $cargaId);
+        // Rechazo por conflictos internos antes de tocar el maestro: no hubo transacción.
+        if (!$registrada) {
+            self::registrarIncorporacion($userId, $prevalidacionId, $cargaId, $resumen);
+        }
+
+        if ($resumen['estado'] === ParticipanteIncorporacionService::ESTADO_RECHAZADA) {
+            (new MensajeService())->enviarDelSistema(
+                (int) $carga['user_id'],
+                'No se incorporaron participantes al maestro',
+                'El archivo "' . $carga['nombre_archivo_original'] . '" se prevalidó sin errores, pero tiene '
+                . count($resumen['conflictos']) . ' participante(s) con datos contradictorios (filas '
+                . implode(', ', self::filasDeConflictos($resumen)) . '). Para no incorporar datos dudosos no se '
+                . 'incorporó ningún participante. Corrija esas filas y vuelva a cargar el archivo.'
+            );
+
+            return;
+        }
 
         $mensajePartes = [$resumen['nuevos'] . ' participante(s) nuevo(s) incorporado(s).'];
 
         if ($resumen['ya_existentes'] > 0) {
             $mensajePartes[] = $resumen['ya_existentes'] . ' ya existían en el maestro y se conservaron sin cambios.';
+        }
+
+        if ($resumen['discrepancias'] !== []) {
+            $mensajePartes[] = count($resumen['discrepancias']) . ' de ellos tienen en el archivo un nombre o apellido '
+                . 'distinto del registrado (filas ' . implode(', ', array_slice($resumen['discrepancias'], 0, self::MAX_FILAS_INFORMADAS))
+                . (count($resumen['discrepancias']) > self::MAX_FILAS_INFORMADAS ? '…' : '') . '); se conservó el registro existente.';
         }
 
         if ($resumen['conflictos'] !== []) {
@@ -347,6 +396,104 @@ class PrevalidacionController extends Controller
             'El archivo "' . $carga['nombre_archivo_original'] . '" se incorporó al maestro de participantes. '
             . implode(' ', $mensajePartes)
         );
+    }
+
+    /** INC-PROD-002: acciones de bitácora de la incorporación (sujeto: la prevalidación). */
+    public const INCORPORACION_COMPLETADA = 'participantes_incorporados';
+    public const INCORPORACION_RECHAZADA = 'participantes_incorporacion_rechazada';
+    public const INCORPORACION_FALLIDA = 'participantes_incorporacion_fallida';
+    /** Continuación con más tramos de ids cuando no caben en un registro. */
+    public const INCORPORACION_IDS = 'participantes_incorporados_ids';
+
+    /** Filas que se citan como máximo en mensajes y bitácora. */
+    private const MAX_FILAS_INFORMADAS = 50;
+
+    /** @return array<string, mixed> */
+    private static function resumenTrazable(array $resumen): array
+    {
+        return [
+            'procesados' => $resumen['filas_leidas'],
+            'nuevos' => $resumen['nuevos'],
+            'existentes_omitidos' => $resumen['ya_existentes'],
+            'incompletos_omitidos' => $resumen['omitidos_incompletos'],
+            'discrepancias' => count($resumen['discrepancias']),
+            'filas_discrepancia' => array_slice($resumen['discrepancias'], 0, self::MAX_FILAS_INFORMADAS),
+            'conflictos' => count($resumen['conflictos']),
+            'filas_conflicto' => array_slice(self::filasDeConflictos($resumen), 0, self::MAX_FILAS_INFORMADAS),
+        ];
+    }
+
+    /**
+     * INC-PROD-002: registra la incorporación con los tramos EXACTOS de ids insertados.
+     * Si no caben en una descripción, el registro principal indica cuántas partes hay y
+     * los tramos siguen en registros `INCORPORACION_IDS` de la misma prevalidación.
+     */
+    private static function registrarIncorporacion(int $userId, int $prevalidacionId, int $cargaId, array $resumen): void
+    {
+        $accion = $resumen['estado'] === ParticipanteIncorporacionService::ESTADO_RECHAZADA ? self::INCORPORACION_RECHAZADA : self::INCORPORACION_COMPLETADA;
+        $base = ['carga_id' => $cargaId] + self::resumenTrazable($resumen);
+        $partes = ParticipanteIncorporacionService::partesDeIds($resumen['ids_insertados']);
+
+        if (count($partes) <= 1) {
+            ActivityLogger::log($userId, $accion, 'prevalidaciones', $prevalidacionId, (string) json_encode($base + ['ids_insertados' => $partes[0] ?? []]));
+
+            return;
+        }
+
+        ActivityLogger::log($userId, $accion, 'prevalidaciones', $prevalidacionId, (string) json_encode($base + ['ids_insertados' => null, 'partes_ids' => count($partes)]));
+
+        foreach ($partes as $i => $tramos) {
+            ActivityLogger::log($userId, self::INCORPORACION_IDS, 'prevalidaciones', $prevalidacionId, (string) json_encode(['parte' => $i + 1, 'de' => count($partes), 'ids_insertados' => $tramos]));
+        }
+    }
+
+    /** @return list<int> */
+    private static function filasDeConflictos(array $resumen): array
+    {
+        $filas = array_merge([], ...array_map(static fn (array $c) => $c['filas'] ?? [], $resumen['conflictos']));
+        sort($filas);
+
+        return $filas;
+    }
+
+    /**
+     * INC-PROD-002: estado de la incorporación de esta prevalidación, para la
+     * pantalla de resultado. null si la plantilla no incorpora participantes.
+     *
+     * @return array{estado: string, resumen: array<string, mixed>}|null
+     */
+    private function estadoIncorporacion(?array $definicion, array $prevalidacion): ?array
+    {
+        if (($definicion['incorporar_participantes'] ?? false) !== true || $prevalidacion['estado'] !== 'COMPLETADA') {
+            return null;
+        }
+
+        if ((int) $prevalidacion['total_errores'] > 0) {
+            return ['estado' => 'bloqueada', 'resumen' => []];
+        }
+
+        $stmt = Database::getConnection()->prepare(
+            "SELECT accion, descripcion FROM actividad_log
+             WHERE subject_type = 'prevalidaciones' AND subject_id = ? AND accion IN (?, ?, ?)
+             ORDER BY id DESC LIMIT 1"
+        );
+        $stmt->execute([(int) $prevalidacion['id'], self::INCORPORACION_COMPLETADA, self::INCORPORACION_RECHAZADA, self::INCORPORACION_FALLIDA]);
+        $fila = $stmt->fetch();
+
+        if ($fila === false) {
+            return ['estado' => 'sin_registro', 'resumen' => []];
+        }
+
+        $resumen = json_decode((string) $fila['descripcion'], true) ?: [];
+
+        return [
+            'estado' => match ($fila['accion']) {
+                self::INCORPORACION_RECHAZADA => 'rechazada',
+                self::INCORPORACION_FALLIDA => 'fallida',
+                default => ((int) ($resumen['nuevos'] ?? 0)) > 0 ? 'completada' : 'sin_nuevos',
+            },
+            'resumen' => $resumen,
+        ];
     }
 
     /**
@@ -448,6 +595,7 @@ class PrevalidacionController extends Controller
             'tieneValidacionTransversalActiva' => $tieneValidacionTransversalActiva,
             'comprobacionesTransversales' => $comprobacionesTransversales,
             'transversalSinReejecutar' => $transversalSinReejecutar,
+            'incorporacion' => $this->estadoIncorporacion($resolucion['definicion'], $prevalidacion),
         ]);
     }
 
